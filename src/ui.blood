@@ -1,0 +1,186 @@
+namespace buds
+
+fn theme() -> str {
+    r#"
+window { background: @gb_bg; color: @gb_text; font-family: "Noto Sans", sans-serif; font-size: 14px; }
+.page { padding: 26px 28px 30px; }
+.rail { padding: 24px 10px 14px; }
+.panel, .overview, .menu { background: @gb_card; border-radius: 12px; }
+.panel > * { padding: 0 18px; }
+.panel > label, .panel > .block { padding: 13px 18px; }
+.panel > *:not(:first-child), .menu > *:not(:first-child) { border-top: 1px solid @gb_line; }
+.line { min-height: 48px; }
+.line > button.flat:first-child { margin-left: -14px; }
+.overview { padding: 26px 18px 18px; }
+.leftstats, .rightstats { min-width: 110px; }
+label.title { font-size: 23px; font-weight: 600; margin-bottom: 10px; }
+label.section { font-size: 13px; font-weight: 600; color: @gb_muted; margin: 14px 2px 0; }
+label.percent { font-size: 23px; font-weight: 600; }
+label.muted, label.case { color: @gb_muted; font-size: 13px; }
+label.warn { color: @gb_warn; }
+button { color: @gb_text; background: @gb_control; border: 0; border-radius: 8px; box-shadow: none; text-shadow: none; padding: 6px 14px; min-height: 22px; font-weight: 500; }
+button:hover { background: @gb_hover; }
+button.flat { background: transparent; color: @gb_muted; }
+button.flat:hover { background: @gb_control; color: @gb_text; }
+button.active { background: @gb_accent; color: @gb_on_accent; }
+button.active:hover { background: shade(@gb_accent, 1.06); }
+button.danger { background: @gb_danger; color: @gb_on_danger; }
+button.danger:hover { background: shade(@gb_danger, 1.06); }
+button.menuitem, .panel > button.item { border-radius: 0; padding: 0 18px; min-height: 48px; background: transparent; font-weight: 400; }
+button.menuitem:hover, .panel > button.item:hover { background: @gb_line; }
+button drawingarea.chevron { color: @gb_muted; }
+button.railitem { min-width: 46px; min-height: 46px; padding: 0; background: transparent; color: @gb_muted; border-radius: 10px; }
+button.railitem:hover { background: @gb_card; color: @gb_text; }
+button.railitem.selected { color: @gb_accent; background: linear-gradient(@gb_accent, @gb_accent) left center / 3px 18px no-repeat, @gb_card; }
+.caption { padding: 11px 0; }
+button.item .caption, button.menuitem .caption { padding: 9px 0; }
+list { background: transparent; }
+list row { padding: 0; border-radius: 8px; }
+list row:not(:first-child) { border-top: 1px solid @gb_line; }
+list row:selected { background: @gb_control; color: @gb_text; }
+dropdown > button { min-height: 24px; }
+dropdown listview row:selected { background: @gb_control; color: @gb_text; }
+check { background: @gb_control; border: 0; box-shadow: none; }
+check:checked { background: @gb_accent; color: @gb_on_accent; }
+.line:disabled label { opacity: 0.45; }
+button:focus-visible, switch:focus-visible { outline: 2px solid @gb_accent; outline-offset: 1px; }
+switch { min-width: 38px; min-height: 22px; border: 0; border-radius: 11px; padding: 0; background: @gb_raised; box-shadow: none; }
+switch:checked { background: @gb_accent; }
+switch slider { min-width: 16px; min-height: 16px; margin: 3px; border: 0; border-radius: 8px; background: #ffffff; box-shadow: none; }
+button:disabled, switch:disabled { opacity: 0.45; }
+entry, textview, textview text { background: @gb_track; color: @gb_text; caret-color: @gb_text; border-radius: 8px; }
+entry { border: 1px solid @gb_line; box-shadow: none; min-height: 32px; }
+textview { padding: 8px; }
+button.back { margin-left: -14px; margin-bottom: -6px; background: transparent; color: @gb_muted; }
+button.back label { margin: 0; }
+scale { padding: 0; }
+scale trough { background: @gb_control; border: 0; outline: none; box-shadow: none; min-height: 4px; border-radius: 2px; }
+scale highlight { background: @gb_accent; border: 0; min-height: 4px; border-radius: 2px; }
+scale slider { background: #ffffff; min-width: 14px; min-height: 14px; margin: -5px; border-radius: 7px; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+window.popup { background: transparent; transition: opacity 400ms; }
+window.popup.gone { opacity: 0; }
+.popupcard { background: @gb_card; border: 1px solid @gb_line; border-radius: 14px; padding: 18px 20px; margin: 4px; }
+label.popuptitle { font-size: 16px; font-weight: 600; }
+popover > contents { background: @gb_card; color: @gb_text; }
+"#
+}
+
+struct Ui {
+    actions: Vec<Action> = []
+    waiting: bool = false
+}
+
+fn Ui.button(mut ui: Ui, parent: u64, text: str, style: str, move action: Action, expand: i32) needs { Linux } {
+    let disabled = ui.waiting && (action is .Send(_))
+    ui.actions.push(move action)
+    let id = ui.actions.len().to_i32()
+    Linux.button(parent, text, style, if disabled { 0 } else { id }, expand)
+}
+
+fn row(parent: u64) -> u64 needs { Linux } { Linux.box(parent, 1, 10, "line", 1, 0) }
+
+fn panel(parent: u64, title: str) -> u64 needs { Linux } {
+    if !title.is_empty() { Linux.label(parent, title, "section", 1) }
+    Linux.box(parent, 0, 0, "panel", 1, 0)
+}
+
+fn card(parent: u64) -> u64 needs { Linux } { panel(parent, "") }
+
+fn Ui.switch_row(mut ui: Ui, box: u64, text: str, on: bool, enabled: bool, move action: Action) needs { Linux } {
+    let line = Linux.row(box, text, if enabled { 1 } else { 0 })
+    ui.actions.push(move action)
+    Linux.button(line, if on { "Ein" } else { "Aus" }, "switch", if enabled { ui.actions.len().to_i32() } else { 0 }, 0)
+}
+
+fn Ui.toggle_if(mut ui: Ui, box: u64, text: str, on: bool, enabled: bool, move cmd: Packet) needs { Linux } {
+    let line = Linux.row(box, text, if enabled { 1 } else { 0 })
+    ui.button(line, if on { "Ein" } else { "Aus" }, "switch", .Send(move cmd), 0)
+}
+
+fn Ui.toggle(mut ui: Ui, box: u64, text: str, on: bool, move cmd: Packet) needs { Linux } {
+    ui.toggle_if(box, text, on, true, move cmd)
+}
+
+// A full-width list entry that triggers an action.
+fn Ui.item(mut ui: Ui, box: u64, text: str, move action: Action) needs { Linux } {
+    ui.button(box, text, "item", move action, 1)
+}
+
+fn Ui.item_if(mut ui: Ui, box: u64, text: str, enabled: bool, move action: Action) needs { Linux } {
+    ui.actions.push(move action)
+    Linux.button(box, text, "item", if enabled { ui.actions.len().to_i32() } else { 0 }, 1)
+}
+
+// Every option and every slider step is an action of its own. C reports the
+// first number plus the chosen position.
+fn Ui.pick(mut ui: Ui, box: u64, text: str, options: Vec<(str, Action)>, selected: Option<u64>, enabled: bool) needs { Linux } {
+    let first = ui.actions.len().to_i32() + 1
+    let names: Vec<str> = []
+    for item in options {
+        names.push(item.0.clone())
+        ui.actions.push(item.1.clone())
+    }
+    let index: i32 = if selected is .Some(i) && i < options.len() { i.to_i32() } else { -1 }
+    Linux.choice(box, text, std.text.join(names, "\n"), index, if enabled && !ui.waiting { first } else { 0 })
+}
+
+fn Ui.choose(mut ui: Ui, box: u64, text: str, options: Vec<(str, Packet)>, selected: Option<u64>, enabled: bool) needs { Linux } {
+    let list: Vec<(str, Action)> = []
+    for item in options { list.push((item.0.clone(), .Send(item.1.clone()))) }
+    ui.pick(box, text, list, selected, enabled)
+}
+
+fn Ui.slide(mut ui: Ui, box: u64, title: str, names: Vec<str>, selected: u64, enabled: bool, steps: Vec<Action>) needs { Linux } {
+    let first = ui.actions.len().to_i32() + 1
+    for step in steps { ui.actions.push(step.clone()) }
+    Linux.slider(box, title, std.text.join(names, "\n"), std.num.min(selected, 255).to_i32(), if enabled && !ui.waiting { first } else { 0 })
+}
+
+fn Ui.flag(mut ui: Ui, box: u64, text: str, value: u8, id: u8) needs { Linux } {
+    if value > 1 { return }
+    let wire = if id == 110 || id == 175 { value } else { inverted(value) }
+    ui.toggle(box, text, value == 1, setting(id, wire))
+}
+
+fn charge(value: u8) -> str { if battery_level(value).is_some() { "$value %" } else { "–" } }
+
+fn location(state: u8) -> str {
+    match state { 1 => "Im Ohr", 2 => "Abgelegt", 3 | 4 => "Im Etui", _ => "Getrennt" }
+}
+
+fn product_id(m: Model) -> i32 {
+    match m {
+        .Buds | .Plus => 0, .Live => 1, .Pro => 2, .Two => 3, .TwoPro => 4, .FE => 5, .Core => 6,
+        .Three => 7, .ThreePro => 8, .ThreeFE => 9, .Four => 10, .FourPro => 11, .On => 5
+    }
+}
+
+fn Ui.overview(mut ui: Ui, root: u64, s: Session) needs { Linux } {
+    let b = s.status.battery
+    Linux.product(product_id(s.status.model), s.status.color.to_i32())
+    let box = Linux.box(root,0,0,"overview",1,0)
+    let group = Linux.box(box,1,16,"pair",0,0)
+    for side in 0..2 {
+        let left = side == 0
+        if !left { Linux.image(group,1) }
+        let details = Linux.box(group,0,3,if left { "leftstats" } else { "rightstats" },0,0)
+        let level = if left { b.left } else { b.right }
+        let reading = if left { s.info.left } else { s.info.right }
+        Linux.label(details,charge(level),"percent",1)
+        if reading.contains("°C") {
+            let parts = reading.split("    ·    ")
+            Linux.label(details,parts[0],"muted",1)
+        }
+        let placement = if left { b.placement >> 4 } else { b.placement & 15 }
+        Linux.label(details,if (b.charging & (if left { 16 } else { 4 })) != 0 { "Wird geladen" } else { location(placement) },"muted",1)
+        if left {
+            Linux.image(group,0)
+            Linux.box(group,0,0,"spacer",0,0)
+        }
+    }
+    if s.status.model != .Buds {
+        let cradle = Linux.box(box,1,8,"pair",0,0)
+        Linux.label(cradle,"Ladeetui","case",0)
+        Linux.label(cradle,charge(b.cradle),"",0)
+    }
+}

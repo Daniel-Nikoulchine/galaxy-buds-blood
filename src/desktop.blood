@@ -1,0 +1,176 @@
+namespace buds
+
+fn flipped(value: u8, id: u8) -> Option<Action> {
+    if value <= 1 { .Some(.Send(setting(id, inverted(value)))) } else { .None }
+}
+
+// Follows the original steps: below the lowest level ambient sound turns off.
+fn ambient_step(st: Status, up: bool) -> Option<Action> {
+    if !supports_mode(st.model, 2) { return .None }
+    if up && st.noise != 2 { return .Some(.Send(noise_command(st.model, 2))) }
+    if st.custom == 1 && st.noise == 2 {
+        let next = st
+        if up {
+            next.custom_left = std.num.min(st.custom_left + 1, custom_limit(st))
+            next.custom_right = std.num.min(st.custom_right + 1, custom_limit(st))
+        } else {
+            if st.custom_left == 0 && st.custom_right == 0 { return .Some(.Send(noise_command(st.model, 0))) }
+            if st.custom_left > 0 { next.custom_left = st.custom_left - 1 }
+            if st.custom_right > 0 { next.custom_right = st.custom_right - 1 }
+        }
+        if next.custom_left == st.custom_left && next.custom_right == st.custom_right { return .None }
+        return .Some(.Send(custom_command(next)))
+    }
+    if st.ambient == 255 { return .None }
+    if up {
+        if st.ambient < ambient_limit(st) { return .Some(.Send(setting(132, st.ambient + 1))) }
+        return .None
+    }
+    if st.noise != 2 { return .None }
+    .Some(.Send(if st.ambient == 0 { noise_command(st.model, 0) } else { setting(132, st.ambient - 1) }))
+}
+
+fn shortcut(s: Session, code: i32) -> Option<Action> {
+    if code == -7 { return .Some(.Disconnect) }
+    // Stopping the tone must work while another command waits for its reply.
+    if (code == -14 || code == -27) && s.ringing != 0 { return .Some(.Silence) }
+    if !s.status.ready || s.pending != 0 { return .None }
+    let st = s.status
+    match code {
+        -12 => return ambient_step(st, true),
+        -13 => return ambient_step(st, false),
+        -14 if can_ring(st.battery) => return .Some(.Ring),
+        -15 => return flipped(st.edge, 149),
+        -16 => return flipped(st.conversation, 122),
+        -17 if can_pair(st.model) => return .Some(.Pair),
+        -19 if st.noise == 1 && st.anc <= 4 => {
+            let count: u8 = if st.model == .FourPro { 5 } else { 2 }
+            return .Some(.Send(setting(131, (st.anc + 1) % count)))
+        },
+        -21 => return flipped(st.one, 111),
+        -23 | -24 => {
+            let mode: u8 = if code == -23 { 2 } else { 1 }
+            if supports_mode(st.model, mode) {
+                return .Some(.Send(noise_command(st.model, if st.noise == mode { 0 } else { mode })))
+            }
+        },
+        -25 => return .Some(.Send(eq_command(st.model, if st.eq == 0 { 3 } else { 0 }))),
+        -26 if can_ring(st.battery) && s.ringing == 0 => return .Some(.Ring),
+        -33 | -32 | -31 | -30 => {
+            let mode = (-30 - code).to_u8()
+            if supports_mode(st.model, mode) { return .Some(.Send(noise_command(st.model, mode))) }
+        },
+        -44 | -43 | -42 | -41 | -40 => {
+            let level = (-40 - code).to_u8()
+            if st.ambient <= 4 && level <= ambient_limit(st) { return .Some(.Send(setting(132, level))) }
+        },
+        -3 if st.model != .On => {
+            for i in 1..5 {
+                let mode = ((st.noise.to_u64() + i) % 4).to_u8()
+                if supports_mode(st.model, mode) { return .Some(.Send(noise_command(st.model, mode))) }
+            }
+        },
+        -4 => return .Some(.Send(eq_command(st.model, (st.eq % 6 + 1) % 6))),
+        -5 if !(st.model is .Four | .FourPro | .On) => return .Some(.Send(gesture_command(st, 128))),
+        _ => {}
+    }
+    .None
+}
+
+fn csv_level(n: u8) -> str { if battery_level(n).is_some() { "$n" } else { "" } }
+
+fn csv_flag(n: u8) -> str { if n <= 3 { "$n" } else { "" } }
+
+// An empty row ends the curve and its overlays when the connection is gone.
+fn record_end(address: str) needs { Linux } {
+    let buf = std.bytes.Bytes.zeroed(64)
+    let _ = Linux.history(address, "${Linux.epoch()},,,,0,0,,\n", mut buf.slice_mut(0, 64))
+}
+
+fn tray_level(mode: i32, left: i32, right: i32) -> i32 {
+    if mode == 0 { return -1 }
+    let l = left > 0 && left <= 100
+    let r = right > 0 && right <= 100
+    if !l { return if r { right } else { -1 } }
+    if !r { return left }
+    if mode == 1 { std.num.min(left, right) } else { (left + right + 1) / 2 }
+}
+
+test "tray hides missing levels and rounds the mean up" {
+    assert tray_level(0, 40, 50) == -1
+    assert tray_level(1, 0, 255) == -1
+    assert tray_level(1, 85, 32) == 32
+    assert tray_level(2, 255, 91) == 91
+    assert tray_level(2, 92, 91) == 92
+}
+
+fn publish(mut s: Session, address: str) needs { Linux } {
+    let battery = s.status.battery
+    let ready = s.status.ready
+    Linux.icon(if ready { tray_level(Linux.option("battery"), battery.left.to_i32(), battery.right.to_i32()) } else { -1 })
+    if ready {
+        let name = if s.device_name.is_empty() { model_name(s.status.model) } else { s.device_name.clone() }
+        Linux.levels(name, battery.left.to_i32(), battery.right.to_i32(), battery.cradle.to_i32(),
+            battery.placement.to_i32(), battery.charging.to_i32())
+    }
+    Linux.identity(address)
+    Linux.changed(if s.status.ready { report(s) } else { "{}" })
+    if !s.status.ready { Linux.publish("{}", "Galaxy Buds"); return }
+    let b = s.status.battery
+    Linux.publish(report(s), "${model_name(s.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Etui ${charge(b.cradle)}")
+    if s.link != .Live || s.saved == .Some((b, s.status.noise, s.status.host)) { return }
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let line = "${Linux.epoch()},${csv_level(b.left)},${csv_level(b.right)},${csv_level(b.cradle)},${b.placement},${b.charging},${csv_flag(s.status.noise)},${csv_flag(s.status.host)}\n"
+    let n = Linux.history(address, line, mut buf.slice_mut(0, 4096))
+    if n < 0 { s.warning = "Akkuverlauf konnte nicht gespeichert werden."; return }
+    s.saved = .Some((b, s.status.noise, s.status.host))
+    s.archive = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64()))
+}
+
+test "shortcuts respect the model and pending writes" {
+    let s = demo()
+    let .Some(.Send(p)) = shortcut(s, -3) else { assert false; return }
+    assert p.id == 120 && p.data[0] == 2
+    s.status.model = .FourPro
+    assert shortcut(s, -5).is_none()
+    s.pending = 120
+    assert shortcut(s, -4).is_none()
+}
+
+test "quick actions step ambient volume and never ring worn earbuds" {
+    let st = Status { model: .Two, ready: true, noise: 2, ambient: 2 }
+    assert ambient_step(st, true).is_none()
+    st.loud = 1
+    let .Some(.Send(up)) = ambient_step(st, true) else { assert false; return }
+    assert up.id == 132 && up.data[0] == 3
+    st.ambient = 0
+    let .Some(.Send(off)) = ambient_step(st, false) else { assert false; return }
+    assert off.id == 120 && off.data[0] == 0
+    st = Status { model: .Two, noise: 2, custom: 1, custom_left: 2, custom_right: 0, tone: 3 }
+    let .Some(.Send(both)) = ambient_step(st, true) else { assert false; return }
+    let expected: Vec<u8> = [1, 2, 1, 3]
+    assert both.data == expected
+    let s = demo()
+    assert shortcut(s, -14) is .Some(.Ring)
+    s.status.battery.placement = 17
+    assert shortcut(s, -14).is_none()
+    s.ringing = 5
+    s.pending = 120
+    assert shortcut(s, -14) is .Some(.Silence)
+}
+
+fn script_action(s: Session, code: i32) -> Option<Action> {
+    if !s.status.ready || s.pending != 0 { return .None }
+    if code >= 1 && code <= 3 { return shortcut(s,-2-code) }
+    if code >= 14 && code <= 18 { return shortcut(s,2-code) }
+    if code >= 4 && code <= 7 {
+        let mode = (code-4).to_u8()
+        if supports_mode(s.status.model,mode) && s.status.noise != mode {
+            return .Some(.Send(noise_command(s.status.model,mode)))
+        }
+    }
+    if code >= 8 && code <= 13 && s.status.eq != (code-8).to_u8() {
+        return .Some(.Send(eq_command(s.status.model,(code-8).to_u8())))
+    }
+    .None
+}

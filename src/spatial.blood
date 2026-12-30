@@ -1,0 +1,36 @@
+namespace buds
+
+fn spatial_packet(st: Status, enabled: u8, tracking: u8) -> Packet {
+    if st.model is .Four | .FourPro { return Packet { id: 124, data: [enabled, tracking] } }
+    setting(124, enabled)
+}
+
+fn orientation(p: [u8]) -> Option<[i64; 4]> {
+    if p.len() < 10 || p[0] != 32 { return .None }
+    .Some([signed_word(p,1), signed_word(p,3), signed_word(p,5), signed_word(p,7)])
+}
+
+fn Session.track(mut s: Session, now: u64) needs { Transport } {
+    let st = s.status
+    if st.spatial > 1 { return }
+    if s.keepalive != 0 {
+        s.keepalive = 0
+        s.write(setting(195,1))
+        s.write(spatial_packet(st,s.restore_spatial,0))
+        s.orientation = .None
+    } else {
+        s.keepalive = now + 2000
+        s.restore_spatial = st.spatial
+        s.write(spatial_packet(st, if st.model is .Four | .FourPro { st.spatial } else { 1 },1))
+        s.write(setting(195,0))
+    }
+}
+
+test "quaternions are signed little endian and Buds4 preserve 360 state" {
+    let .Some(q) = orientation([32,0xff,0xff,0,0,0,0,16,39,0]) else { assert false; return }
+    assert q[0] == -1 && q[3] == 10000
+    assert orientation([32,0]).is_none()
+    let st = Status { model: .FourPro }
+    let packet = spatial_packet(st,0,1)
+    assert packet.data[0] == 0 && packet.data[1] == 1
+}

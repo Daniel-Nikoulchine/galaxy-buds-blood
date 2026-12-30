@@ -1,0 +1,376 @@
+namespace buds
+
+// GTK/layer-shell battery popup. The exported symbols keep the C ABI
+// (popup_show, buds_levels) and the C `levels` global stays the shared state
+// read by the rest of the C bridge.
+
+@repr(C) @derive(Copy)
+struct Levels {
+    left: i32
+    right: i32
+    cradle: i32
+    placement: i32
+    charging: i32
+    name: [u8; 96]
+}
+
+@repr(C) @derive(Copy)
+struct PopupState {
+    popup: u64
+    timer: u32
+    pad: u32
+}
+
+extern service PopupNative {
+    fn gtk_window_new() -> u64 = "gtk_window_new"
+    fn gtk_window_set_title(window: u64, title: std.ffi.CStr) = "gtk_window_set_title"
+    fn gtk_window_set_default_size(window: u64, width: i32, height: i32) = "gtk_window_set_default_size"
+    fn gtk_window_set_resizable(window: u64, resizable: i32) = "gtk_window_set_resizable"
+    fn gtk_window_set_child(window: u64, child: u64) = "gtk_window_set_child"
+    fn gtk_window_present(window: u64) = "gtk_window_present"
+    fn gtk_window_destroy(window: u64) = "gtk_window_destroy"
+    fn gtk_box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
+    fn gtk_box_append(box: u64, child: u64) = "gtk_box_append"
+    fn gtk_label_new(text: std.ffi.CStr) -> u64 = "gtk_label_new"
+    fn gtk_label_set_ellipsize(label: u64, mode: i32) = "gtk_label_set_ellipsize"
+    fn gtk_widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
+    fn gtk_widget_set_opacity(widget: u64, opacity: f64) = "gtk_widget_set_opacity"
+    fn gtk_widget_set_halign(widget: u64, align: i32) = "gtk_widget_set_halign"
+    fn gtk_widget_set_direction(widget: u64, direction: i32) = "gtk_widget_set_direction"
+    fn gtk_widget_add_controller(widget: u64, controller: u64) = "gtk_widget_add_controller"
+    fn gtk_image_new() -> u64 = "gtk_image_new"
+    fn gtk_image_set_pixel_size(image: u64, size: i32) = "gtk_image_set_pixel_size"
+    fn gtk_gesture_click_new() -> u64 = "gtk_gesture_click_new"
+    fn gdk_display_get_default() -> u64 = "gdk_display_get_default"
+    fn g_type_name_from_instance(instance: u64) -> std.ffi.CStr = "g_type_name_from_instance"
+    fn gtk_layer_is_supported() -> i32 = "gtk_layer_is_supported"
+    fn gtk_layer_init_for_window(window: u64) = "gtk_layer_init_for_window"
+    fn gtk_layer_set_namespace(window: u64, name: std.ffi.CStr) = "gtk_layer_set_namespace"
+    fn gtk_layer_set_layer(window: u64, layer: i32) = "gtk_layer_set_layer"
+    fn gtk_layer_set_keyboard_mode(window: u64, mode: i32) = "gtk_layer_set_keyboard_mode"
+    fn gtk_layer_set_anchor(window: u64, edge: i32, anchor: i32) = "gtk_layer_set_anchor"
+    fn gtk_layer_set_margin(window: u64, edge: i32, margin: i32) = "gtk_layer_set_margin"
+    fn g_signal_connect_data(instance: u64, signal: std.ffi.CStr, handler: std.ffi.CFn<fn()>, data: u64, destroy: Option<std.ffi.CFn<fn()>>, flags: i32) -> u64 = "g_signal_connect_data"
+    fn g_timeout_add(interval: u32, function: std.ffi.CFn<fn(u64) -> i32>, data: u64) -> u32 = "g_timeout_add"
+    fn g_source_remove(tag: u32) -> i32 = "g_source_remove"
+    fn g_object_get_data(object: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
+    fn g_object_set_data(object: u64, key: std.ffi.CStr, data: u64) = "g_object_set_data"
+    fn g_object_unref(object: u64) = "g_object_unref"
+    fn g_malloc0(size: std.ffi.CSize) -> u64 = "g_malloc0"
+    fn g_bus_get_sync(bus_type: i32, cancellable: u64, error: u64) -> u64 = "g_bus_get_sync"
+    fn g_dbus_connection_call(connection: u64, bus_name: std.ffi.CStr, object_path: std.ffi.CStr, interface_name: std.ffi.CStr, method_name: std.ffi.CStr, parameters: u64, reply_type: u64, flags: i32, timeout: i32, cancellable: u64, callback: std.ffi.CFn<fn(u64, u64, u64)>, user_data: u64) = "g_dbus_connection_call"
+    fn g_dbus_connection_call_finish(connection: u64, result: u64, error: u64) -> u64 = "g_dbus_connection_call_finish"
+    fn g_variant_type_new(name: std.ffi.CStr) -> u64 = "g_variant_type_new"
+    fn g_variant_type_free(kind: u64) = "g_variant_type_free"
+    fn g_variant_builder_new(kind: u64) -> u64 = "g_variant_builder_new"
+    fn g_variant_builder_unref(builder: u64) = "g_variant_builder_unref"
+    fn g_variant_builder_add_value(builder: u64, value: u64) = "g_variant_builder_add_value"
+    fn g_variant_builder_end(builder: u64) -> u64 = "g_variant_builder_end"
+    fn g_variant_ref_sink(value: u64) -> u64 = "g_variant_ref_sink"
+    fn g_variant_unref(value: u64) = "g_variant_unref"
+    fn g_variant_new_string(value: std.ffi.CStr) -> u64 = "g_variant_new_string"
+    fn g_variant_new_uint32(value: u32) -> u64 = "g_variant_new_uint32"
+    fn g_variant_new_int32(value: i32) -> u64 = "g_variant_new_int32"
+    fn g_variant_new_array(child_type: u64, children: u64, count: u64) -> u64 = "g_variant_new_array"
+    fn buds_text(text: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn buds_option(key: [u8]) -> i32 = "buds_option"
+    fn desktop_event(code: i32) = "desktop_event"
+
+    @c_symbol("levels")
+    fn levels_ptr() -> std.ffi.MutPtr<Levels>
+    @c_symbol("buds_popup_finish")
+    fn finish_sym() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("buds_popup_fade")
+    fn fade_sym() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("buds_popup_pressed")
+    fn pressed_sym() -> std.ffi.CFn<fn(u64, i32, f64, f64, u64)>
+    @c_symbol("buds_popup_notify_done")
+    fn notify_done_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
+}
+
+fn popup_cstr(text: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(text) ?? c""
+}
+
+fn popup_tr(text: str) -> str needs { PopupNative, std.mem.Arena } {
+    let source = popup_cstr(text)
+    let result = PopupNative.buds_text(source)
+    result.to_str() ?? ""
+}
+
+fn popup_add_class(widget: u64, name: std.ffi.CStr) needs { PopupNative } {
+    PopupNative.gtk_widget_add_css_class(widget, name)
+}
+
+fn popup_connect_raw(widget: u64, signal: std.ffi.CStr, raw_callback: u64, data: u64) needs { PopupNative, std.Unsafe } {
+    let handler = std.ffi.CFn.from_raw<fn()>(raw_callback)
+    let _ = PopupNative.g_signal_connect_data(widget, signal, handler, data, Option<std.ffi.CFn<fn()>>.None, 0)
+}
+
+fn read_levels() -> Levels needs { PopupNative, std.Unsafe } {
+    PopupNative.levels_ptr().read()
+}
+
+fn name_str(levels: Levels) -> str {
+    let bytes = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < 96 {
+        let byte = levels.name[i]
+        if byte == 0 { break }
+        bytes.push_byte(byte)
+        i += 1
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn percent(value: i32) -> str {
+    if value > 0 && value <= 100 { "$value %" } else { "–" }
+}
+
+fn state() -> std.ffi.MutPtr<PopupState> needs { PopupNative, std.Unsafe } {
+    let display = PopupNative.gdk_display_get_default()
+    if display == 0 {
+        let fresh = PopupNative.g_malloc0(std.ffi.CSize.from_u64(std.mem.size_of<PopupState>()))
+        return std.ffi.MutPtr.from_raw<PopupState>(fresh)
+    }
+    let raw = PopupNative.g_object_get_data(display, c"buds-popup-state")
+    if raw != 0 { return std.ffi.MutPtr.from_raw<PopupState>(raw) }
+    let fresh = PopupNative.g_malloc0(std.ffi.CSize.from_u64(std.mem.size_of<PopupState>()))
+    PopupNative.g_object_set_data(display, c"buds-popup-state", fresh)
+    std.ffi.MutPtr.from_raw<PopupState>(fresh)
+}
+
+fn send_notification(title: str, text: str) needs { PopupNative, std.mem.Arena, std.Unsafe } {
+    let connection = PopupNative.g_bus_get_sync(2, 0, 0)
+    if connection == 0 { return }
+    let tuple_type = PopupNative.g_variant_type_new(c"(susssasa{sv}i)")
+    let builder = PopupNative.g_variant_builder_new(tuple_type)
+    PopupNative.g_variant_type_free(tuple_type)
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_string(c"Galaxy Buds"))
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_uint32(0))
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_string(c"audio-headphones"))
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_string(popup_cstr(title)))
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_string(popup_cstr(text)))
+    let string_type = PopupNative.g_variant_type_new(c"s")
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_array(string_type, 0, 0))
+    PopupNative.g_variant_type_free(string_type)
+    let entry_type = PopupNative.g_variant_type_new(c"{sv}")
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_array(entry_type, 0, 0))
+    PopupNative.g_variant_type_free(entry_type)
+    PopupNative.g_variant_builder_add_value(builder, PopupNative.g_variant_new_int32(5000))
+    let parameters = PopupNative.g_variant_ref_sink(PopupNative.g_variant_builder_end(builder))
+    PopupNative.g_variant_builder_unref(builder)
+    PopupNative.g_dbus_connection_call(
+        connection,
+        c"org.freedesktop.Notifications",
+        c"/org/freedesktop/Notifications",
+        c"org.freedesktop.Notifications",
+        c"Notify",
+        parameters, 0, 0, 1000, 0, PopupNative.notify_done_sym(), connection)
+    PopupNative.g_variant_unref(parameters)
+}
+
+fn fallback() needs { PopupNative, std.mem.Arena, std.Unsafe } {
+    let levels = read_levels()
+    let left = percent(levels.left)
+    let right = percent(levels.right)
+    let cradle = percent(levels.cradle)
+    let etui = popup_tr("Etui")
+    let text = "L $left   R $right   $etui $cradle"
+    let title = name_str(levels)
+    send_notification(title, text)
+}
+
+fn side(levels: Levels, value: i32, right: i32) -> u64 needs { PopupNative, std.mem.Arena } {
+    let place = if right != 0 { levels.placement & 15 } else { levels.placement >> 4 }
+    let box = PopupNative.gtk_box_new(1, 2)
+    let image = PopupNative.gtk_image_new()
+    PopupNative.gtk_image_set_pixel_size(image, 56)
+    if value <= 0 || value > 100 || place == 0 {
+        PopupNative.gtk_widget_set_opacity(image, 0.4)
+    }
+    PopupNative.gtk_box_append(box, image)
+    let text = percent(value)
+    let label = PopupNative.gtk_label_new(popup_cstr(text))
+    popup_add_class(label, c"percent")
+    PopupNative.gtk_box_append(box, label)
+    box
+}
+
+fn finish_impl() needs { PopupNative, std.Unsafe } {
+    let pointer = state()
+    let current = pointer.read()
+    pointer.write(PopupState { popup: 0, timer: 0, pad: 0 })
+    if current.popup != 0 {
+        PopupNative.gtk_window_destroy(current.popup)
+    }
+}
+
+fn fade_impl() needs { PopupNative, std.Unsafe } {
+    let pointer = state()
+    let current = pointer.read()
+    if current.popup != 0 {
+        popup_add_class(current.popup, c"gone")
+    }
+    let timer = PopupNative.g_timeout_add(400, PopupNative.finish_sym(), 0)
+    pointer.write(PopupState { timer: timer, ..current })
+}
+
+fn pressed_impl() needs { PopupNative, std.Unsafe } {
+    let pointer = state()
+    let current = pointer.read()
+    if current.timer != 0 {
+        let _ = PopupNative.g_source_remove(current.timer)
+    }
+    pointer.write(PopupState { timer: 0, ..current })
+    PopupNative.desktop_event(-2)
+    fade_impl()
+}
+
+fn popup_show_impl() needs { PopupNative, std.mem.Arena, std.Unsafe } {
+    let display = PopupNative.gdk_display_get_default()
+    let wayland = if display != 0 {
+        let kind = PopupNative.g_type_name_from_instance(display).to_str() ?? ""
+        kind == "GdkWaylandDisplay"
+    } else {
+        false
+    }
+    if !wayland || PopupNative.gtk_layer_is_supported() == 0 {
+        fallback()
+        return
+    }
+    let levels = read_levels()
+    let pointer = state()
+    let old = pointer.read()
+    if old.timer != 0 {
+        let _ = PopupNative.g_source_remove(old.timer)
+    }
+    if old.popup != 0 {
+        PopupNative.gtk_window_destroy(old.popup)
+    }
+    let popup = PopupNative.gtk_window_new()
+    pointer.write(PopupState { popup: popup, timer: 0, pad: 0 })
+    PopupNative.gtk_window_set_title(popup, c"Galaxy Buds Popup")
+    PopupNative.gtk_window_set_default_size(popup, 300, -1)
+    PopupNative.gtk_window_set_resizable(popup, 0)
+    PopupNative.gtk_layer_init_for_window(popup)
+    PopupNative.gtk_layer_set_namespace(popup, c"galaxy-buds-popup")
+    PopupNative.gtk_layer_set_layer(popup, 3)
+    PopupNative.gtk_layer_set_keyboard_mode(popup, 0)
+    let place = std.num.clamp(PopupNative.buds_option("popuppos"), 0, 5)
+    if place < 3 {
+        PopupNative.gtk_layer_set_anchor(popup, 2, 1)
+    } else {
+        PopupNative.gtk_layer_set_anchor(popup, 3, 1)
+    }
+    let position = place % 3
+    if position != 1 {
+        if position != 0 {
+            PopupNative.gtk_layer_set_anchor(popup, 1, 1)
+        } else {
+            PopupNative.gtk_layer_set_anchor(popup, 0, 1)
+        }
+    }
+    let edge: i32 = 0
+    while edge < 4 {
+        PopupNative.gtk_layer_set_margin(popup, edge, 20)
+        edge += 1
+    }
+    popup_add_class(popup, c"popup")
+    let box = PopupNative.gtk_box_new(1, 10)
+    popup_add_class(box, c"popupcard")
+    if PopupNative.buds_option("popupcompact") == 0 {
+        let title = PopupNative.gtk_label_new(popup_cstr(name_str(levels)))
+        popup_add_class(title, c"popuptitle")
+        PopupNative.gtk_label_set_ellipsize(title, 3)
+        PopupNative.gtk_box_append(box, title)
+    }
+    let row = PopupNative.gtk_box_new(0, 36)
+    PopupNative.gtk_widget_set_halign(row, 3)
+    PopupNative.gtk_widget_set_direction(row, 1)
+    PopupNative.gtk_box_append(row, side(levels, levels.left, 0))
+    PopupNative.gtk_box_append(row, side(levels, levels.right, 1))
+    PopupNative.gtk_box_append(box, row)
+    if levels.cradle > 0 && levels.cradle <= 100 {
+        let value = percent(levels.cradle)
+        let label_text = popup_tr("Ladeetui")
+        let text = "$label_text  $value"
+        let label = PopupNative.gtk_label_new(popup_cstr(text))
+        popup_add_class(label, c"muted")
+        PopupNative.gtk_box_append(box, label)
+    }
+    PopupNative.gtk_window_set_child(popup, box)
+    let click = PopupNative.gtk_gesture_click_new()
+    popup_connect_raw(click, c"pressed", PopupNative.pressed_sym().raw(), 0)
+    PopupNative.gtk_widget_add_controller(popup, click)
+    PopupNative.gtk_window_present(popup)
+    let timer = PopupNative.g_timeout_add(3000, PopupNative.fade_sym(), 0)
+    let current = pointer.read()
+    pointer.write(PopupState { timer: timer, ..current })
+}
+
+fn levels_set(name: [u8], left: i32, right: i32, cradle: i32, placement: i32, charging: i32) needs { PopupNative, std.Unsafe } {
+    let levels = Levels {
+        left: left, right: right, cradle: cradle, placement: placement,
+        charging: charging, name: [0; 96]
+    }
+    let limit = std.num.min(name.len(), 95)
+    let i: u64 = 0
+    while i < limit {
+        let byte = name[i]
+        if byte == 0 { break }
+        levels.name[i] = byte
+        i += 1
+    }
+    PopupNative.levels_ptr().write(levels)
+}
+
+
+@c_fn("buds_popup_notify_done")
+pub fn notify_done_callback(source: u64, result: u64, data: u64) -> () {
+    provide { PopupNative } {
+        let reply = PopupNative.g_dbus_connection_call_finish(source, result, 0)
+        if reply != 0 { PopupNative.g_variant_unref(reply) }
+        if data != 0 { PopupNative.g_object_unref(data) }
+    }
+}
+
+@c_fn("buds_popup_finish")
+pub fn finish_callback(data: u64) -> i32 {
+    let _ = data
+    provide { PopupNative, std.Unsafe } {
+        finish_impl()
+    }
+    0
+}
+
+@c_fn("buds_popup_fade")
+pub fn fade_callback(data: u64) -> i32 {
+    let _ = data
+    provide { PopupNative, std.Unsafe } {
+        fade_impl()
+    }
+    0
+}
+
+@c_fn("buds_popup_pressed")
+pub fn pressed_callback(gesture: u64, n: i32, x: f64, y: f64, data: u64) -> () {
+    let _ = (gesture, n, x, y, data)
+    provide { PopupNative, std.Unsafe } {
+        pressed_impl()
+    }
+}
+
+@export("popup_show")
+pub fn popup_show() -> () {
+    provide { PopupNative, std.mem.Arena, std.Unsafe } {
+        popup_show_impl()
+    }
+}
+
+@export("buds_levels")
+pub fn buds_levels(name: [u8], left: i32, right: i32, cradle: i32, placement: i32, charging: i32) -> () {
+    provide { PopupNative, std.Unsafe } {
+        levels_set(name, left, right, cradle, placement, charging)
+    }
+}

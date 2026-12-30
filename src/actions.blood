@@ -1,0 +1,44 @@
+namespace buds
+
+// D-Bus, the tray and touch gestures share the same command names.
+fn action_event(name: str) -> i32 {
+    match name {
+        "show" => -2, "noise" => -3, "eq" => -4, "touch" => -5,
+        "connect" => -6, "disconnect" => -7, "quit" => -8, "hide" => -9,
+        "ambient-up" => -12, "ambient-down" => -13, "find" => -14,
+        "edge" => -15, "conversation" => -16, "pair" => -17,
+        "battery" => -18, "anc-level" => -19, "one-earbud" => -21,
+        "ambient" => -23, "anc" => -24, "eq-toggle" => -25,
+        "find-start" => -26, "find-stop" => -27, "toggle" => -28,
+        _ => 0
+    }
+}
+
+extern service DesktopActions {
+    fn event(code: i32) = "desktop_event"
+    fn player(method: std.ffi.CStr) = "media"
+}
+
+@export("buds_dispatch")
+pub fn dispatch_action(key: [u8]) -> i32 needs { DesktopActions } {
+    let name = std.text.from_utf8_lossy(key)
+    match name {
+        "play-pause" => DesktopActions.player(c"PlayPause"),
+        "play" => DesktopActions.player(c"Play"),
+        "pause" => DesktopActions.player(c"Pause"),
+        "next" => DesktopActions.player(c"Next"),
+        "previous" => DesktopActions.player(c"Previous"),
+        _ => {
+            let code = action_event(name)
+            if code == 0 { return 0 }
+            DesktopActions.event(code)
+            return code
+        }
+    }
+    1
+}
+
+test "desktop action names keep show, toggle and exit distinct" {
+    assert action_event("show") == -2 && action_event("toggle") == -28
+    assert action_event("quit") == -8 && action_event("unknown") == 0
+}

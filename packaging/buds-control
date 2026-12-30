@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+bus=io.github.blood.GalaxyBuds
+case "${1:-}" in
+  monitor) exec gdbus monitor --session --dest "$bus" --object-path /StatusNotifierItem ;;
+  status) set -- "$bus.Status" ;;
+  connect|disconnect|eq|noise|touch|show|hide|quit|ambient-up|ambient-down|anc-level|find|edge|conversation|one-earbud|pair|battery|toggle|ambient|anc|eq-toggle|find-start|find-stop|play-pause|play|pause|next|previous) set -- "$bus.Action" "$1" ;;
+  *) echo "buds-control status|monitor|connect|disconnect|eq|noise|touch|show|hide|quit|ambient-up|ambient-down|anc-level|find|edge|conversation|one-earbud|pair|battery|toggle|ambient|anc|eq-toggle|find-start|find-stop|play-pause|play|pause|next|previous" >&2; exit 2 ;;
+esac
+exec gdbus call --session --dest "$bus" --object-path /StatusNotifierItem --method "$@"

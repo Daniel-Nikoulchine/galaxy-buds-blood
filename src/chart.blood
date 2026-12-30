@@ -1,0 +1,889 @@
+namespace buds
+
+// GTK/Cairo implementation of the battery chart. The exported symbols keep the C ABI.
+
+const LEFT: f64 = 44.0
+const TOP: f64 = 10.0
+const BOTTOM: f64 = 26.0
+
+const TINT: [[f64; 3]; 4] = [
+    [0.55, 0.55, 0.6],
+    [0.25, 0.5, 0.95],
+    [0.25, 0.75, 0.35],
+    [0.9, 0.35, 0.55]
+]
+const INK: [[f64; 3]; 3] = [
+    [0.1, 0.72, 0.58],
+    [0.55, 0.46, 0.95],
+    [0.96, 0.6, 0.23]
+]
+const HOURS: [i32; 7] = [1, 6, 12, 24, 72, 168, 0]
+const SPANS: [str; 7] = [
+    "Letzte Stunde", "Letzte 6 Stunden", "Letzte 12 Stunden",
+    "Letzte 24 Stunden", "Letzte 3 Tage", "Letzte 7 Tage", "Gesamt"
+]
+const OVERLAYS: [str; 4] = [
+    "Keine Einblendung", "Geräuschsteuerung", "Tragestatus",
+    "Verbundener Ohrhörer"
+]
+const TOOLS: [str; 3] = [
+    "Verschieben und zoomen", "Zeit messen", "Ladung messen"
+]
+const TOPICS: [[str; 2]; 3] = [
+    ["Maussteuerung",
+     "Ziehen verschiebt das Diagramm. Das Mausrad zoomt die Zeit, mit Umschalt die Ladung."],
+    ["Werkzeuge",
+     "Verschieben und zoomen: Standard. Zeit messen: waagerecht ziehen, um die Dauer zu messen. Ladung messen: senkrecht ziehen, um den Unterschied des Akkustands zu messen."],
+    ["Einblendungen",
+     "Geräuschsteuerung zeigt den aktiven Modus, Tragestatus die getragenen Ohrhörer und Verbundener Ohrhörer, welcher die Bluetooth-Verbindung hält."]
+]
+
+@repr(C) @derive(Copy)
+struct GArrayHead {
+    data: u64
+    len: u32
+}
+
+@repr(C) @derive(Copy)
+struct GdkRGBA {
+    red: f32
+    green: f32
+    blue: f32
+    alpha: f32
+}
+
+@repr(C) @derive(Copy)
+struct Chart {
+    area: u64
+    span: u64
+    overlay: u64
+    tool: u64
+    legend: u64
+    detail: u64
+    rows: u64
+    id: [u8; 18]
+    id_len: i32
+    start: f64
+    end: f64
+    low: f64
+    high: f64
+    from: f64
+    to: f64
+    marked: i32
+    pan_start: f64
+    pan_end: f64
+    width: i32
+    height: i32
+}
+
+extern service ChartNative {
+    fn gtk_box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
+    fn gtk_box_append(box: u64, child: u64) = "gtk_box_append"
+    fn gtk_label_new(text: std.ffi.CStr) -> u64 = "gtk_label_new"
+    fn gtk_label_set_text(label: u64, text: std.ffi.CStr) = "gtk_label_set_text"
+    fn gtk_label_set_xalign(label: u64, xalign: f32) = "gtk_label_set_xalign"
+    fn gtk_label_set_wrap(label: u64, wrap: i32) = "gtk_label_set_wrap"
+    fn gtk_label_set_wrap_mode(label: u64, mode: i32) = "gtk_label_set_wrap_mode"
+    fn gtk_label_set_natural_wrap_mode(label: u64, mode: i32) = "gtk_label_set_natural_wrap_mode"
+    fn gtk_label_set_max_width_chars(label: u64, chars: i32) = "gtk_label_set_max_width_chars"
+    fn gtk_widget_set_hexpand(widget: u64, expand: i32) = "gtk_widget_set_hexpand"
+    fn gtk_widget_set_vexpand(widget: u64, expand: i32) = "gtk_widget_set_vexpand"
+    fn gtk_widget_set_valign(widget: u64, align: i32) = "gtk_widget_set_valign"
+    fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
+    fn gtk_widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
+    fn gtk_widget_get_last_child(widget: u64) -> u64 = "gtk_widget_get_last_child"
+    fn gtk_widget_get_color(widget: u64, mut color: GdkRGBA) = "gtk_widget_get_color"
+    fn gtk_widget_queue_draw(widget: u64) = "gtk_widget_queue_draw"
+    fn gtk_widget_add_controller(widget: u64, controller: u64) = "gtk_widget_add_controller"
+    fn gtk_button_new_with_label(label: std.ffi.CStr) -> u64 = "gtk_button_new_with_label"
+    fn gtk_check_button_new_with_label(label: std.ffi.CStr) -> u64 = "gtk_check_button_new_with_label"
+    fn gtk_check_button_set_active(button: u64, active: i32) = "gtk_check_button_set_active"
+    fn gtk_check_button_get_active(button: u64) -> i32 = "gtk_check_button_get_active"
+    fn gtk_window_new() -> u64 = "gtk_window_new"
+    fn gtk_window_set_title(window: u64, title: std.ffi.CStr) = "gtk_window_set_title"
+    fn gtk_window_set_transient_for(window: u64, parent: u64) = "gtk_window_set_transient_for"
+    fn gtk_window_set_destroy_with_parent(window: u64, value: i32) = "gtk_window_set_destroy_with_parent"
+    fn gtk_window_set_default_size(window: u64, width: i32, height: i32) = "gtk_window_set_default_size"
+    fn gtk_window_set_child(window: u64, child: u64) = "gtk_window_set_child"
+    fn gtk_window_present(window: u64) = "gtk_window_present"
+    fn gtk_scrolled_window_new() -> u64 = "gtk_scrolled_window_new"
+    fn gtk_scrolled_window_set_child(scrolled: u64, child: u64) = "gtk_scrolled_window_set_child"
+    fn gtk_drawing_area_new() -> u64 = "gtk_drawing_area_new"
+    fn gtk_drawing_area_set_draw_func(area: u64, draw: std.ffi.CFn<fn(u64, u64, i32, i32, u64)>, data: u64, destroy: Option<std.ffi.CFn<fn(u64)>>) = "gtk_drawing_area_set_draw_func"
+    fn gtk_drop_down_new(model: u64, expression: u64) -> u64 = "gtk_drop_down_new"
+    fn gtk_drop_down_get_selected(drop: u64) -> u32 = "gtk_drop_down_get_selected"
+    fn gtk_drop_down_set_selected(drop: u64, selected: u32) = "gtk_drop_down_set_selected"
+    fn gtk_string_list_new(strings: u64) -> u64 = "gtk_string_list_new"
+    fn gtk_string_list_append(list: u64, text: std.ffi.CStr) = "gtk_string_list_append"
+    fn gtk_menu_button_new() -> u64 = "gtk_menu_button_new"
+    fn gtk_menu_button_set_label(button: u64, label: std.ffi.CStr) = "gtk_menu_button_set_label"
+    fn gtk_menu_button_set_popover(button: u64, popover: u64) = "gtk_menu_button_set_popover"
+    fn gtk_popover_new() -> u64 = "gtk_popover_new"
+    fn gtk_popover_set_child(popover: u64, child: u64) = "gtk_popover_set_child"
+    fn gtk_event_controller_motion_new() -> u64 = "gtk_event_controller_motion_new"
+    fn gtk_event_controller_scroll_new(flags: i32) -> u64 = "gtk_event_controller_scroll_new"
+    fn gtk_event_controller_get_current_event_state(controller: u64) -> u32 = "gtk_event_controller_get_current_event_state"
+    fn gtk_gesture_drag_new() -> u64 = "gtk_gesture_drag_new"
+    fn gtk_gesture_drag_get_start_point(gesture: u64, mut x: f64, mut y: f64) -> i32 = "gtk_gesture_drag_get_start_point"
+    fn g_signal_connect_data(instance: u64, signal: std.ffi.CStr, handler: std.ffi.CFn<fn()>, data: u64, destroy: Option<std.ffi.CFn<fn()>>, flags: i32) -> u64 = "g_signal_connect_data"
+    fn g_object_set_data_full(object: u64, key: std.ffi.CStr, data: u64, destroy: std.ffi.CFn<fn(u64)>) = "g_object_set_data_full"
+    fn g_malloc0(size: std.ffi.CSize) -> u64 = "g_malloc0"
+    fn g_free(data: u64) = "g_free"
+    fn g_array_new(zero_terminated: i32, clear: i32, element_size: u32) -> u64 = "g_array_new"
+    fn g_array_append_vals(array: u64, data: HistoryRow, len: u32) -> u64 = "g_array_append_vals"
+    fn g_array_unref(array: u64) = "g_array_unref"
+    fn g_file_get_contents(filename: std.ffi.CStr, mut contents: u64, mut length: u64, error: u64) -> i32 = "g_file_get_contents"
+    fn g_get_user_state_dir() -> std.ffi.CStr = "g_get_user_state_dir"
+    fn g_get_real_time() -> i64 = "g_get_real_time"
+    fn g_date_time_new_from_unix_local(t: i64) -> u64 = "g_date_time_new_from_unix_local"
+    fn g_date_time_format(datetime: u64, format: std.ffi.CStr) -> u64 = "g_date_time_format"
+    fn g_date_time_unref(datetime: u64) = "g_date_time_unref"
+    fn buds_text(text: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn buds_history_sample(line: [u8], mut out: HistoryRow) -> i32 = "buds_history_sample"
+    fn buds_window() -> u64 = "buds_window"
+    fn cairo_select_font_face(cr: u64, family: std.ffi.CStr, slant: i32, weight: i32) = "cairo_select_font_face"
+    fn cairo_set_font_size(cr: u64, size: f64) = "cairo_set_font_size"
+    fn cairo_set_line_width(cr: u64, width: f64) = "cairo_set_line_width"
+    fn cairo_set_source_rgba(cr: u64, red: f64, green: f64, blue: f64, alpha: f64) = "cairo_set_source_rgba"
+    fn cairo_set_source_rgb(cr: u64, red: f64, green: f64, blue: f64) = "cairo_set_source_rgb"
+    fn cairo_move_to(cr: u64, x: f64, y: f64) = "cairo_move_to"
+    fn cairo_line_to(cr: u64, x: f64, y: f64) = "cairo_line_to"
+    fn cairo_show_text(cr: u64, text: std.ffi.CStr) = "cairo_show_text"
+    fn cairo_save(cr: u64) = "cairo_save"
+    fn cairo_restore(cr: u64) = "cairo_restore"
+    fn cairo_rectangle(cr: u64, x: f64, y: f64, width: f64, height: f64) = "cairo_rectangle"
+    fn cairo_clip(cr: u64) = "cairo_clip"
+    fn cairo_fill(cr: u64) = "cairo_fill"
+    fn cairo_stroke(cr: u64) = "cairo_stroke"
+
+    @c_symbol("buds_chart_graph")
+    fn graph_sym() -> std.ffi.CFn<fn(u64, u64, i32, i32, u64)>
+    @c_symbol("buds_chart_ranged")
+    fn ranged_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("buds_chart_changed")
+    fn changed_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("buds_chart_hover")
+    fn hover_sym() -> std.ffi.CFn<fn(u64, f64, f64, u64)>
+    @c_symbol("buds_chart_zoomed")
+    fn zoomed_sym() -> std.ffi.CFn<fn(u64, f64, f64, u64) -> i32>
+    @c_symbol("buds_chart_began")
+    fn began_sym() -> std.ffi.CFn<fn(u64, f64, f64, u64)>
+    @c_symbol("buds_chart_dragged")
+    fn dragged_sym() -> std.ffi.CFn<fn(u64, f64, f64, u64)>
+    @c_symbol("buds_chart_reload")
+    fn reload_sym() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("buds_chart_free")
+    fn free_sym() -> std.ffi.CFn<fn(u64)>
+}
+
+fn chart_cstr(text: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(text) ?? c""
+}
+
+fn chart_tr(text: str) -> str needs { ChartNative, std.mem.Arena } {
+    let source = chart_cstr(text)
+    let result = ChartNative.buds_text(source)
+    result.to_str() ?? ""
+}
+
+fn c_string_to_str(pointer: u64) -> str needs { std.Unsafe } {
+    if pointer == 0 { return "" }
+    let bytes = std.bytes.Bytes.new()
+    let data = std.ffi.MutPtr.from_raw<u8>(pointer)
+    let i: u64 = 0
+    while true {
+        let byte = data.read_at(i)
+        if byte == 0 { break }
+        bytes.push_byte(byte)
+        i += 1
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn read_file(path: str) -> str needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let name = chart_cstr(path)
+    let contents: u64 = 0
+    let length: u64 = 0
+    if ChartNative.g_file_get_contents(name, mut contents, mut length, 0) == 0 {
+        return ""
+    }
+    let bytes = std.bytes.Bytes.with_capacity(length)
+    let data = std.ffi.MutPtr.from_raw<u8>(contents)
+    let i: u64 = 0
+    while i < length {
+        bytes.push_byte(data.read_at(i))
+        i += 1
+    }
+    ChartNative.g_free(contents)
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn rows_len(rows: u64) -> u64 needs { std.Unsafe } {
+    if rows == 0 { return 0 }
+    std.ffi.Ptr.from_raw<GArrayHead>(rows).read().len.to_u64()
+}
+
+fn row_at(rows: u64, index: u64) -> HistoryRow needs { std.Unsafe } {
+    let head = std.ffi.Ptr.from_raw<GArrayHead>(rows).read()
+    std.ffi.Ptr.from_raw<HistoryRow>(head.data).read_at(index)
+}
+
+fn parse_rows(csv: str) -> u64 needs { ChartNative, std.Unsafe } {
+    let array = ChartNative.g_array_new(0, 0, std.mem.size_of<HistoryRow>().to_u32())
+    for line in csv.lines() {
+        let row = HistoryRow { time: 0, level: [0, 0, 0], noise: 0, worn: 0, host: 0 }
+        if ChartNative.buds_history_sample(line, mut row) != 0 {
+            let _ = ChartNative.g_array_append_vals(array, row, 1)
+        }
+    }
+    array
+}
+
+fn valid_id(id: str) -> bool {
+    if id.len() != 17 { return false }
+    for i in 0..17 {
+        let byte = id.byte(i)
+        let hex = (byte >= '0' && byte <= '9') || (byte >= 'A' && byte <= 'F') || (byte >= 'a' && byte <= 'f')
+        if !hex && byte != ':' { return false }
+    }
+    true
+}
+
+fn read_rows(pointer: std.ffi.MutPtr<Chart>) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let chart = pointer.read()
+    let state = ChartNative.g_get_user_state_dir().to_str() ?? ""
+    let id = if chart.id_len == 0 {
+        ""
+    } else {
+        std.text.from_utf8_lossy(chart.id[0..17])
+    }
+    let filename = "${state}/galaxy-buds-blood/${id}.csv"
+    let csv = read_file(filename)
+    if chart.rows != 0 {
+        ChartNative.g_array_unref(chart.rows)
+    }
+    let rows = parse_rows(csv)
+    pointer.write(Chart { rows: rows, ..chart })
+}
+
+fn x_of(chart: Chart, t: f64) -> f64 {
+    LEFT + (chart.width.to_f64() - LEFT - 6.0) * (t - chart.start) / (chart.end - chart.start)
+}
+
+fn t_of(chart: Chart, x: f64) -> f64 {
+    chart.start + (x - LEFT) * (chart.end - chart.start) / (chart.width.to_f64() - LEFT - 6.0)
+}
+
+fn y_of(chart: Chart, value: f64) -> f64 {
+    chart.height.to_f64() - BOTTOM - (chart.height.to_f64() - TOP - BOTTOM) * (value - chart.low) / (chart.high - chart.low)
+}
+
+fn v_of(chart: Chart, y: f64) -> f64 {
+    chart.low + (chart.height.to_f64() - BOTTOM - y) * (chart.high - chart.low) / (chart.height.to_f64() - TOP - BOTTOM)
+}
+
+fn state_name(overlay: i32, row: HistoryRow) -> (i32, str) {
+    if overlay == 1 && row.noise >= 0 && row.noise <= 3 {
+        let name = match row.noise {
+            0 => "Aus", 1 => "ANC", 2 => "Umgebung", 3 => "Adaptiv", _ => ""
+        }
+        return (row.noise, name)
+    }
+    if overlay == 2 && row.worn >= 1 && row.worn <= 3 {
+        let name = match row.worn {
+            1 => "Links", 2 => "Rechts", 3 => "Beide", _ => ""
+        }
+        return (row.worn, name)
+    }
+    if overlay == 3 && row.host >= 0 && row.host <= 1 {
+        return (row.host, if row.host != 0 { "Links" } else { "Rechts" })
+    }
+    (-1, "")
+}
+
+fn date_label(timestamp: f64, long: bool) -> str needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let date = ChartNative.g_date_time_new_from_unix_local(timestamp.to_i64())
+    if date == 0 { return "" }
+    let raw = ChartNative.g_date_time_format(date, if long { c"%d.%m. %Hh" } else { c"%H:%M" })
+    let text = c_string_to_str(raw)
+    ChartNative.g_free(raw)
+    ChartNative.g_date_time_unref(date)
+    text
+}
+
+fn moment_label(timestamp: f64) -> str needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let date = ChartNative.g_date_time_new_from_unix_local(timestamp.to_i64())
+    if date == 0 { return "" }
+    let raw = ChartNative.g_date_time_format(date, c"%d.%m. %H:%M")
+    let text = c_string_to_str(raw)
+    ChartNative.g_free(raw)
+    ChartNative.g_date_time_unref(date)
+    text
+}
+
+fn text_at(cr: u64, x: f64, y: f64, text: str) needs { ChartNative, std.mem.Arena } {
+    ChartNative.cairo_move_to(cr, x, y)
+    ChartNative.cairo_show_text(cr, chart_cstr(text))
+}
+
+fn redraw(chart: Chart) needs { ChartNative } {
+    ChartNative.gtk_widget_queue_draw(chart.area)
+}
+
+fn chart_connect_raw(widget: u64, signal: std.ffi.CStr, raw_callback: u64, data: u64) needs { ChartNative, std.Unsafe } {
+    let handler = std.ffi.CFn.from_raw<fn()>(raw_callback)
+    let _ = ChartNative.g_signal_connect_data(widget, signal, handler, data, Option<std.ffi.CFn<fn()>>.None, 0)
+}
+
+fn chart_add_class(widget: u64, name: std.ffi.CStr) needs { ChartNative } {
+    ChartNative.gtk_widget_add_css_class(widget, name)
+}
+
+fn ui_caption(text: str) -> u64 needs { ChartNative, std.mem.Arena } {
+    let box = ChartNative.gtk_box_new(1, 2)
+    ChartNative.gtk_widget_set_hexpand(box, 1)
+    ChartNative.gtk_widget_set_valign(box, 3)
+    chart_add_class(box, c"caption")
+    let at = text.find("\n") ?? text.len()
+    let first = text[0..at]
+    let first_label = ChartNative.gtk_label_new(ChartNative.buds_text(chart_cstr(first)))
+    ChartNative.gtk_label_set_xalign(first_label, 0.0)
+    ChartNative.gtk_label_set_wrap(first_label, 1)
+    ChartNative.gtk_label_set_wrap_mode(first_label, 2)
+    ChartNative.gtk_label_set_natural_wrap_mode(first_label, 1)
+    ChartNative.gtk_box_append(box, first_label)
+    if at < text.len() {
+        let second = text[at + 1..]
+        let second_label = ChartNative.gtk_label_new(ChartNative.buds_text(chart_cstr(second)))
+        ChartNative.gtk_label_set_xalign(second_label, 0.0)
+        ChartNative.gtk_label_set_wrap(second_label, 1)
+        ChartNative.gtk_label_set_wrap_mode(second_label, 2)
+        ChartNative.gtk_label_set_natural_wrap_mode(second_label, 1)
+        chart_add_class(second_label, c"muted")
+        ChartNative.gtk_box_append(box, second_label)
+    }
+    box
+}
+
+fn ui_hint(box: u64, title: str, text: str) -> u64 needs { ChartNative, std.mem.Arena } {
+    let card = ChartNative.gtk_box_new(1, 0)
+    chart_add_class(card, c"panel")
+    let both = "$title\n$text"
+    let caption = ui_caption(both)
+    chart_add_class(caption, c"block")
+    ChartNative.gtk_box_append(card, caption)
+    ChartNative.gtk_box_append(box, card)
+    card
+}
+
+fn ui_note(box: u64, text: str) -> u64 needs { ChartNative, std.mem.Arena } {
+    let label = ChartNative.gtk_label_new(ChartNative.buds_text(chart_cstr(text)))
+    ChartNative.gtk_label_set_wrap(label, 1)
+    ChartNative.gtk_label_set_xalign(label, 0.0)
+    chart_add_class(label, c"muted")
+    ChartNative.gtk_box_append(box, label)
+    label
+}
+
+fn ui_pane(title: str, width: i32, height: i32) -> u64 needs { ChartNative, std.mem.Arena } {
+    let child = ChartNative.gtk_window_new()
+    ChartNative.gtk_window_set_title(child, ChartNative.buds_text(chart_cstr(title)))
+    ChartNative.gtk_window_set_transient_for(child, ChartNative.buds_window())
+    ChartNative.gtk_window_set_destroy_with_parent(child, 1)
+    ChartNative.gtk_window_set_default_size(child, width, height)
+    let scrolled = ChartNative.gtk_scrolled_window_new()
+    let box = ChartNative.gtk_box_new(1, 12)
+    chart_add_class(box, c"page")
+    ChartNative.gtk_window_set_child(child, scrolled)
+    ChartNative.gtk_scrolled_window_set_child(scrolled, box)
+    ChartNative.gtk_window_present(child)
+    box
+}
+
+fn ui_button(row: u64, label: str, raw_callback: u64, data: u64) -> u64 needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let button = ChartNative.gtk_button_new_with_label(ChartNative.buds_text(chart_cstr(label)))
+    ChartNative.gtk_widget_set_valign(button, 3)
+    chart_connect_raw(button, c"clicked", raw_callback, data)
+    ChartNative.gtk_box_append(row, button)
+    button
+}
+
+fn drop(row: u64, items: [str], data: u64, raw_callback: u64) -> u64 needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let list = ChartNative.gtk_string_list_new(0)
+    for item in items {
+        ChartNative.gtk_string_list_append(list, ChartNative.buds_text(chart_cstr(item)))
+    }
+    let widget = ChartNative.gtk_drop_down_new(list, 0)
+    ChartNative.gtk_widget_set_valign(widget, 3)
+    ChartNative.gtk_box_append(row, widget)
+    chart_connect_raw(widget, c"notify::selected", raw_callback, data)
+    widget
+}
+
+fn graph(area: u64, cr: u64, width: i32, height: i32, data: u64) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let base = pointer.read()
+    let chart = Chart { width: width, height: height, ..base }
+    pointer.write(chart)
+    let text_color = GdkRGBA { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 }
+    ChartNative.gtk_widget_get_color(area, mut text_color)
+    ChartNative.cairo_select_font_face(cr, c"sans-serif", 0, 0)
+    ChartNative.cairo_set_font_size(cr, 11.0)
+    ChartNative.cairo_set_line_width(cr, 1.0)
+    let j: i32 = 0
+    while j <= 4 {
+        let value = chart.low + j.to_f64() * (chart.high - chart.low) / 4.0
+        let y = y_of(chart, value)
+        let label = "${std.text.fmt_f64_fixed(value, 0)} %"
+        ChartNative.cairo_set_source_rgba(cr, text_color.red.to_f64(), text_color.green.to_f64(), text_color.blue.to_f64(), 0.65)
+        text_at(cr, 0.0, y + 4.0, label)
+        ChartNative.cairo_set_source_rgba(cr, text_color.red.to_f64(), text_color.green.to_f64(), text_color.blue.to_f64(), 0.12)
+        ChartNative.cairo_move_to(cr, LEFT, y)
+        ChartNative.cairo_line_to(cr, width.to_f64() - 6.0, y)
+        ChartNative.cairo_stroke(cr)
+        j += 1
+    }
+    ChartNative.cairo_set_source_rgba(cr, text_color.red.to_f64(), text_color.green.to_f64(), text_color.blue.to_f64(), 0.65)
+    let k: i32 = 0
+    while k < 5 {
+        let t = chart.start + k.to_f64() * (chart.end - chart.start) / 5.0
+        let label = date_label(t, chart.end - chart.start > 2.0 * 86400.0)
+        text_at(cr, x_of(chart, t), height.to_f64() - 6.0, label)
+        k += 1
+    }
+    ChartNative.cairo_save(cr)
+    ChartNative.cairo_rectangle(cr, LEFT, TOP - 2.0, width.to_f64() - LEFT - 6.0, height.to_f64() - TOP - BOTTOM + 4.0)
+    ChartNative.cairo_clip(cr)
+    let overlay = ChartNative.gtk_drop_down_get_selected(chart.overlay).to_i32()
+    let legend: [str; 4] = ["", "", "", ""]
+    let now = ChartNative.g_get_real_time() / 1000000
+    let count = rows_len(chart.rows)
+    if overlay != 0 {
+        let i: u64 = 0
+        while i < count {
+            let row = row_at(chart.rows, i)
+            let until = if i + 1 < count { row_at(chart.rows, i + 1).time } else { now }
+            let (index, name) = state_name(overlay, row)
+            let until2 = until
+            if index >= 0 {
+                let i2 = i
+                let until3 = until2
+                while i2 + 1 < count {
+                    let (next, _) = state_name(overlay, row_at(chart.rows, i2 + 1))
+                    if next != index { break }
+                    i2 += 1
+                    until3 = if i2 + 1 < count { row_at(chart.rows, i2 + 1).time } else { now }
+                }
+                if !(until3.to_f64() < chart.start || row.time.to_f64() > chart.end) {
+                    let idx = index.to_u64()
+                    legend[idx] = name.clone()
+                    ChartNative.cairo_set_source_rgba(cr, TINT[idx][0], TINT[idx][1], TINT[idx][2], 0.28)
+                    let x = x_of(chart, row.time.to_f64())
+                    ChartNative.cairo_rectangle(cr, x, TOP, x_of(chart, until3.to_f64()) - x, height.to_f64() - TOP - BOTTOM)
+                    ChartNative.cairo_fill(cr)
+                }
+                i = i2 + 1
+            } else {
+                i += 1
+            }
+        }
+    }
+    let line: i32 = 0
+    while line < 3 {
+        let idx = line.to_u64()
+        ChartNative.cairo_set_source_rgb(cr, INK[idx][0], INK[idx][1], INK[idx][2])
+        ChartNative.cairo_set_line_width(cr, 2.0)
+        let connected = false
+        let i: u64 = 0
+        while i < count {
+            let row = row_at(chart.rows, i)
+            let level = row.level[idx]
+            if level < 0 {
+                connected = false
+            } else {
+                let x = x_of(chart, row.time.to_f64())
+                let y = y_of(chart, level.to_f64())
+                if connected {
+                    ChartNative.cairo_line_to(cr, x, y)
+                } else {
+                    ChartNative.cairo_move_to(cr, x, y)
+                }
+                ChartNative.cairo_line_to(cr, x + 0.6, y)
+                connected = true
+            }
+            i += 1
+        }
+        ChartNative.cairo_stroke(cr)
+        line += 1
+    }
+    let tool = ChartNative.gtk_drop_down_get_selected(chart.tool).to_i32()
+    if tool != 0 && chart.marked != 0 {
+        ChartNative.cairo_set_source_rgba(cr, 0.3, 0.5, 1.0, 0.22)
+        if tool == 1 {
+            ChartNative.cairo_rectangle(cr, x_of(chart, chart.from), TOP, x_of(chart, chart.to) - x_of(chart, chart.from), height.to_f64() - TOP - BOTTOM)
+        } else {
+            ChartNative.cairo_rectangle(cr, LEFT, y_of(chart, chart.from), width.to_f64(), y_of(chart, chart.to) - y_of(chart, chart.from))
+        }
+        ChartNative.cairo_fill(cr)
+    }
+    ChartNative.cairo_restore(cr)
+    if ChartNative.gtk_check_button_get_active(chart.legend) == 0 { return }
+    let y = height.to_f64() - BOTTOM - 10.0
+    let step: i32 = 0
+    while step < 7 {
+        let j = 6 - step
+        let name = if j < 3 {
+            match j { 0 => "Links", 1 => "Rechts", _ => "Ladeetui" }
+        } else {
+            legend[(j - 3).to_u64()].clone()
+        }
+        if !name.is_empty() {
+            let swatch = if j < 3 { INK[j.to_u64()] } else { TINT[(j - 3).to_u64()] }
+            ChartNative.cairo_set_source_rgba(cr, swatch[0], swatch[1], swatch[2], if j < 3 { 1.0 } else { 0.6 })
+            ChartNative.cairo_rectangle(cr, LEFT + 10.0, y - 8.0, 10.0, 8.0)
+            ChartNative.cairo_fill(cr)
+            ChartNative.cairo_set_source_rgba(cr, text_color.red.to_f64(), text_color.green.to_f64(), text_color.blue.to_f64(), 0.85)
+            let label = ""
+            if j >= 3 && overlay > 1 {
+                let prefix = chart_tr(if overlay == 2 { "Tragestatus" } else { "Verbundener Ohrhörer" })
+                label.push("$prefix: ")
+            }
+            let translated = chart_tr(name)
+            label.push(translated)
+            text_at(cr, LEFT + 26.0, y, label)
+            y -= 16.0
+        }
+        step += 1
+    }
+}
+
+fn ranged_impl(data: u64) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    let index = ChartNative.gtk_drop_down_get_selected(chart.span) % 7
+    let span = HOURS[index.to_u64()]
+    let end = ChartNative.g_get_real_time().to_f64() / 1000000.0
+    let start = end - 3600.0 * (if span != 0 { span.to_f64() } else { 1.0 })
+    if span == 0 && rows_len(chart.rows) > 0 {
+        let first = row_at(chart.rows, 0).time.to_f64()
+        if first < start { start = first }
+    }
+    let updated = Chart { start: start, end: end, low: 0.0, high: 100.0, marked: 0, ..chart }
+    pointer.write(updated)
+    let count = rows_len(updated.rows)
+    let visible: i32 = 0
+    let i: u64 = 0
+    while i < count {
+        if row_at(updated.rows, i).time.to_f64() >= start { visible += 1 }
+        i += 1
+    }
+    let text = chart_tr(if visible > 2 {
+        "Mit der Maus über einen Messpunkt fahren"
+    } else {
+        "Nicht genug Daten. Wähle einen anderen Zeitraum oder versuche es später noch einmal."
+    })
+    ChartNative.gtk_label_set_text(updated.detail, chart_cstr(text))
+    redraw(updated)
+}
+
+fn changed_impl(data: u64) needs { ChartNative, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    let updated = Chart { marked: 0, ..chart }
+    pointer.write(updated)
+    redraw(updated)
+}
+
+fn hover_impl(data: u64, x: f64) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    if chart.width <= 50 || ChartNative.gtk_drop_down_get_selected(chart.tool) != 0 { return }
+    let t = t_of(chart, x)
+    let best = 1.7976931348623157e308
+    let near = HistoryRow { time: 0, level: [0, 0, 0], noise: 0, worn: 0, host: 0 }
+    let found = false
+    let count = rows_len(chart.rows)
+    let i: u64 = 0
+    while i < count {
+        let row = row_at(chart.rows, i)
+        let distance = std.f64.abs(row.time.to_f64() - t)
+        if distance < best && row.level[0] + row.level[1] > -2 {
+            best = distance
+            near = row
+            found = true
+        }
+        i += 1
+    }
+    if !found { return }
+    let stamp = moment_label(near.time.to_f64())
+    let text = stamp
+    let names = ["Links", "Rechts", "Ladeetui"]
+    let j: u64 = 0
+    while j < 3 {
+        let level = near.level[j]
+        if level >= 0 {
+            let name = chart_tr(names[j])
+            text.push("    $name $level %")
+        }
+        j += 1
+    }
+    let (noise_index, noise) = state_name(1, near)
+    if noise_index >= 0 {
+        let name = chart_tr(noise)
+        text.push("    $name")
+    }
+    ChartNative.gtk_label_set_text(chart.detail, chart_cstr(text))
+}
+
+fn zoomed_impl(controller: u64, dy: f64, data: u64) -> i32 needs { ChartNative, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    let factor = if dy > 0.0 { 1.2 } else { 1.0 / 1.2 }
+    let state = ChartNative.gtk_event_controller_get_current_event_state(controller)
+    if (state & 1) != 0 {
+        let mid = (chart.low + chart.high) / 2.0
+        let half = std.num.min(50.0, (chart.high - chart.low) / 2.0 * factor)
+        if half < 5.0 { return 1 }
+        let center = std.num.clamp(mid, half, 100.0 - half)
+        let updated = Chart { low: center - half, high: center + half, ..chart }
+        pointer.write(updated)
+        redraw(updated)
+    } else {
+        let now = ChartNative.g_get_real_time().to_f64() / 1000000.0
+        let mid = (chart.start + chart.end) / 2.0
+        let half = (chart.end - chart.start) / 2.0 * factor
+        if half < 60.0 || half > 183.0 * 86400.0 { return 1 }
+        let end = std.num.min(now, mid + half)
+        let updated = Chart { start: end - 2.0 * half, end: end, ..chart }
+        pointer.write(updated)
+        redraw(updated)
+    }
+    1
+}
+
+fn began_impl(data: u64, x: f64, y: f64) needs { ChartNative, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    let tool = ChartNative.gtk_drop_down_get_selected(chart.tool).to_i32()
+    let from = if tool == 2 { v_of(chart, y) } else { t_of(chart, x) }
+    pointer.write(Chart {
+        pan_start: chart.start, pan_end: chart.end, from: from, to: from,
+        marked: if tool != 0 { 1 } else { 0 }, ..chart
+    })
+}
+
+fn pad2(value: i32) -> str {
+    if value < 10 { "0$value" } else { "$value" }
+}
+
+fn dragged_impl(gesture: u64, dx: f64, dy: f64, data: u64) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let _ = ChartNative.gtk_gesture_drag_get_start_point(gesture, mut x, mut y)
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    let tool = ChartNative.gtk_drop_down_get_selected(chart.tool).to_i32()
+    if tool == 0 {
+        let span = chart.pan_end - chart.pan_start
+        let now = ChartNative.g_get_real_time().to_f64() / 1000000.0
+        let end = std.num.min(now, chart.pan_end - dx * span / (chart.width.to_f64() - LEFT - 6.0))
+        let updated = Chart { start: end - span, end: end, ..chart }
+        pointer.write(updated)
+        redraw(updated)
+    } else if tool == 1 {
+        let to = t_of(chart, x + dx)
+        let updated = Chart { to: to, ..chart }
+        pointer.write(updated)
+        let seconds = std.f64.abs(to - chart.from).to_i32()
+        let label = chart_tr("Zeitspanne")
+        let text = if seconds >= 86400 {
+            let days = seconds / 86400
+            let hh = pad2(seconds / 3600 % 24)
+            let mm = pad2(seconds / 60 % 60)
+            let ss = pad2(seconds % 60)
+            "$label: $days d $hh:$mm:$ss"
+        } else {
+            let hh = pad2(seconds / 3600)
+            let mm = pad2(seconds / 60 % 60)
+            let ss = pad2(seconds % 60)
+            "$label: $hh:$mm:$ss"
+        }
+        ChartNative.gtk_label_set_text(updated.detail, chart_cstr(text))
+        redraw(updated)
+    } else {
+        let to = v_of(chart, y + dy)
+        let updated = Chart { to: to, ..chart }
+        pointer.write(updated)
+        let label = chart_tr("Differenz")
+        let value = std.text.fmt_f64_fixed(std.f64.abs(to - chart.from), 0)
+        let text = "$label: $value %"
+        ChartNative.gtk_label_set_text(updated.detail, chart_cstr(text))
+        redraw(updated)
+    }
+}
+
+fn reload_impl(data: u64) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    read_rows(pointer)
+    ranged_impl(data)
+}
+
+fn free_impl(data: u64) needs { ChartNative, std.Unsafe } {
+    if data == 0 { return }
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(data)
+    let chart = pointer.read()
+    if chart.rows != 0 {
+        ChartNative.g_array_unref(chart.rows)
+    }
+    ChartNative.g_free(data)
+}
+
+fn help_button() -> u64 needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let button = ChartNative.gtk_menu_button_new()
+    let popover = ChartNative.gtk_popover_new()
+    let box = ChartNative.gtk_box_new(1, 10)
+    ChartNative.gtk_menu_button_set_label(button, ChartNative.buds_text(c"Hilfe"))
+    for topic in TOPICS {
+        let text = "${topic[0]}\n${topic[1]}"
+        let caption = ui_caption(text)
+        let label = ChartNative.gtk_widget_get_last_child(caption)
+        ChartNative.gtk_label_set_max_width_chars(label, 48)
+        ChartNative.gtk_box_append(box, caption)
+    }
+    ChartNative.gtk_popover_set_child(popover, box)
+    ChartNative.gtk_menu_button_set_popover(button, popover)
+    button
+}
+
+fn chart_open_impl(id: std.ffi.CStr) needs { ChartNative, std.mem.Arena, std.Unsafe } {
+    let raw_id = id.to_str() ?? ""
+    let valid = valid_id(raw_id)
+    let pointer = std.ffi.MutPtr.from_raw<Chart>(ChartNative.g_malloc0(std.ffi.CSize.from_u64(std.mem.size_of<Chart>())))
+    let initial = Chart {
+        area: 0, span: 0, overlay: 0, tool: 0, legend: 0, detail: 0,
+        rows: 0, id: [0; 18], id_len: if valid { 17 } else { 0 },
+        start: 0.0, end: 0.0, low: 0.0, high: 0.0, from: 0.0, to: 0.0,
+        marked: 0, pan_start: 0.0, pan_end: 0.0, width: 0, height: 0
+    }
+    if valid {
+        for i in 0..17 { initial.id[i] = raw_id.byte(i) }
+    }
+    pointer.write(initial)
+    read_rows(pointer)
+    let data = pointer.raw()
+    let box = ui_pane("Akkustatistik", 760, 560)
+    ui_hint(box, "Hinweis",
+        "Die App sammelt Akkustände und einfache Nutzungsdaten, damit du den Verbrauch auswerten kannst. Das geht nur, solange sie im Hintergrund läuft und die Ohrhörer mit diesem Gerät verbunden sind.")
+    let row = ChartNative.gtk_box_new(0, 8)
+    ChartNative.gtk_box_append(box, row)
+    let tool = drop(row, TOOLS, data, ChartNative.changed_sym().raw())
+    let overlay = drop(row, OVERLAYS, data, ChartNative.changed_sym().raw())
+    let row2 = ChartNative.gtk_box_new(0, 8)
+    ChartNative.gtk_box_append(box, row2)
+    let span = drop(row2, SPANS, data, ChartNative.ranged_sym().raw())
+    let _ = ui_button(row2, "Aktualisieren", ChartNative.reload_sym().raw(), data)
+    ChartNative.gtk_box_append(row2, help_button())
+    let area = ChartNative.gtk_drawing_area_new()
+    ChartNative.gtk_widget_set_size_request(area, 460, 300)
+    ChartNative.gtk_widget_set_vexpand(area, 1)
+    ChartNative.gtk_box_append(box, area)
+    let detail = ui_note(box, "")
+    let legend = ChartNative.gtk_check_button_new_with_label(ChartNative.buds_text(c"Legende anzeigen"))
+    ChartNative.gtk_check_button_set_active(legend, 1)
+    chart_connect_raw(legend, c"notify::active", ChartNative.changed_sym().raw(), data)
+    ChartNative.gtk_box_append(box, legend)
+    ChartNative.gtk_drawing_area_set_draw_func(area, ChartNative.graph_sym(), data, Option<std.ffi.CFn<fn(u64)>>.None)
+    let motion = ChartNative.gtk_event_controller_motion_new()
+    chart_connect_raw(motion, c"motion", ChartNative.hover_sym().raw(), data)
+    ChartNative.gtk_widget_add_controller(area, motion)
+    let wheel = ChartNative.gtk_event_controller_scroll_new(1)
+    chart_connect_raw(wheel, c"scroll", ChartNative.zoomed_sym().raw(), data)
+    ChartNative.gtk_widget_add_controller(area, wheel)
+    let drag = ChartNative.gtk_gesture_drag_new()
+    chart_connect_raw(drag, c"drag-begin", ChartNative.began_sym().raw(), data)
+    chart_connect_raw(drag, c"drag-update", ChartNative.dragged_sym().raw(), data)
+    ChartNative.gtk_widget_add_controller(area, drag)
+    let current = pointer.read()
+    pointer.write(Chart {
+        area: area, span: span, overlay: overlay, tool: tool,
+        legend: legend, detail: detail, ..current
+    })
+    ChartNative.g_object_set_data_full(box, c"chart", data, ChartNative.free_sym())
+    ChartNative.gtk_drop_down_set_selected(span, 2)
+}
+
+@c_fn("buds_chart_graph")
+pub fn graph_callback(area: u64, cr: u64, width: i32, height: i32, data: u64) -> () {
+    provide { ChartNative, std.mem.Arena, std.Unsafe } {
+        graph(area, cr, width, height, data)
+    }
+}
+
+@c_fn("buds_chart_ranged")
+pub fn ranged_callback(go: u64, param: u64, data: u64) -> () {
+    let _ = (go, param)
+    provide { ChartNative, std.mem.Arena, std.Unsafe } {
+        ranged_impl(data)
+    }
+}
+
+@c_fn("buds_chart_changed")
+pub fn changed_callback(go: u64, param: u64, data: u64) -> () {
+    let _ = (go, param)
+    provide { ChartNative, std.Unsafe } {
+        changed_impl(data)
+    }
+}
+
+@c_fn("buds_chart_hover")
+pub fn hover_callback(controller: u64, x: f64, y: f64, data: u64) -> () {
+    let _ = (controller, y)
+    provide { ChartNative, std.mem.Arena, std.Unsafe } {
+        hover_impl(data, x)
+    }
+}
+
+@c_fn("buds_chart_zoomed")
+pub fn zoomed_callback(controller: u64, dx: f64, dy: f64, data: u64) -> i32 {
+    let _ = dx
+    provide { ChartNative, std.Unsafe } {
+        zoomed_impl(controller, dy, data)
+    }
+}
+
+@c_fn("buds_chart_began")
+pub fn began_callback(gesture: u64, x: f64, y: f64, data: u64) -> () {
+    let _ = gesture
+    provide { ChartNative, std.Unsafe } {
+        began_impl(data, x, y)
+    }
+}
+
+@c_fn("buds_chart_dragged")
+pub fn dragged_callback(gesture: u64, dx: f64, dy: f64, data: u64) -> () {
+    provide { ChartNative, std.mem.Arena, std.Unsafe } {
+        dragged_impl(gesture, dx, dy, data)
+    }
+}
+
+@c_fn("buds_chart_reload")
+pub fn reload_callback(button: u64, data: u64) -> () {
+    let _ = button
+    provide { ChartNative, std.mem.Arena, std.Unsafe } {
+        reload_impl(data)
+    }
+}
+
+@c_fn("buds_chart_free")
+pub fn free_callback(data: u64) -> () {
+    provide { ChartNative, std.Unsafe } {
+        free_impl(data)
+    }
+}
+
+@export("chart_open")
+pub fn chart_open(id: std.ffi.CStr) -> () {
+    provide { ChartNative, std.mem.Arena, std.Unsafe } {
+        chart_open_impl(id)
+    }
+}

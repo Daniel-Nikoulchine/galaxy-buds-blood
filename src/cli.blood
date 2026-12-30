@@ -1,0 +1,203 @@
+namespace buds
+
+fn usage() -> str {
+    r#"Galaxy Buds für Linux
+
+  buds                          Desktop-App öffnen
+  buds --demo                   App mit simulierten Buds2 öffnen
+  buds --list                   Gekoppelte Galaxy Buds anzeigen
+  buds --device 1 --trace        Trace auf stdout ausgeben (binär)
+  buds --device 1 --coredump     Vorhandenen Speicherabzug lesen (binär)
+  buds --device 1 --at ID        AT-Kommando, z. B. F012 oder "0002 WERT"
+  buds --diagnose               Firmware und Sensordaten lesen
+  buds --sensor-test            Kopfbewegung kurz messen und Ausgangszustand wiederherstellen
+  buds --script DATEI [OPTION]  Lua-Hooks laden
+  buds --status                 Gerätestatus als JSON lesen
+  buds --noise MODUS            off, anc, ambient oder adaptive
+  buds --device 1 --smep ID HEX    SMEP-Nachricht senden und Antworten zeigen ("-" ohne Daten)
+  buds --device 1 --multipoint   Multipoint für die laufende Sitzung anfordern
+  buds --device 1 --rename NAME   Bluetooth-Namen ändern
+  buds --inspect DATEI           SPP-Pakete und Nutzdaten auflisten
+  buds --firmware DATEI          Lokale Firmware prüfen
+  buds --device 1 --flash DATEI --confirm   Experimentell, schreibt Firmware auf das Gerät
+  buds --start                    Einzelnes Gerät automatisch verbinden
+  buds --eq PROFIL              normal, bass, soft, dynamic, clear oder treble
+  buds --replay MODELL DATEI    Aufzeichnung in der Demo öffnen
+  buds --decode MODELL DATEI    Aufzeichnung lesen, z. B. "Galaxy Buds2" status.bin
+
+Vor --status, --noise und --eq ist --device NUMMER oder --demo möglich.
+Bei mehreren Geräten die Nummer aus --list angeben.
+"#
+}
+
+@derive(std.Json)
+struct Report {
+    model: str, simulated: bool, revision: u8
+    left: Option<u8>, right: Option<u8>, cradle: Option<u8>
+    placement_left: str, placement_right: str
+    gestures: u8, charging: u8, tracking: bool
+    noise: str, equalizer: str, balance: Option<u8>
+    model_id: str, noise_mode: u8, modes: u8, ambient: Option<u8>, ambient_max: Option<u8>, color: u16
+    firmware: str, hardware: str, sku_left: str, sku_right: str, sensor_left: str, sensor_right: str
+}
+
+fn noise_names() -> Vec<str> { ["off", "anc", "ambient", "adaptive"] }
+fn eq_names() -> Vec<str> { ["normal", "bass", "soft", "dynamic", "clear", "treble"] }
+
+fn battery_level(n: u8) -> Option<u8> { if n > 0 && n <= 100 { .Some(n) } else { .None } }
+
+fn report(s: Session) -> str {
+    let st = s.status
+    let b = st.battery
+    let noise = noise_names()
+    let eq = eq_names()
+    std.json.encode(Report {
+        model: model_name(st.model), simulated: s.link == .Demo, revision: st.revision,
+        left: battery_level(b.left), right: battery_level(b.right), cradle: battery_level(b.cradle),
+        placement_left: location(b.placement >> 4), placement_right: location(b.placement & 15),
+        gestures: st.gestures, charging: b.charging, tracking: s.keepalive != 0,
+        noise: if st.model == .On { "unsupported" } else { noise.get_cloned(st.noise.to_u64()) ?? "unknown" },
+        equalizer: eq.get_cloned(st.eq.to_u64()) ?? "custom", balance: if st.balance <= 32 { .Some(st.balance) } else { .None },
+        model_id: remote_name(st.model), noise_mode: st.noise, modes: mode_bits(st.model), color: st.color,
+        ambient: if st.ambient <= 4 { .Some(st.ambient) } else { .None },
+        ambient_max: if st.ambient <= 4 { .Some(ambient_limit(st)) } else { .None },
+        firmware: if s.info.build.is_empty() { s.info.build_text.clone() } else { s.info.build.clone() }, hardware: s.info.hardware.clone(),
+        sku_left: s.info.sku.clone(), sku_right: s.info.sku_right.clone(),
+        sensor_left: s.info.left.clone(), sensor_right: s.info.right.clone()
+    })
+}
+
+fn mode_bits(m: Model) -> u8 {
+    let bits: u8 = 0
+    for i in 0..4 { if supports_mode(m, i.to_u8()) { bits = bits | (1u8 << i.to_u8()) } }
+    bits
+}
+
+fn supports_mode(m: Model, mode: u8) -> bool {
+    match mode {
+        0 => m != .On,
+        1 => !(m is .Buds | .Plus | .On),
+        2 => !(m is .Live | .On),
+        3 => m is .Four | .FourPro,
+        _ => false
+    }
+}
+
+fn cli_value(command: str, value: str) -> Option<u8> {
+    let names = if command == "--noise" { noise_names() } else { eq_names() }
+    for i in 0..names.len() {
+        if names[i] == value { return .Some(i.to_u8()) }
+    }
+    .None
+}
+
+fn until_ready(mut s: Session) needs { Linux, Transport } {
+    while s.link != .Idle && (!s.status.ready || s.pending != 0) {
+        Linux.wait(1)
+        s.receive(Linux.now())
+    }
+}
+
+fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() == 1 && args[0] == "--help" { std.sys.Stdio.write_out(usage())?; return 0 }
+    if args.len() == 1 && args[0] == "--list" {
+        let .Some(devices) = paired() else { std.sys.Stdio.eprintln(bluez_error()); return 1 }
+        for i in 0..devices.len() { std.sys.Stdio.write_out("${i + 1}  ${devices[i].name}\n")? }
+        return 0
+    }
+    let simulated = args[0] == "--demo"
+    let numbered = args[0] == "--device" && args.len() >= 3
+    let start: u64 = if simulated { 1 } else if numbered { 2 } else { 0 }
+    if start >= args.len() { return 2 }
+    let cmd = args[start]
+    let debug = numbered && (cmd == "--trace" || cmd == "--coredump" || cmd == "--at")
+    let at = if debug && cmd == "--at" && args.len() == start+2 { args[start+1].clone() } else { "" }
+    if cmd == "--at" {
+        if hidden_command(at).is_none() { return 2 }
+    }
+    let value: u8 = if debug && (cmd == "--at" || args.len() == start+1) { 0 }
+        else if (cmd == "--status" || cmd == "--diagnose" || cmd == "--sensor-test") && args.len() == start + 1 { 0 }
+        else if (cmd == "--eq" || cmd == "--noise") && args.len() == start + 2 {
+            let .Some(v) = cli_value(cmd, args[start + 1]) else { std.sys.Stdio.eprintln(usage()); return 2 }
+            v
+        } else { std.sys.Stdio.eprintln(usage()); return 2 }
+    if !numbered && !simulated && cmd == "--status" {
+        let buf = std.bytes.Bytes.zeroed(8192)
+        let count = Linux.live_status(mut buf.slice_mut(0, 8192))
+        if count > 0 {
+            let json = std.text.from_utf8_lossy(buf.view_range(0, count.to_u64()))
+            Linux.changed(buf.view_range(0, count.to_u64()))
+            std.sys.Stdio.write_out("$json\n")?
+            return 0
+        }
+    }
+    let .Some(devices) = (if simulated { Option.Some(Vec.new<Device>()) } else { paired() }) else {
+        std.sys.Stdio.eprintln(bluez_error())
+        return 1
+    }
+    let s = if simulated { demo() } else { idle() }
+    defer s.close("")
+    if !simulated {
+        let n: u64 = if numbered { device_number(devices, args[1]) } else if devices.len() == 1 { 1 } else { 0 }
+        if n == 0 || n > devices.len() {
+            std.sys.Stdio.eprintln("Kein eindeutiges Gerät. Prüfe --list und wähle mit --device NUMMER.")
+            return 2
+        }
+        let model = devices[n - 1].model
+        if cmd == "--noise" && !supports_mode(model, value) {
+            std.sys.Stdio.eprintln("Dieser Modus ist auf dem Gerät nicht verfügbar.")
+            return 2
+        }
+        s.apply(.Connect(n - 1), devices, Linux.now())
+        until_ready(mut s)
+        if s.link == .Idle { std.sys.Stdio.eprintln(s.warning); return 1 }
+    }
+    if debug { return debug_read(mut s,cmd == "--coredump",at)? }
+    if cmd == "--diagnose" {
+        let warmup = Linux.now() + 1000
+        while s.link == .Live && Linux.now() < warmup {
+            Linux.wait(1)
+            s.receive(Linux.now())
+        }
+        s.apply(.ReadInfo, devices, Linux.now())
+        let deadline = Linux.now() + 4000
+        while s.link == .Live && Linux.now() < deadline {
+            Linux.wait(1)
+            s.receive(Linux.now())
+            if !s.info.hardware.is_empty() && (!s.info.sku.is_empty() || s.status.model is .Buds | .Plus) { break }
+        }
+        if s.info.hardware.is_empty() { std.sys.Stdio.eprintln("Keine Diagnoseantwort."); return 1 }
+        std.sys.Stdio.write_out("${std.json.encode(s.info)}\n")?
+        return 0
+    }
+    if cmd == "--sensor-test" {
+        if simulated || s.status.spatial > 1 { return 2 }
+        s.track(Linux.now())
+        let deadline = Linux.now() + 4000
+        while s.link == .Live && Linux.now() < deadline && s.orientation.is_none() {
+            Linux.wait(1)
+            s.receive(Linux.now())
+        }
+        let result = s.orientation
+        if s.link == .Live {
+            s.track(Linux.now())
+            Linux.wait(1)
+            s.receive(Linux.now())
+        }
+        let .Some(q) = result else { std.sys.Stdio.eprintln("Keine Positionsdaten empfangen."); return 1 }
+        std.sys.Stdio.write_out("[${q[0]},${q[1]},${q[2]},${q[3]}]\n")?
+        return 0
+    }
+    if cmd != "--status" {
+        let m = s.status.model
+        if cmd == "--noise" && !supports_mode(m, value) { std.sys.Stdio.eprintln("Modus nicht verfügbar."); return 2 }
+        let packet = if cmd == "--noise" { noise_command(m, value) } else { eq_command(m, value) }
+        s.apply(.Send(move packet), devices, Linux.now())
+        until_ready(mut s)
+        let actual = if cmd == "--noise" { s.status.noise } else { s.status.eq }
+        if !s.warning.is_empty() { std.sys.Stdio.eprintln(s.warning); return 1 }
+        if actual != value { std.sys.Stdio.eprintln("Änderung nicht bestätigt."); return 1 }
+    }
+    std.sys.Stdio.write_out("${report(s)}\n")?
+    0
+}

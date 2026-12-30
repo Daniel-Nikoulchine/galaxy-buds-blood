@@ -1,0 +1,226 @@
+namespace buds
+
+extern service DevicesGtk {
+    fn gtk_box_append(box: u64, child: u64) = "gtk_box_append"
+    fn gtk_widget_set_valign(widget: u64, align: i32) = "gtk_widget_set_valign"
+    fn gtk_button_set_label(button: u64, label: u64) = "gtk_button_set_label"
+    fn gtk_string_list_new(strings: u64) -> u64 = "gtk_string_list_new"
+    fn gtk_string_list_append(list: u64, text: u64) = "gtk_string_list_append"
+    fn gtk_drop_down_new(model: u64, expression: u64) -> u64 = "gtk_drop_down_new"
+    fn gtk_drop_down_set_selected(drop: u64, selected: i32) = "gtk_drop_down_set_selected"
+    fn gtk_drop_down_get_selected(drop: u64) -> i32 = "gtk_drop_down_get_selected"
+    fn g_object_set_data_full(obj: u64, key: std.ffi.CStr, data: u64, destroy: std.ffi.CFn<fn(u64)>) = "g_object_set_data_full"
+    fn g_object_get_data(obj: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
+    fn g_free(ptr: u64) = "g_free"
+    fn g_strdup(text: std.ffi.CStr) -> std.ffi.CStr = "g_strdup"
+    fn g_strndup(@ptr text: [u8], size: u64) -> std.ffi.CStr = "g_strndup"
+    fn g_unlink(filename: u64) -> i32 = "g_unlink"
+    fn g_get_user_state_dir() -> std.ffi.CStr = "g_get_user_state_dir"
+}
+
+extern service DevicesBuds {
+    fn text(de: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn paired(mut names: [u8]) -> i32 = "buds_paired"
+    fn model(addr: [u8], model: [u8], mut out: [u8]) -> i32 = "buds_model"
+    fn ui_pane(title: std.ffi.CStr, width: i32, height: i32) -> u64 = "buds_abi_ui_pane"
+    fn ui_note(box: u64, text: std.ffi.CStr) -> u64 = "buds_abi_ui_note"
+    fn ui_card(box: u64, title: std.ffi.CStr) -> u64 = "buds_abi_ui_card"
+    fn ui_line(box: u64, text: std.ffi.CStr) -> u64 = "buds_abi_ui_line"
+    fn ui_button(row: u64, label: std.ffi.CStr, clicked: u64, data: u64) -> u64 = "buds_abi_ui_button"
+}
+
+extern service DevicesDesktop {
+    fn event(code: i32) = "desktop_event"
+}
+
+extern service DevicesCb {
+    @c_symbol("buds_devices_free")
+    fn free_data() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("buds_devices_assign")
+    fn assign() -> std.ffi.CFn<fn(u64, u64)>
+}
+
+fn dev_cptr_to_str(ptr: u64) -> str needs { std.Unsafe } {
+    let bytes = std.bytes.Bytes.new()
+    let p = std.ffi.Ptr.from_raw<u8>(ptr)
+    let i: u64 = 0
+    while true {
+        let b = p.read_at(i)
+        if b == 0 { break }
+        bytes.push_byte(b)
+        i += 1
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn dev_cptr_bytes(ptr: u64) -> Vec<u8> needs { std.Unsafe } {
+    let bytes = std.bytes.Bytes.new()
+    let p = std.ffi.Ptr.from_raw<u8>(ptr)
+    let i: u64 = 0
+    while true {
+        let b = p.read_at(i)
+        if b == 0 { break }
+        bytes.push_byte(b)
+        i += 1
+    }
+    bytes.into_vec()
+}
+
+fn dev_dup_text(text: str) -> std.ffi.CStr needs { DevicesGtk } {
+    if text.is_empty() { return DevicesGtk.g_strdup(c"") }
+    DevicesGtk.g_strndup(text, text.len())
+}
+
+fn dev_free_text(text: std.ffi.CStr) needs { DevicesGtk } {
+    DevicesGtk.g_free(std.ffi.CStr.as_ptr(text))
+}
+
+fn dev_translated(text: str) -> str needs { DevicesGtk, DevicesBuds, std.Unsafe } {
+    let input = dev_dup_text(text)
+    let result = dev_cptr_to_str(std.ffi.CStr.as_ptr(DevicesBuds.text(input)))
+    dev_free_text(input)
+    result
+}
+
+fn dev_model_name(i: i32) -> str {
+    match i {
+        0 => "Automatisch",
+        1 => "Galaxy Buds",
+        2 => "Galaxy Buds+",
+        3 => "Galaxy Buds Live",
+        4 => "Galaxy Buds Pro",
+        5 => "Galaxy Buds2",
+        6 => "Galaxy Buds2 Pro",
+        7 => "Galaxy Buds FE",
+        8 => "Galaxy Buds Core",
+        9 => "Galaxy Buds3",
+        10 => "Galaxy Buds3 Pro",
+        11 => "Galaxy Buds3 FE",
+        12 => "Galaxy Buds4",
+        13 => "Galaxy Buds4 Pro",
+        14 => "Galaxy Buds On",
+        _ => ""
+    }
+}
+
+fn dev_ui_line(box: u64, text: str) -> u64 needs { DevicesGtk, DevicesBuds } {
+    let c = dev_dup_text(text)
+    let result = DevicesBuds.ui_line(box, c)
+    dev_free_text(c)
+    result
+}
+
+fn dev_ui_note(box: u64, text: str) -> u64 needs { DevicesGtk, DevicesBuds } {
+    let c = dev_dup_text(text)
+    let result = DevicesBuds.ui_note(box, c)
+    dev_free_text(c)
+    result
+}
+
+fn dev_ui_card(box: u64, title: str) -> u64 needs { DevicesGtk, DevicesBuds } {
+    let c = dev_dup_text(title)
+    let result = DevicesBuds.ui_card(box, c)
+    dev_free_text(c)
+    result
+}
+
+fn dev_ui_button(row: u64, label: str, callback: std.ffi.CFn<fn(u64, u64)>, data: u64) -> u64 needs { DevicesGtk, DevicesBuds } {
+    let c = dev_dup_text(label)
+    let result = DevicesBuds.ui_button(row, c, std.ffi.CFn.raw(callback), data)
+    dev_free_text(c)
+    result
+}
+
+fn dev_ui_pane(title: str, width: i32, height: i32) -> u64 needs { DevicesGtk, DevicesBuds } {
+    let c = dev_dup_text(title)
+    let result = DevicesBuds.ui_pane(c, width, height)
+    dev_free_text(c)
+    result
+}
+
+fn dev_choices() -> u64 needs { DevicesGtk, DevicesBuds, std.Unsafe } {
+    let list = DevicesGtk.gtk_string_list_new(0)
+    for i in 0..15u64 {
+        let text = dev_translated(dev_model_name(i.to_i32()))
+        let c = dev_dup_text(text)
+        DevicesGtk.gtk_string_list_append(list, std.ffi.CStr.as_ptr(c))
+        dev_free_text(c)
+    }
+    let drop = DevicesGtk.gtk_drop_down_new(list, 0)
+    DevicesGtk.gtk_widget_set_valign(drop, 3)
+    drop
+}
+
+@c_fn("buds_devices_free")
+pub fn dev_free_callback(data: u64) {
+    provide { DevicesGtk } { DevicesGtk.g_free(data) }
+}
+
+@c_fn("buds_devices_assign")
+pub fn dev_assign_callback(button: u64, data: u64) {
+    provide { DevicesGtk, DevicesBuds, DevicesDesktop, DevicesCb, std.Unsafe } {
+        let drop = data
+        let address = DevicesGtk.g_object_get_data(drop, c"address")
+        let selected = DevicesGtk.gtk_drop_down_get_selected(drop)
+        if selected != 0 && selected < 15 {
+            let addr = dev_cptr_bytes(address)
+            let model = dev_model_name(selected)
+            let model_bytes = std.bytes.of_str(model)
+            let scratch = std.bytes.Bytes.zeroed(1)
+            let _ = DevicesBuds.model(addr.view_of(), model_bytes.view_of(), mut scratch.slice_mut(0, 0))
+        } else {
+            let state_dir = dev_cptr_to_str(std.ffi.CStr.as_ptr(DevicesGtk.g_get_user_state_dir()))
+            let address_text = dev_cptr_to_str(address)
+            let path = "${state_dir}/galaxy-buds-blood/${address_text}.model"
+            let c = dev_dup_text(path)
+            let _ = DevicesGtk.g_unlink(std.ffi.CStr.as_ptr(c))
+            dev_free_text(c)
+        }
+        let label_text = dev_translated("Gespeichert")
+        let c = dev_dup_text(label_text)
+        DevicesGtk.gtk_button_set_label(button, std.ffi.CStr.as_ptr(c))
+        dev_free_text(c)
+        DevicesDesktop.event(-11)
+    }
+}
+
+@export("pair_open")
+pub fn devices_pair_open_abi() {
+    provide { DevicesGtk, DevicesBuds, DevicesDesktop, DevicesCb, std.Unsafe } {
+        let box = dev_ui_pane("Gerät von Hand zuordnen", 620, 460)
+        dev_ui_note(box, "Wähle das Modell für gekoppelte Buds, die nicht oder falsch erkannt werden. Ein falsches Modell verhindert die Verbindung.")
+        let list = std.bytes.Bytes.zeroed(65536)
+        let n = DevicesBuds.paired(mut list.slice_mut(0, 65535))
+        if n <= 0 {
+            dev_ui_note(box, "Keine gekoppelten Geräte gefunden.")
+            return
+        }
+        let text = std.text.from_utf8_lossy(list.view_range(0, n.to_u64()))
+        let card = dev_ui_card(box, "Gekoppelte Geräte")
+        for line in text.lines() {
+            let tab = line.find("\t") ?? line.len()
+            if tab == line.len() { continue }
+            let address: str = line[0..tab].clone()
+            let name: str = line[tab + 1..line.len()].clone()
+            if address.len() != 17 { continue }
+            let row = dev_ui_line(card, name)
+            let drop = dev_choices()
+            let saved_buf = std.bytes.Bytes.zeroed(64)
+            let addr_bytes = std.bytes.of_str(address)
+            let empty = std.bytes.of_str("")
+            let count = DevicesBuds.model(addr_bytes.view_of(), empty.view_of(), mut saved_buf.slice_mut(0, 63))
+            if count > 0 {
+                let saved = std.text.from_utf8_lossy(saved_buf.view_range(0, count.to_u64()))
+                for j in 1..15u64 {
+                    if saved == dev_model_name(j.to_i32()) {
+                        DevicesGtk.gtk_drop_down_set_selected(drop, j.to_i32())
+                    }
+                }
+            }
+            let address_ptr = std.ffi.CStr.as_ptr(dev_dup_text(address))
+            DevicesGtk.g_object_set_data_full(drop, c"address", address_ptr, DevicesCb.free_data())
+            DevicesGtk.gtk_box_append(row, drop)
+            dev_ui_button(row, "Speichern", DevicesCb.assign(), drop)
+        }
+    }
+}

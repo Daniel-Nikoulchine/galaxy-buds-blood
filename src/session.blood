@@ -1,0 +1,392 @@
+namespace buds
+
+@derive(Copy, Eq)
+enum Page {
+    Home, Sound, Eq, Find, Touch, More, Info, Devices, Settings
+    Ambient, Finder, Bixby, FitTest, Rename, Hotkeys, Details, Usage, History, Hidden, Firmware, Spatial
+}
+
+@derive(Copy, Eq)
+enum Link { Idle, Connecting, Live, Demo }
+
+enum Action {
+    Maintenance(i32), Center, Track, Route, PlayDemo, Autostart, Hide, Connect(u64), Disconnect, Scan, Navigate(Page), Send(Packet), ReadInfo,
+    Band { index: u64, value: i32 }, Slot(u64), Select(u64), AskRemove(u64), Remove(u64),
+    Tools(i32), ConfirmReset, CancelReset, Reset, Pair, ConfirmClear, CancelClear, ClearFind, Ring, Terminal(str), Raw { packet: Packet, reply: bool }, Silence, Fit, CancelFit, SelfTest
+}
+
+@derive(Copy)
+struct Sample { elapsed: u64, battery: Battery }
+
+struct Session {
+    status: Status
+    info: Info = Info {}
+    saved: Option<(Battery, u8, u8)> = .None
+    archive: str = ""
+    history: Vec<Sample> = []
+    stream: Stream = Stream {}
+    link: Link = .Idle
+    device_name: str = ""
+    page: Page = .Home
+    started: u64 = 0
+    deadline: u64 = 0
+    keepalive: u64 = 0
+    restore_spatial: u8 = 0
+    orientation: Option<[i64; 4]> = .None
+    pending: u8 = 0
+    warning: str = ""
+    confirm_reset: bool = false
+    metering: Vec<(str, str)> = []
+    usage: Vec<(str, str)> = []
+    finder: Finder = Finder {}
+    routed: bool = false
+    asking: u64 = 0
+    finding_revision: u8 = 255
+    confirm_clear: bool = false
+    find_text: str = ""
+    ringing: u64 = 0
+    fitting: u64 = 0
+    testing: u64 = 0
+    terminal: u64 = 0
+    hidden_at: u64 = 0
+    // Commands that wait for hidden mode, in the order they were entered.
+    hidden_queue: Vec<Vec<u8>> = []
+    frames: u64 = 0
+    // Three equalizer curves with nine bands each.
+    curves: Vec<i32> = Vec.filled<i32>(27, 0)
+    slot: u64 = 0
+}
+
+fn idle() -> Session { Session { status: Status { model: .Two } } }
+
+fn demo() -> Session {
+    let s = Session { link: .Demo, status: Status { model: .Two } }
+    let payload: Vec<u8> = [
+        10, 3, 83, 78, 1, 1, 0x22, 51, 0, 3, 191, 0x22, 1, 0, 60, 1, 60, 1, 2, 0,
+        3, 102, 0, 1, 0, 16, 0, 0, 0, 0, 17, 2, 1, 1, 0, 0, 0
+    ]
+    s.ingest(Packet { id: 97, data: move payload }, 0)
+    s
+}
+
+fn Session.ingest(mut s: Session, packet: Packet, now: u64) -> bool {
+    if packet.fragment { return false }
+    s.frames += 1
+    let p = packet.data.view_of()
+    match packet.id {
+        96 | 97 => {
+            if !s.status.update(packet.id == 97, p) { return false }
+            let b = s.status.battery
+            let count = s.history.len()
+            if count == 0 || s.history[count - 1].battery != b {
+                if count >= 256 { s.history = s.history.slice(1, count) }
+                s.history.push(Sample { elapsed: (now - s.started) / 1000, battery: b })
+            }
+            if packet.id == 97 { s.pending = 0; s.warning = "" }
+        },
+        66 if !p.is_empty() => {
+            s.status.ack(p[0], p[1..])
+            if p.len() >= 2 && s.pending == p[0] { s.pending = 0; s.warning = "" }
+            if p[0] == 161 { s.ringing = 0 }
+        },
+        119 | 129 | 155 if !p.is_empty() => {
+            let cmd: u8 = match packet.id { 119 => 120, 129 => 128, _ => 152 }
+            s.status.ack(cmd, p)
+            if s.pending == cmd { s.pending = 0; s.warning = "" }
+        },
+        131 if s.status.model == .FourPro && p.len() == 1 && p[0] <= 4 => {
+            s.status.anc = p[0]
+            if s.pending == 131 { s.pending = 0 }
+        },
+        145 if !p.is_empty() && !(s.status.model is .Four | .FourPro | .On) => {
+            let flags = s.status.gestures & 127
+            s.status.gestures = if p[0] == 0 { flags | 128 } else { flags }
+            if s.pending == 144 { s.pending = 0 }
+        },
+        194 if s.keepalive != 0 => s.orientation = orientation(p),
+        65 => s.metering = meter(s.status.model,p),
+        27 | 73 | 100 => s.status.ack(packet.id,p),
+        64 | 71 => { let _ = usage_report(mut s.usage, p, packet.id == 71) },
+        163 => s.status.ack(162,p),
+        172 if !p.is_empty() => s.find_text = if p[0] == 0 { "Suchdaten gelöscht." } else { "Löschen fehlgeschlagen." },
+        173 => {
+            s.confirm_clear = false
+            s.finding_revision = 255
+            let .Some(found) = finding(p) else { s.find_text = "Unvollständige Konfiguration"; return true }
+            s.find_text = ""
+            s.finder = found
+            // Only a complete configuration may be overwritten.
+            if p[1] == 17 && p[0] <= 4 { s.finding_revision = p[0] }
+        },
+        80 if !p.is_empty() => s.warning = "Zurücksetzen · Geräteantwort {0}\t${p[0]}",
+        161 => s.ringing = 0,
+        34 | 38 | 40 | 41 | 148 | 205 | 158 | 171 => {
+            s.info.decode(s.status.model, packet.id, p)
+            if packet.id == 158 { s.fitting = 0 }
+            if packet.id == 171 { s.testing = 0 }
+        },
+        _ => return false
+    }
+    true
+}
+
+fn Session.close(mut s: Session, reason: str) needs { Transport } {
+    if s.link == .Live {
+        let legacy = s.status.model == .Buds
+        if s.keepalive != 0 {
+            Transport.send(request(false,195,[1]))
+            Transport.send(request(false,124,spatial_packet(s.status,s.restore_spatial,0).data))
+        }
+        if s.terminal != 0 { Transport.send(request(legacy, 18, [0])) }
+        if s.ringing != 0 { Transport.send(request(legacy, 161, [])) }
+        if s.fitting != 0 { Transport.send(request(legacy, 157, [0])) }
+    }
+    if s.link is .Connecting | .Live { Transport.disconnect() }
+    s = Session { page: s.page, curves: s.curves.clone(), slot: s.slot, status: Status { model: s.status.model } }
+    s.warning = reason.clone()
+}
+
+fn Session.write(mut s: Session, cmd: Packet) needs { Transport } { s.write_as(cmd, false) }
+
+fn Session.write_as(mut s: Session, cmd: Packet, reply: bool) needs { Transport } {
+    if s.link is .Demo | .Live { Transport.notice(true,cmd) }
+    if s.link == .Demo {
+        s.status.ack(cmd.id, cmd.data)
+        s.pending = 0
+        return
+    }
+    if s.link != .Live { return }
+    let frame = request(s.status.model == .Buds, cmd.id, cmd.data)
+    if reply && !frame.is_empty() {
+        if s.status.model == .Buds { frame[1] = 1 } else { frame[2] = frame[2] | 16 }
+    }
+    if frame.is_empty() || Transport.send(frame) == 0 {
+        s.close("Senden fehlgeschlagen. Verbinde die Buds erneut.")
+    }
+}
+
+fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
+    let dirty = false
+    if s.link == .Connecting {
+        let state = Transport.state()
+        if state < 0 || now > s.deadline {
+            s.close(if state == -1 { "Bluetooth-Dienst nicht erreichbar. Öffne das Ladeetui und prüfe die Verbindung." }
+                else { "Verbindung fehlgeschlagen. Schließe andere Buds-Apps und versuche es erneut." })
+            return true
+        }
+        if state != 2 { return false }
+        s.link = .Live
+        s.deadline = now + 10000
+        dirty = true
+    }
+    if s.link != .Live { return false }
+    let buf = std.bytes.Bytes.zeroed(4096)
+    for _ in 0..8 {
+        let n = Transport.receive(mut buf.slice_mut(0, 4096))
+        if n == 0 { break }
+        if n < 0 {
+            s.close("Bluetooth-Verbindung getrennt.")
+            return true
+        }
+        let frames = s.stream.feed(s.status.model == .Buds, buf.view_range(0, n.to_u64()))
+        for frame in frames {
+            Transport.notice(false,frame)
+            let first = !s.status.ready
+            // Head tracking is far too fast to rebuild the page each time.
+            if s.ingest(frame, now) && frame.id != 194 { dirty = true }
+            if first && s.status.ready {
+                s.write(Packet { id: 136, data: [1, 1, 34] })
+                if s.link == .Idle { return true }
+            }
+        }
+    }
+    if !s.status.ready && now > s.deadline {
+        s.close("Die Buds haben keinen Gerätestatus gesendet. Öffne das Etui und verbinde sie erneut.")
+        return true
+    }
+    if s.keepalive != 0 && now >= s.keepalive {
+        s.keepalive = now + 2000
+        s.write(setting(195,4))
+        if s.link == .Idle { return true }
+    }
+    if s.hidden_at != 0 && now >= s.hidden_at {
+        s.hidden_at = 0
+        let queue = s.hidden_queue.clone()
+        s.hidden_queue = []
+        for data in queue {
+            s.write(Packet { id: 19, data: data.clone() })
+            if s.link == .Idle { return true }
+        }
+    }
+    if s.terminal != 0 && now > s.terminal {
+        s.terminal = 0
+        s.write(Packet { id: 18, data: [0] })
+        if s.link == .Idle { return true }
+    }
+    if s.pending != 0 && now > s.deadline {
+        s.warning = "Keine Bestätigung erhalten. Prüfe die Einstellung an den Buds."
+        s.pending = 0
+        dirty = true
+    }
+    if s.ringing != 0 && (now > s.ringing || !can_ring(s.status.battery)) {
+        s.write(Packet { id: 161 })
+        s.ringing = 0
+        dirty = true
+    }
+    if s.fitting != 0 && now > s.fitting {
+        s.write(setting(157, 0))
+        s.fitting = 0
+        s.info.fit_left = "Keine Antwort"
+        s.info.fit_right = "Keine Antwort"
+        dirty = true
+    }
+    if s.testing != 0 && now > s.testing {
+        s.testing = 0
+        s.info.test_result = "Keine Antwort"
+        dirty = true
+    }
+    dirty
+}
+
+fn Session.send_curve(mut s: Session, now: u64) needs { Transport } {
+    s.write(curve_command(s.curves.slice(s.slot * 9, s.slot * 9 + 9)))
+    if s.link == .Idle { return }
+    s.pending = 134
+    s.deadline = now + 3000
+    s.warning = ""
+    s.write(setting(134, if s.status.model == .On { 6 } else { 7 }))
+}
+
+fn can_pair(m: Model) -> bool { m is .Buds | .Plus | .Live | .Pro | .Two | .Three | .Four }
+
+fn worn(b: Battery) -> bool { (b.placement >> 4) == 1 || (b.placement & 15) == 1 }
+
+fn can_ring(b: Battery) -> bool {
+    let l = b.placement >> 4
+    let r = b.placement & 15
+    (l == 2 || r == 2) && (l == 2 || l == 3) && (r == 2 || r == 3)
+}
+
+fn Session.apply(mut s: Session, action: Action, devices: Vec<Device>, now: u64) needs { Transport } {
+    match action {
+        .Track => s.track(now),
+        .Maintenance(_) | .Center | .Route | .PlayDemo | .Autostart | .Hide | .Tools(_) => {},
+        .Connect(index) | .Select(index) => {
+            let d = devices[index]
+            let page = s.page
+            if s.link != .Idle { s.close("") }
+            s = Session { page, curves: s.curves.clone(), slot: s.slot, link: .Connecting, device_name: d.name.clone(), status: Status { model: d.model }, started: now, deadline: now + 20000 }
+            Transport.connect(d.address, service_uuid(d.model))
+        },
+        .Disconnect => s.close(""),
+        .Scan => s.warning = "",
+        .Navigate(page) => {
+            // Tests and the search tone end with their page.
+            if s.page == .Find && page != .Find && s.ringing != 0 { s.write(Packet { id: 161 }); s.ringing = 0 }
+            if s.page == .FitTest && page != .FitTest && s.fitting != 0 { s.write(setting(157, 0)); s.fitting = 0 }
+            if s.link == .Idle && s.warning.is_empty() == false && page != s.page && detached(page) { s.warning = "" }
+            s.page = page
+            s.confirm_clear = false
+            s.confirm_reset = false
+            s.asking = 0
+            if page == .Finder && s.status.ready {
+                s.finding_revision = 255
+                s.write(Packet { id: 173 })
+            }
+            if page == .Details && s.status.ready { s.apply(.ReadInfo, devices, now) }
+        },
+        .Send(cmd) => {
+            s.pending = cmd.id
+            s.deadline = now + 3000
+            s.warning = ""
+            s.write(cmd)
+        },
+        .AskRemove(index) => s.asking = index,
+        .Remove(_) => s.asking = 0,
+        .Band { index, value } => {
+            s.curves[s.slot * 9 + index] = std.num.clamp(value, -10, 10)
+            s.send_curve(now)
+        },
+        .Slot(index) => { s.slot = index; s.send_curve(now) },
+        .ReadInfo => {
+            let m = s.status.model
+            if m is .Buds | .Plus | .Live | .Pro { s.write(Packet { id: 40 }) }
+            if !(m is .Buds | .Plus) { s.write(Packet { id: 34 }) }
+            s.write(Packet { id: 41 })
+            if m is .TwoPro | .ThreePro | .FourPro { s.write(Packet { id: 205 }) }
+            if m == .Buds { s.write(Packet { id: 148 }) }
+            s.write(Packet { id: 38 })
+            if s.link == .Demo && m == .Two {
+                s.info = Info { hardware: "rev1.0", sku: "SM-R177", build: "R177XXU0AYF1", touch_version: "0x2A",
+                    left: "30,1 °C    ·    3,98 V    ·    6,1 mA", right: "31,2 °C    ·    3,95 V    ·    6,8 mA" }
+            }
+        },
+        .Pair => s.write(Packet { id: 114 }),
+        .ConfirmClear => s.confirm_clear = s.finding_revision <= 4,
+        .CancelClear => s.confirm_clear = false,
+        .ClearFind => {
+            if !s.confirm_clear || s.finding_revision > 4 { return }
+            s.confirm_clear = false
+            s.write(clear_finding(s.finding_revision))
+            s.finding_revision = 255
+            s.find_text = "Löschung angefordert …"
+        },
+        .ConfirmReset => s.confirm_reset = true,
+        .CancelReset => s.confirm_reset = false,
+        .Reset => {
+            if !s.confirm_reset || s.ringing != 0 || s.fitting != 0 || s.pending != 0 { return }
+            s.confirm_reset = false
+            s.write(Packet { id: 80 })
+            // A failed write closes the session and explains why.
+            if s.link != .Idle { s.warning = "Werkseinstellungen angefordert." }
+        },
+        .Ring => {
+            if can_ring(s.status.battery) {
+                s.status.muted = 0
+                s.ringing = now + 20000
+                s.write(Packet { id: 160 })
+            }
+        },
+        .Terminal(line) => {
+            let .Some(data) = hidden_command(line) else { return }
+            if !hidden_mode(s.status.model) { return }
+            // The firmware needs a moment to enter hidden mode.
+            if s.terminal == 0 {
+                s.write(Packet { id: 18, data: [1] })
+                if s.link == .Idle { return }
+                s.hidden_at = now + 700
+            } else if s.hidden_at == 0 { s.hidden_at = now }
+            s.hidden_queue.push(move data)
+            s.terminal = now + 8000
+        },
+        .Raw { packet, reply } => s.write_as(packet, reply),
+        .Silence => { s.write(Packet { id: 161 }); s.ringing = 0 },
+        .Fit => {
+            s.fitting = now + 15000
+            s.write(setting(157, 1))
+            if s.link == .Demo { let _ = s.ingest(Packet { id: 158, data: [1, 1] }, now) }
+        },
+        .CancelFit => { s.write(setting(157, 0)); s.fitting = 0 },
+        .SelfTest => {
+            s.testing = now + 15000
+            s.write(Packet { id: 171 })
+            if s.link == .Demo { let _ = s.ingest(Packet { id: 171, data: [0, 0, 0, 0] }, now) }
+        }
+    }
+}
+
+test "updates from device, acknowledgements and bounded history" {
+    let s = demo()
+    s.pending = 120
+    assert s.ingest(Packet { id: 66, data: [120, 2] }, 100)
+    assert s.status.noise == 2 && s.pending == 0
+    assert s.ingest(Packet { id: 119, data: [1] }, 200)
+    assert s.status.noise == 1
+    assert can_ring(s.status.battery)
+    for i in 1..300 {
+        let level = (i % 100).to_u8()
+        s.ingest(Packet { id: 96, data: [1, level, 42, 1, 0, 17, 90, 0] }, i * 1000)
+    }
+    assert !can_ring(s.status.battery)
+    assert s.history.len() == 256 && s.history[255].elapsed == 299
+}

@@ -1,0 +1,304 @@
+namespace buds
+
+@repr(C) @derive(Copy)
+struct ScriptState {
+    vms: [u64; 16]
+    vm: u64
+    pending: i32
+    last: u64
+    last_len: u64
+}
+
+extern service LuaApi {
+    fn newstate() -> u64 = "buds_lua_new"
+    fn close(vm: u64) = "buds_lua_close"
+    fn requiref(vm: u64, name: std.ffi.CStr,
+                open: std.ffi.CFn<fn(u64) -> i32>, global: i32) = "luaL_requiref"
+    fn loadbuffer(vm: u64, data: [u8], name: std.ffi.CStr,
+                  mode: std.ffi.CStr) -> i32 = "luaL_loadbufferx"
+    fn sethook(vm: u64, hook: std.ffi.CFn<fn(u64, u64)>, mask: i32,
+               count: i32) = "lua_sethook"
+    fn call(vm: u64, count: i32) -> i32 = "buds_lua_call"
+    fn tolstring(vm: u64, index: i32,
+                 len: Option<std.ffi.MutPtr<u64>>) -> Option<std.ffi.CStr> = "lua_tolstring"
+    fn getglobal(vm: u64, name: std.ffi.CStr) -> i32 = "lua_getglobal"
+    fn setglobal(vm: u64, name: std.ffi.CStr) = "lua_setglobal"
+    fn settop(vm: u64, index: i32) = "lua_settop"
+    fn pushnil(vm: u64) = "lua_pushnil"
+    fn pushstring(vm: u64, text: std.ffi.CStr) -> u64 = "lua_pushstring"
+    fn pushlstring(vm: u64, data: [u8]) -> u64 = "lua_pushlstring"
+    fn pushinteger(vm: u64, value: i64) = "lua_pushinteger"
+    fn pushcclosure(vm: u64, func: std.ffi.CFn<fn(u64) -> i32>, n: i32) = "lua_pushcclosure"
+
+    @c_symbol("luaopen_base")
+    fn open_base() -> std.ffi.CFn<fn(u64) -> i32>;
+    @c_symbol("luaopen_string")
+    fn open_string() -> std.ffi.CFn<fn(u64) -> i32>;
+    @c_symbol("luaopen_table")
+    fn open_table() -> std.ffi.CFn<fn(u64) -> i32>;
+    @c_symbol("luaopen_utf8")
+    fn open_utf8() -> std.ffi.CFn<fn(u64) -> i32>;
+    @c_symbol("luaopen_math")
+    fn open_math() -> std.ffi.CFn<fn(u64) -> i32>;
+
+    @c_symbol("buds_script_state")
+    fn state() -> std.ffi.MutPtr<ScriptState>;
+    @c_symbol("buds_lua_timeout")
+    fn timeout_cb() -> std.ffi.CFn<fn(u64, u64)>;
+    @c_symbol("buds_lua_command")
+    fn command_cb() -> std.ffi.CFn<fn(u64) -> i32>;
+}
+
+extern service ScriptHost {
+    fn try_malloc(size: u64) -> u64 = "g_try_malloc"
+    fn free(ptr: u64) = "g_free"
+}
+
+extern service ScriptConsole {
+    fn raw(kind: i32, data: [u8]) = "console_raw"
+}
+
+const LUA_OK: i32 = 0
+const LUA_TFUNCTION: i32 = 6
+const LUA_MASKCOUNT: i32 = 8
+const SCRIPT_LIMIT: i32 = 200000
+
+fn load_state() -> ScriptState needs { LuaApi, std.Unsafe } {
+    LuaApi.state().read()
+}
+
+fn store_state(value: ScriptState) needs { LuaApi, std.Unsafe } {
+    LuaApi.state().write(value)
+}
+
+fn report_error(vm: u64) needs { LuaApi, std.sys.Stdio } {
+    let message = LuaApi.tolstring(vm, -1, Option<std.ffi.MutPtr<u64>>.None)
+    let text = match message {
+        .Some(ptr) => ptr.to_str() ?? "script error",
+        .None => "script error"
+    }
+    std.sys.Stdio.eprintln("Lua: ${text}")
+}
+
+fn retire() -> () needs { LuaApi, ScriptHost, std.Unsafe } {
+    let st = load_state()
+    let vm = st.vm
+    if vm == 0 { return }
+    let next = st
+    for i in 0..16 {
+        if next.vms[i] == vm { next.vms[i] = 0 }
+    }
+    next.vm = 0
+    store_state(next)
+    LuaApi.close(vm)
+}
+
+fn invoke(count: i32) -> i32 needs { LuaApi, ScriptHost, std.sys.Stdio, std.Unsafe } {
+    let vm = load_state().vm
+    if vm == 0 { return 0 }
+    LuaApi.sethook(vm, LuaApi.timeout_cb(), LUA_MASKCOUNT, SCRIPT_LIMIT)
+    let status = LuaApi.call(vm, count)
+    if status == LUA_OK { return 1 }
+    report_error(vm)
+    retire()
+    0
+}
+
+fn hook(name: std.ffi.CStr) -> bool needs { LuaApi, std.Unsafe } {
+    let vm = load_state().vm
+    if vm == 0 { return false }
+    if LuaApi.getglobal(vm, name) == LUA_TFUNCTION { return true }
+    LuaApi.settop(vm, -2)
+    false
+}
+
+fn load_lib(vm: u64, name: std.ffi.CStr,
+            open: std.ffi.CFn<fn(u64) -> i32>) needs { LuaApi } {
+    LuaApi.requiref(vm, name, open, 1)
+    LuaApi.settop(vm, -2)
+}
+
+fn remove_global(vm: u64, name: std.ffi.CStr) needs { LuaApi } {
+    LuaApi.pushnil(vm)
+    LuaApi.setglobal(vm, name)
+}
+
+@export("buds_script_command")
+pub fn script_command(key: [u8]) -> i32 {
+    provide { LuaApi, std.Unsafe } {
+        let code = lookup_script_command(key)
+        if code == 0 { return -1 }
+        let st = load_state()
+        if st.pending != 0 { return 0 }
+        let next = st
+        next.pending = code
+        store_state(next)
+        1
+    }
+}
+
+fn unload_all() needs { LuaApi, ScriptHost, std.sys.Stdio, std.Unsafe } {
+    for i in 0..16 {
+        let st = load_state()
+        let vm = st.vms[i]
+        if vm != 0 {
+            let cur = load_state()
+            cur.vm = vm
+            store_state(cur)
+            retire()
+        }
+    }
+    let st = load_state()
+    let next = st
+    if next.last != 0 { ScriptHost.free(next.last) }
+    next.last = 0
+    next.last_len = 0
+    next.pending = 0
+    next.vm = 0
+    store_state(next)
+}
+
+@export("buds_unload")
+pub fn unload_scripts() {
+    provide { LuaApi, ScriptHost, std.sys.SystemStdio, std.Unsafe } {
+        unload_all()
+    }
+}
+
+@export("buds_load")
+pub fn load_script(data: [u8]) -> i32 {
+    provide { LuaApi, ScriptHost, std.sys.SystemStdio, std.Unsafe } {
+        let st = load_state()
+        let slot: u64 = 0
+        while slot < 16 && st.vms[slot] != 0 { slot += 1 }
+        if slot == 16 { return 0 }
+        let vm = LuaApi.newstate()
+        if vm == 0 {
+            let cur = load_state()
+            cur.vm = 0
+            store_state(cur)
+            return 0
+        }
+        let cur = load_state()
+        let next = cur
+        next.vms[slot] = vm
+        next.vm = vm
+        store_state(next)
+        load_lib(vm, c"_G", LuaApi.open_base())
+        load_lib(vm, c"string", LuaApi.open_string())
+        load_lib(vm, c"table", LuaApi.open_table())
+        load_lib(vm, c"utf8", LuaApi.open_utf8())
+        load_lib(vm, c"math", LuaApi.open_math())
+        remove_global(vm, c"dofile")
+        remove_global(vm, c"loadfile")
+        remove_global(vm, c"load")
+        remove_global(vm, c"pcall")
+        remove_global(vm, c"xpcall")
+        remove_global(vm, c"setmetatable")
+        LuaApi.pushcclosure(vm, LuaApi.command_cb(), 0)
+        LuaApi.setglobal(vm, c"command")
+        if LuaApi.loadbuffer(vm, data, c"buds-script", c"t") != LUA_OK {
+            report_error(vm)
+            retire()
+            return 0
+        }
+        invoke(0)
+    }
+}
+
+fn deliver_packet(kind: i32, id: i32, data: [u8]) -> () needs { LuaApi, ScriptHost, std.sys.Stdio, std.Unsafe } {
+    if !hook(if kind < 2 { c"on_raw" } else { c"on_packet" }) { return }
+    let vm = load_state().vm
+    if kind % 2 != 0 {
+        let _ = LuaApi.pushstring(vm, c"out")
+    } else {
+        let _ = LuaApi.pushstring(vm, c"in")
+    }
+    if kind >= 2 { LuaApi.pushinteger(vm, id.to_i64()) }
+    let _ = LuaApi.pushlstring(vm, data)
+    let _ = invoke(if kind >= 2 { 3 } else { 2 })
+}
+
+@export("buds_packet")
+pub fn deliver(kind: i32, id: i32, data: [u8]) {
+    provide { LuaApi, ScriptConsole, ScriptHost, std.sys.SystemStdio, std.Unsafe } {
+        if kind < 2 { ScriptConsole.raw(kind, data) }
+        for i in 0..16 {
+            let vm = load_state().vms[i]
+            if vm != 0 {
+                let cur = load_state()
+                cur.vm = vm
+                store_state(cur)
+                deliver_packet(kind, id, data)
+            }
+        }
+    }
+}
+
+fn matches_last(st: ScriptState, json: [u8]) -> bool needs { std.Unsafe } {
+    if st.last == 0 { return false }
+    if st.last_len != json.len() { return false }
+    let ptr = std.ffi.Ptr<u8>.from_raw(st.last)
+    for i in 0..json.len() {
+        if ptr.add(i).read() != json[i] { return false }
+    }
+    true
+}
+
+fn deliver_status(json: [u8]) -> () needs { Lua, LuaApi, ScriptHost, std.sys.Stdio, std.Unsafe } {
+    if !hook(c"on_status") { return }
+    let vm = load_state().vm
+    if script_status(vm, json) != 0 {
+        let _ = invoke(1)
+    } else {
+        LuaApi.settop(vm, -2)
+    }
+}
+
+@export("buds_changed")
+pub fn changed(json: [u8]) {
+    provide { Lua, LuaApi, ScriptHost, std.sys.SystemStdio, std.Unsafe } {
+        let st = load_state()
+        if matches_last(st, json) { return }
+        if st.last != 0 { ScriptHost.free(st.last) }
+        let cleared = load_state()
+        cleared.last = 0
+        cleared.last_len = 0
+        store_state(cleared)
+        let size = json.len() + 1
+        let memory = ScriptHost.try_malloc(size)
+        if memory == 0 {
+            unload_all()
+            return
+        }
+        let ptr = std.ffi.MutPtr<u8>.from_raw(memory)
+        for i in 0..json.len() { ptr.add(i).write(json[i]) }
+        ptr.add(json.len()).write(0)
+        let cur = load_state()
+        let next = cur
+        next.last = memory
+        next.last_len = json.len()
+        store_state(next)
+        for i in 0..16 {
+            let vm = load_state().vms[i]
+            if vm != 0 {
+                let active = load_state()
+                active.vm = vm
+                store_state(active)
+                deliver_status(json)
+            }
+        }
+    }
+}
+
+@export("buds_next_command")
+pub fn next_command() -> i32 {
+    provide { LuaApi, std.Unsafe } {
+        let st = load_state()
+        let code = st.pending
+        let next = st
+        next.pending = 0
+        store_state(next)
+        code
+    }
+}

@@ -1,0 +1,194 @@
+namespace buds
+
+fn setting(id: u8, value: u8) -> Packet { Packet { id, data: [value] } }
+
+fn noise_command(m: Model, mode: u8) -> Packet {
+    match m {
+        .Buds | .Plus => setting(128, bit(mode, 2)),
+        .Live => setting(152, bit(mode, 1)),
+        _ => setting(120, mode)
+    }
+}
+
+fn eq_command(m: Model, preset: u8) -> Packet {
+    if m == .Buds {
+        return Packet { id: 134, data: if preset == 0 { [0, 5] } else { [1, preset + 4] } }
+    }
+    setting(134, preset)
+}
+
+fn gesture_command(s: Status, mask: u8) -> Packet {
+    let g = s.gestures ^ mask
+    if !s.advanced() { return setting(144, inverted(bit(g, 128))) }
+    let payload: Vec<u8> = [bit(g, 128), bit(g, 8), bit(g, 4), bit(g, 2), bit(g, 1)]
+    if s.call_gestures() {
+        payload.push(bit(g, 16))
+        payload.push(bit(g, 32))
+    }
+    if s.model is .Four | .FourPro {
+        payload[0] = 1
+        payload.push(bit(g, 64))
+        payload.push(s.quick_launch)
+        payload.push(1)
+    }
+    if s.model == .On { payload[0] = 1; payload[4] = 1 }
+    Packet { id: 144, data: move payload }
+}
+
+fn hold_command(s: Status, left: bool, action: u8) -> Packet {
+    let volume: u8 = if s.model == .Buds { 2 } else { 3 }
+    let left_action = s.actions >> 4
+    let right_action = s.actions & 15
+    // Volume uses both sides, one for each direction.
+    if left || action == volume || left_action == volume { left_action = action }
+    if !left || action == volume || right_action == volume { right_action = action }
+    Packet { id: 146, data: [left_action, right_action] }
+}
+
+fn ambient_limit(s: Status) -> u8 {
+    let base: u8 = match s.model { .Buds | .FourPro => 4, .Pro => 3, .Live | .On => 0, _ => 2 }
+    if s.loud == 1 { base + 1 } else { base }
+}
+
+fn hidden_mode(m: Model) -> bool { m is .Plus | .Live | .Pro }
+
+fn custom_limit(s: Status) -> u8 { if s.model is .Pro | .FourPro || s.loud == 1 { 4 } else { 2 } }
+
+// Buds4 Pro replaced the tone with voice boost. Unknown bytes are sent back
+// unchanged.
+fn custom_command(s: Status) -> Packet {
+    let data: Vec<u8> = [s.custom, s.custom_left, s.custom_right]
+    if s.model == .FourPro {
+        data.push(s.beam)
+        data.push(s.boost)
+        data.push(s.boost_level)
+    } else { data.push(s.tone) }
+    Packet { id: 130, data: move data }
+}
+
+test "Buds4 Pro customization preserves beamforming and boost" {
+    let s = Status { model: .FourPro, custom: 1, custom_left: 1, custom_right: 2, beam: 4, boost: 1, boost_level: 9 }
+    let cmd = custom_command(s)
+    let expected: Vec<u8> = [1, 1, 2, 4, 1, 9]
+    assert cmd.data == expected
+    s.boost = 0
+    s.ack(130, cmd.data)
+    assert s.boost == 1 && s.tone == 255
+}
+
+fn Status.ack(mut s: Status, id: u8, p: [u8]) {
+    if p.is_empty() { return }
+    let value = p[0]
+    match id {
+        27 => s.automatic = value,
+        72 => s.clear_call = value,
+        73 if p.len() == 3 => { s.response = value; s.reduction = p[1] },
+        100 if p.len() == 2 && value == 1 => s.commands = p[1],
+        123 => s.duration = value,
+        153 => s.language = value,
+        217 => s.adaptive_volume = value,
+        222 => s.siren = value,
+        150 => s.loud = value,
+        159 => s.relief = value,
+        218 => s.adaptive_eq = value,
+        108 => s.pause = value,
+        110 => s.calls = inverted(value),
+        111 => s.one = value,
+        120 | 152 => s.noise = value,
+        124 => s.spatial = value,
+        122 => s.conversation = value,
+        128 => s.noise = if value == 0 { 0 } else { 2 },
+        130 if p.len() >= 4 => {
+            s.custom = value
+            s.custom_left = p[1]
+            s.custom_right = p[2]
+            if p.len() == 6 { s.beam = p[3]; s.boost = p[4]; s.boost_level = p[5] }
+            else { s.tone = p[3] }
+        },
+        121 if p.len() == 6 => s.cycles = ((p[0]&1)<<6) | ((p[1]&1)<<5) | ((p[2]&1)<<4) | ((p[3]&1)<<2) | ((p[4]&1)<<1) | (p[5]&1),
+        121 if p.len() == 2 => s.cycles = (value << 4) | (p[1]&15),
+        133 => s.gaming = value,
+        162 if p.len() == 2 => s.muted = (value & 1) | ((p[1]&1)<<1),
+        131 => s.anc = value,
+        132 => s.ambient = value,
+        134 => {
+            if s.model != .Buds { s.eq = value }
+            else if p.len() >= 2 { s.eq = if value == 0 { 0 } else { p[1] % 5 + 1 } }
+        },
+        139 => s.sidetone = value,
+        143 => s.balance = value,
+        144 => {
+            if !s.advanced() { s.gestures = if value == 0 { 128 } else { 0 } }
+            else if p.len() >= 5 {
+                let masks: Vec<u8> = [128, 8, 4, 2, 1, 16, 32, 64]
+                for i in 0..std.num.min(p.len(), masks.len()) {
+                    let mask = masks[i]
+                    s.gestures = if p[i] == 0 { s.gestures & (255 ^ mask) } else { s.gestures | mask }
+                }
+            }
+        },
+        146 => { if p.len() >= 2 { s.actions = ((value & 15) << 4) | (p[1] & 15) } },
+        149 => s.edge = value,
+        151 => s.voice = value,
+        175 => s.seamless = inverted(value),
+        _ => {}
+    }
+}
+
+test "model specific commands and gesture flags round trip" {
+    let s = Status { model: .Two, revision: 10, gestures: 63 }
+    let cmd = gesture_command(s, 128)
+    assert cmd.data.len() == 7 && cmd.data[0] == 1
+    s.ack(cmd.id, cmd.data)
+    assert s.gestures == 191
+    let tap = gesture_command(s, 4)
+    s.ack(tap.id, tap.data)
+    assert s.gestures == 187
+    s.revision = 4
+    assert gesture_command(s, 1).data.len() == 5
+    s.revision = 2
+    assert gesture_command(s, 128).data.len() == 1
+    assert noise_command(.Live, 1).id == 152
+    assert noise_command(.Plus, 2).data[0] == 1
+    assert noise_command(.Two, 2).data[0] == 2
+    assert eq_command(.Buds, 3).data[1] == 7
+    s.ack(175, [0])
+    assert s.seamless == 1
+    s.actions = 0x21
+    let hold = hold_command(s, true, 3)
+    assert hold.data[0] == 3 && hold.data[1] == 3
+}
+
+test "basic status preserves settings and truncation is ignored" {
+    let s = Status { model: .Two, revision: 10, eq: 3 }
+    assert s.update(false, [1, 90, 51, 1, 0, 0x31, 55, 0x10])
+    assert !s.update(true, [1, 2, 3])
+    assert s.eq == 3 && s.battery.left == 90 && s.battery.charging == 16
+}
+
+test "Buds4 retain quick launch and swipe, Buds On rejects abbreviated updates" {
+    let s = Status { model: .FourPro, gestures: 0x5e, quick_launch: 2 }
+    let cmd = gesture_command(s, 4)
+    let expected: Vec<u8> = [1, 1, 0, 1, 0, 1, 0, 1, 2, 1]
+    assert cmd.data == expected
+    s.ack(144, cmd.data)
+    assert s.gestures == 0xda
+    let on = Status { model: .On, eq: 4 }
+    assert !on.update(true, Vec.filled<u8>(56, 0)) && on.eq == 4
+    assert !on.update(false, Vec.filled<u8>(7, 0))
+}
+
+fn curve_command(gains: Vec<i32>) -> Packet {
+    let data: Vec<u8> = [9]
+    for gain in gains {
+        let n = std.num.clamp(gain, -10, 10)
+        data.push((if n < 0 { n + 256 } else { n }).to_u8())
+    }
+    Packet { id: 137, data: move data }
+}
+
+test "custom equalizer has nine signed and bounded gains" {
+    let p = curve_command([-12, -9, -1, 0, 1, 2, 6, 9, 12])
+    let expected: Vec<u8> = [9, 246, 247, 255, 0, 1, 2, 6, 9, 10]
+    assert p.id == 137 && p.data == expected
+}

@@ -1,0 +1,731 @@
+namespace buds
+
+@repr(C) @derive(Copy)
+struct BtBdAddr { b: [u8; 6] }
+
+@repr(C) @derive(Copy)
+struct BtUuid {
+    kind: u32
+    data: [u8; 16]
+}
+
+@repr(C) @derive(Copy)
+struct BtAttempt {
+    peer: BtBdAddr
+    pad: [u8; 2]
+    service: BtUuid
+    generation: u32
+    range: u32
+}
+
+@repr(C) @derive(Copy)
+struct BtState {
+    link_fd: i32
+    state: i32
+    pending: std.ffi.Ptr<u8>
+    generation: u32
+    reached: u32
+    // GByteArray with data the radio has not taken yet, and since when.
+    outbox: u64
+    since: i64
+}
+
+@repr(C) @derive(Copy)
+struct BtPtrBox { bits: u64 }
+
+@repr(C) @derive(Copy)
+struct BtIntBox { value: i32 }
+
+@repr(C) @derive(Copy)
+struct BtSockLen { value: u32 }
+
+@repr(C) @derive(Copy)
+struct BtPollFd {
+    fd: i32
+    events: i16
+    revents: i16
+}
+
+@repr(C) @derive(Copy)
+struct BtSockAddrRc {
+    family: u16
+    addr: BtBdAddr
+    channel: u8
+}
+
+@repr(C) @derive(Copy)
+struct BtSdpList {
+    next: std.ffi.Ptr<u8>
+    data: std.ffi.Ptr<u8>
+}
+
+extern service BtStateAccess {
+    fn state() -> std.ffi.MutPtr<u8> = "buds_bluetooth_state"
+}
+
+extern service BtGio {
+    fn bus_get_sync(bus_type: i32, cancellable: Option<std.ffi.Ptr<u8>>,
+                    error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_bus_get_sync"
+    fn call_sync(connection: Option<std.ffi.Ptr<u8>>, bus_name: std.ffi.CStr,
+                 object_path: std.ffi.CStr, interface_name: std.ffi.CStr,
+                 method_name: std.ffi.CStr,
+                 parameters: Option<std.ffi.Ptr<u8>>, reply_type: std.ffi.CStr,
+                 flags: i32, timeout: i32,
+                 cancellable: Option<std.ffi.Ptr<u8>>,
+                 error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_dbus_connection_call_sync"
+    fn object_unref(object: std.ffi.Ptr<u8>) = "g_object_unref"
+    fn variant_unref(variant: std.ffi.Ptr<u8>) = "g_variant_unref"
+    fn variant_n_children(variant: std.ffi.Ptr<u8>) -> u64 = "g_variant_n_children"
+    fn variant_child(variant: std.ffi.Ptr<u8>, index: u64) -> std.ffi.Ptr<u8> = "g_variant_get_child_value"
+    fn variant_lookup(dict: std.ffi.Ptr<u8>, key: std.ffi.CStr,
+                      expected: Option<std.ffi.CStr>) -> Option<std.ffi.Ptr<u8>> = "g_variant_lookup_value"
+    fn variant_boolean(variant: std.ffi.Ptr<u8>) -> i32 = "g_variant_get_boolean"
+    fn variant_string(variant: std.ffi.Ptr<u8>, length: Option<std.ffi.Ptr<u64>>) -> Option<std.ffi.CStr> = "g_variant_get_string"
+    fn strndup(@ptr s: [u8], n: u64) -> Option<std.ffi.CStr> = "g_strndup"
+    fn free(p: std.ffi.Ptr<u8>) = "g_free"
+    fn malloc0(n: u64) -> std.ffi.MutPtr<u8> = "g_malloc0"
+    fn now() -> i64 = "g_get_monotonic_time"
+    fn array_new() -> u64 = "g_byte_array_new"
+    fn array_append(array: u64, @ptr data: [u8], length: u32) -> u64 = "g_byte_array_append"
+    fn array_remove(array: u64, index: u32, length: u32) -> u64 = "g_byte_array_remove_range"
+    fn array_unref(array: u64) = "g_byte_array_unref"
+    fn cancellable_new() -> std.ffi.Ptr<u8> = "g_cancellable_new"
+    fn cancellable_is_cancelled(cancel: Option<std.ffi.Ptr<u8>>) -> i32 = "g_cancellable_is_cancelled"
+    fn cancellable_cancel(cancel: std.ffi.Ptr<u8>) = "g_cancellable_cancel"
+    fn task_new(source: Option<std.ffi.Ptr<u8>>, cancel: Option<std.ffi.Ptr<u8>>,
+                cb: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>) -> ()>,
+                data: Option<std.ffi.Ptr<u8>>) -> std.ffi.Ptr<u8> = "g_task_new"
+    fn task_set_check(task: std.ffi.Ptr<u8>, check: i32) = "g_task_set_check_cancellable"
+    fn task_set_data(task: std.ffi.Ptr<u8>, data: Option<std.ffi.Ptr<u8>>,
+                     destroy: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>) = "g_task_set_task_data"
+    fn task_run(task: std.ffi.Ptr<u8>,
+                func: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>) -> ()>) = "g_task_run_in_thread"
+    fn task_return_int(task: Option<std.ffi.Ptr<u8>>, value: i64) = "g_task_return_int"
+    fn task_propagate_int(task: Option<std.ffi.Ptr<u8>>,
+                          error: Option<std.ffi.Ptr<u8>>) -> i64 = "g_task_propagate_int"
+    fn task_data(task: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_task_get_task_data"
+    @c_symbol("buds_bt_finished")
+    fn finished_ptr() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>) -> ()>
+    @c_symbol("buds_bt_dial")
+    fn dial_ptr() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>) -> ()>
+    @c_symbol("buds_bt_free")
+    fn free_ptr() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>
+}
+
+extern service BtSdp {
+    fn connect(src: BtBdAddr, dst: BtBdAddr, flags: u32) -> Option<std.ffi.Ptr<u8>> = "sdp_connect"
+    fn list_append(list: Option<std.ffi.Ptr<u8>>,
+                   data: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "sdp_list_append"
+    fn search(session: Option<std.ffi.Ptr<u8>>, search: Option<std.ffi.Ptr<u8>>,
+              reqtype: i32, attrs: Option<std.ffi.Ptr<u8>>,
+              mut records: BtPtrBox) -> i32 = "sdp_service_search_attr_req"
+    fn access_protos(record: Option<std.ffi.Ptr<u8>>,
+                     mut protocols: BtPtrBox) -> i32 = "sdp_get_access_protos"
+    fn proto_port(list: Option<std.ffi.Ptr<u8>>, proto: i32) -> i32 = "sdp_get_proto_port"
+    fn list_free(list: Option<std.ffi.Ptr<u8>>,
+                 f: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>) = "sdp_list_free"
+    fn record_free(record: std.ffi.Ptr<u8>) = "sdp_record_free"
+    fn close(session: Option<std.ffi.Ptr<u8>>) -> i32 = "sdp_close"
+    fn str2ba(s: std.ffi.CStr, mut addr: BtBdAddr) -> i32 = "str2ba"
+}
+
+extern service BtNet {
+    fn socket(domain: i32, ty: i32, protocol: i32) -> i32 fails { std.os.Errno } = "socket"
+    fn connect(fd: i32, addr: BtSockAddrRc, len: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn poll(mut fds: BtPollFd, nfds: u64, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn getsockopt(fd: i32, level: i32, name: i32, mut value: BtIntBox,
+                  mut len: BtSockLen) -> i32 fails { std.os.Errno } = "getsockopt"
+    fn close(fd: i32) -> i32 = "close"
+    fn recv(fd: i32, @ptr mut dst: [u8], len: u64, flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn send(fd: i32, @ptr src: [u8], len: u64, flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn send_raw(fd: i32, src: u64, len: u64, flags: i32) -> i64 fails { std.os.Errno } = "send"
+}
+
+const BT_AF_BLUETOOTH: i32 = 31
+const BT_BTPROTO_RFCOMM: i32 = 3
+const BT_SOCK_STREAM: i32 = 1
+const BT_SOCK_CLOEXEC: i32 = 524288
+const BT_SOCK_NONBLOCK: i32 = 2048
+const BT_MSG_DONTWAIT: i32 = 64
+const BT_MSG_NOSIGNAL: i32 = 16384
+const BT_POLLOUT: i16 = 4
+const BT_SOL_SOCKET: i32 = 1
+const BT_SO_ERROR: i32 = 4
+const BT_EINTR: i32 = 4
+const BT_EAGAIN: i32 = 11
+const BT_EINPROGRESS: i32 = 115
+const BT_SDP_RETRY_IF_BUSY: u32 = 1
+const BT_SDP_ATTR_REQ_RANGE: i32 = 2
+const BT_RFCOMM_UUID: i32 = 3
+const BT_UUID128_KIND: u32 = 28
+const BT_SDP_PORTS: u32 = 0x0000ffff
+const BT_POLL_CONNECT_MS: i32 = 10000
+const BT_POLL_CLOSE_MS: i32 = 200
+const BT_STALLED_US: i64 = 1500000
+const BT_OUTBOX_LIMIT: u64 = 65536
+
+fn bt_has_control(c: std.ffi.CStr) -> bool needs { std.Unsafe } {
+    let n = c.len()
+    let p = std.ffi.Ptr<u8>.from_raw(c.as_ptr())
+    let i: u64 = 0
+    while i < n {
+        let b = p.add(i).read()
+        if b == 10 || b == 13 || b == 9 { return true }
+        i += 1
+    }
+    false
+}
+
+fn bt_write_cstr(c: std.ffi.CStr, mut out: [u8], at: u64) -> u64 needs { std.Unsafe } {
+    let n = c.len()
+    let p = std.ffi.Ptr<u8>.from_raw(c.as_ptr())
+    let i: u64 = 0
+    while i < n {
+        out[at + i] = p.add(i).read()
+        i += 1
+    }
+    n
+}
+
+fn bt_write_prefix(c: std.ffi.CStr, mut out: [u8], at: u64, limit: u64) -> u64 needs { std.Unsafe } {
+    let n = c.len()
+    let take = if n < limit { n } else { limit }
+    let p = std.ffi.Ptr<u8>.from_raw(c.as_ptr())
+    let i: u64 = 0
+    while i < take {
+        out[at + i] = p.add(i).read()
+        i += 1
+    }
+    take
+}
+
+fn bt_optional(p: std.ffi.Ptr<u8>) -> Option<std.ffi.Ptr<u8>> {
+    if p.is_null() { .None } else { .Some(p) }
+}
+
+fn bt_unref_variant(v: Option<std.ffi.Ptr<u8>>) needs { BtGio } {
+    if v is .Some(ptr) { BtGio.variant_unref(ptr) }
+}
+
+fn bt_append_device(interfaces: std.ffi.Ptr<u8>, mut out: [u8], used: u64) -> u64 needs { BtGio, std.Unsafe } {
+    let props = BtGio.variant_lookup(interfaces, c"org.bluez.Device1", .None)
+    defer bt_unref_variant(props)
+    let .Some(props_v) = props else { return used }
+    let paired = BtGio.variant_lookup(props_v, c"Paired", .Some(c"b"))
+    defer bt_unref_variant(paired)
+    let .Some(paired_v) = paired else { return used }
+    if BtGio.variant_boolean(paired_v) == 0 { return used }
+    let address = BtGio.variant_lookup(props_v, c"Address", .Some(c"s"))
+    defer bt_unref_variant(address)
+    let .Some(address_v) = address else { return used }
+    let name = BtGio.variant_lookup(props_v, c"Name", .Some(c"s"))
+    defer bt_unref_variant(name)
+    let .Some(name_v) = name else { return used }
+    let address_text = BtGio.variant_string(address_v, .None)
+    let name_text = BtGio.variant_string(name_v, .None)
+    let .Some(addr) = address_text else { return used }
+    let .Some(label) = name_text else { return used }
+    if bt_has_control(label) { return used }
+    let address_len = addr.len()
+    let name_len = label.len()
+    let total = address_len + 1 + name_len + 1
+    let capacity = out.len()
+    if used >= capacity { return used }
+    let remaining = capacity - used
+    if total >= remaining {
+        let room = remaining - 1
+        let written_address = bt_write_prefix(addr, mut out, used, room)
+        if written_address < room {
+            let after_address = used + written_address
+            out[after_address] = 9
+            let _ = bt_write_prefix(label, mut out, after_address + 1, room - written_address - 1)
+        }
+        out[capacity - 1] = 0
+        return used
+    }
+    let at = used
+    at += bt_write_cstr(addr, mut out, at)
+    out[at] = 9
+    at += 1
+    at += bt_write_cstr(label, mut out, at)
+    out[at] = 10
+    at += 1
+    out[at] = 0
+    at
+}
+
+fn bt_pair_entry(entry: std.ffi.Ptr<u8>, mut out: [u8], used: u64) -> u64 needs { BtGio, std.Unsafe } {
+    let interfaces = BtGio.variant_child(entry, 1)
+    defer BtGio.variant_unref(interfaces)
+    bt_append_device(interfaces, mut out, used)
+}
+
+// BlueZ may have to be started for the first call. Later it answers from
+// memory, so a hanging service must not freeze the window for long.
+fn bt_paired_impl(mut out: [u8]) -> i32 needs { BtGio, BtStateAccess, std.Unsafe } {
+    let bus = BtGio.bus_get_sync(1, .None, .None)
+    let .Some(connection) = bus else { return -1 }
+    defer BtGio.object_unref(connection)
+    let result = BtGio.call_sync(.Some(connection), c"org.bluez", c"/",
+        c"org.freedesktop.DBus.ObjectManager", c"GetManagedObjects", .None,
+        c"(a{oa{sa{sv}}})", 0, if bt_load().reached != 0 { 800 } else { 2500 }, .None, .None)
+    let .Some(reply) = result else { return -1 }
+    defer BtGio.variant_unref(reply)
+    let st = bt_load()
+    st.reached = 1
+    bt_store(st)
+    let objects = BtGio.variant_child(reply, 0)
+    defer BtGio.variant_unref(objects)
+    let count = BtGio.variant_n_children(objects)
+    let used: u64 = 0
+    let index: u64 = 0
+    while index < count {
+        let entry = BtGio.variant_child(objects, index)
+        used = bt_pair_entry(entry, mut out, used)
+        BtGio.variant_unref(entry)
+        index += 1
+    }
+    used.to_i32()
+}
+
+fn bt_state() -> std.ffi.MutPtr<BtState> needs { BtStateAccess, std.Unsafe } {
+    std.ffi.MutPtr<BtState>.from_raw(BtStateAccess.state().raw())
+}
+
+fn bt_load() -> BtState needs { BtStateAccess, std.Unsafe } {
+    bt_state().read()
+}
+
+fn bt_store(st: BtState) needs { BtStateAccess, std.Unsafe } {
+    bt_state().write(st)
+}
+
+@overflow(wrap)
+fn bt_disconnect_impl() needs { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+    // Commands sent right before closing still get a moment to leave.
+    if bt_waiting() != 0 && bt_load().link_fd >= 0 {
+        let ready = BtPollFd { fd: bt_load().link_fd, events: BT_POLLOUT, revents: 0 }
+        let _ = try { BtNet.poll(mut ready, 1, BT_POLL_CLOSE_MS)? } catch { std.os.Errno { .. } => 0 }
+        let _ = bt_flush()
+    }
+    let st = bt_load()
+    let next = st
+    if st.outbox != 0 { BtGio.array_unref(st.outbox) }
+    next.outbox = 0
+    next.generation = next.generation + 1
+    if !st.pending.is_null() {
+        BtGio.cancellable_cancel(st.pending)
+        BtGio.object_unref(st.pending)
+    }
+    next.pending = std.ffi.Ptr<u8>.null()
+    if st.link_fd >= 0 {
+        let _ = BtNet.close(st.link_fd)
+    }
+    next.link_fd = -1
+    next.state = 0
+    bt_store(next)
+}
+
+fn bt_channel_for(base: u64, attempt: BtAttempt) -> i32 needs { BtSdp, std.Unsafe } {
+    let any = BtBdAddr { b: [0, 0, 0, 0, 0, 0] }
+    let session_opt = BtSdp.connect(any, attempt.peer, BT_SDP_RETRY_IF_BUSY)
+    let .Some(session) = session_opt else { return -1 }
+    let service_ptr = std.ffi.Ptr<u8>.from_raw(base + 8)
+    let range_ptr = std.ffi.Ptr<u8>.from_raw(base + 32)
+    let search = BtSdp.list_append(.None, .Some(service_ptr))
+    let attrs = BtSdp.list_append(.None, .Some(range_ptr))
+    let records = BtPtrBox { bits: 0 }
+    let channel: i32 = -1
+    if BtSdp.search(.Some(session), search, BT_SDP_ATTR_REQ_RANGE, attrs, mut records) == 0 {
+        let item = std.ffi.Ptr<u8>.from_raw(records.bits)
+        while !item.is_null() && channel <= 0 {
+            let node = std.ffi.Ptr<BtSdpList>.from_raw(item.raw()).read()
+            let protocols = BtPtrBox { bits: 0 }
+            if BtSdp.access_protos(bt_optional(node.data), mut protocols) == 0 {
+                let protocols_ptr = std.ffi.Ptr<u8>.from_raw(protocols.bits)
+                channel = BtSdp.proto_port(bt_optional(protocols_ptr), BT_RFCOMM_UUID)
+                let protocol = protocols_ptr
+                while !protocol.is_null() {
+                    let entry = std.ffi.Ptr<BtSdpList>.from_raw(protocol.raw()).read()
+                    BtSdp.list_free(bt_optional(entry.data), .None)
+                    protocol = entry.next
+                }
+                BtSdp.list_free(bt_optional(protocols_ptr), .None)
+            }
+            item = node.next
+        }
+    }
+    let record = std.ffi.Ptr<u8>.from_raw(records.bits)
+    while !record.is_null() {
+        let entry = std.ffi.Ptr<BtSdpList>.from_raw(record.raw()).read()
+        BtSdp.record_free(entry.data)
+        record = entry.next
+    }
+    BtSdp.list_free(bt_optional(std.ffi.Ptr<u8>.from_raw(records.bits)), .None)
+    BtSdp.list_free(attrs, .None)
+    BtSdp.list_free(search, .None)
+    let _ = BtSdp.close(.Some(session))
+    channel
+}
+
+fn bt_dial_impl(task: Option<std.ffi.Ptr<u8>>, source: Option<std.ffi.Ptr<u8>>,
+                data: Option<std.ffi.Ptr<u8>>, cancel: Option<std.ffi.Ptr<u8>>) needs { BtGio, BtSdp, BtNet, std.Unsafe } {
+    let _ = source
+    let .Some(data_ptr) = data else {
+        BtGio.task_return_int(task, -1)
+        return
+    }
+    let base = data_ptr.raw()
+    let attempt = std.ffi.MutPtr<BtAttempt>.from_raw(base).read()
+    let channel = bt_channel_for(base, attempt)
+    if BtGio.cancellable_is_cancelled(cancel) != 0 || channel < 1 || channel > 30 {
+        BtGio.task_return_int(task, -1)
+        return
+    }
+    let socket_type = BT_SOCK_STREAM | BT_SOCK_CLOEXEC | BT_SOCK_NONBLOCK
+    let fd = try { BtNet.socket(BT_AF_BLUETOOTH, socket_type, BT_BTPROTO_RFCOMM)? } catch { std.os.Errno { .. } => -1 }
+    if fd < 0 {
+        BtGio.task_return_int(task, -2)
+        return
+    }
+    let to = BtSockAddrRc { family: BT_AF_BLUETOOTH.to_u16(), addr: attempt.peer, channel: channel.to_u8() }
+    let connect_error = try { let _ = BtNet.connect(fd, to, 10)?; 0 } catch { std.os.Errno { code } => code }
+    if connect_error != 0 {
+        if connect_error != BT_EINPROGRESS {
+            let _ = BtNet.close(fd)
+            BtGio.task_return_int(task, -2)
+            return
+        }
+        let wait = BtPollFd { fd: fd, events: BT_POLLOUT, revents: 0 }
+        let ready = try { BtNet.poll(mut wait, 1, BT_POLL_CONNECT_MS)? } catch { std.os.Errno { .. } => -1 }
+        if ready <= 0 {
+            let _ = BtNet.close(fd)
+            BtGio.task_return_int(task, -2)
+            return
+        }
+        let error_box = BtIntBox { value: 0 }
+        let len_box = BtSockLen { value: 4 }
+        let opt_error = try { BtNet.getsockopt(fd, BT_SOL_SOCKET, BT_SO_ERROR, mut error_box, mut len_box)? } catch { std.os.Errno { .. } => -1 }
+        if opt_error != 0 || error_box.value != 0 {
+            let _ = BtNet.close(fd)
+            BtGio.task_return_int(task, -2)
+            return
+        }
+    }
+    BtGio.task_return_int(task, fd.to_i64())
+}
+
+fn bt_finished_impl(source: Option<std.ffi.Ptr<u8>>, result: Option<std.ffi.Ptr<u8>>,
+                    data: Option<std.ffi.Ptr<u8>>) needs { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+    let _ = source
+    let _ = data
+    let .Some(reply) = result else { return }
+    let task_data = BtGio.task_data(.Some(reply))
+    let fd = BtGio.task_propagate_int(.Some(reply), .None).to_i32()
+    let generation = match task_data {
+        .Some(ptr) => std.ffi.Ptr<BtAttempt>.from_raw(ptr.raw()).read().generation,
+        .None => 0u32
+    }
+    let st = bt_load()
+    if generation != st.generation {
+        if fd >= 0 { let _ = BtNet.close(fd) }
+        return
+    }
+    if !st.pending.is_null() {
+        BtGio.object_unref(st.pending)
+        st.pending = std.ffi.Ptr<u8>.null()
+    }
+    st.state = if fd < 0 { fd } else { 2 }
+    if fd >= 0 { st.link_fd = fd }
+    bt_store(st)
+}
+
+fn bt_free_impl(data: Option<std.ffi.Ptr<u8>>) needs { BtGio } {
+    if data is .Some(ptr) { BtGio.free(ptr) }
+}
+
+@c_fn("buds_bt_free")
+fn buds_bt_free(data: Option<std.ffi.Ptr<u8>>) {
+    provide { BtGio } {
+        bt_free_impl(data)
+    }
+}
+
+@c_fn("buds_bt_dial")
+fn buds_bt_dial(task: Option<std.ffi.Ptr<u8>>, source: Option<std.ffi.Ptr<u8>>,
+                data: Option<std.ffi.Ptr<u8>>, cancel: Option<std.ffi.Ptr<u8>>) {
+    provide { BtGio, BtSdp, BtNet, std.Unsafe } {
+        bt_dial_impl(task, source, data, cancel)
+    }
+}
+
+@c_fn("buds_bt_finished")
+fn buds_bt_finished(source: Option<std.ffi.Ptr<u8>>, result: Option<std.ffi.Ptr<u8>>,
+                    data: Option<std.ffi.Ptr<u8>>) {
+    provide { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        bt_finished_impl(source, result, data)
+    }
+}
+
+fn bt_connect_impl(address: [u8], uuid: [u8]) needs { BtGio, BtSdp, BtNet, BtStateAccess, std.Unsafe } {
+    bt_disconnect_impl()
+    let address_text_opt = BtGio.strndup(address, address.len())
+    let .Some(address_text) = address_text_opt else {
+        let st = bt_load()
+        st.state = -1
+        bt_store(st)
+        return
+    }
+    defer BtGio.free(std.ffi.Ptr<u8>.from_raw(address_text.as_ptr()))
+    let base = BtGio.malloc0(std.mem.size_of<BtAttempt>())
+    let base_ptr = std.ffi.Ptr<u8>.from_raw(base.raw())
+    let peer = BtBdAddr { b: [0, 0, 0, 0, 0, 0] }
+    let parsed = BtSdp.str2ba(address_text, mut peer)
+    if parsed != 0 || uuid.len() != 16 {
+        BtGio.free(base_ptr)
+        let st = bt_load()
+        st.state = -1
+        bt_store(st)
+        return
+    }
+    let service_data: [u8; 16] = [
+        uuid[0], uuid[1], uuid[2], uuid[3], uuid[4], uuid[5], uuid[6], uuid[7],
+        uuid[8], uuid[9], uuid[10], uuid[11], uuid[12], uuid[13], uuid[14], uuid[15]
+    ]
+    let st = bt_load()
+    let attempt = BtAttempt {
+        peer: peer,
+        pad: [0, 0],
+        service: BtUuid { kind: BT_UUID128_KIND, data: service_data },
+        generation: st.generation,
+        range: BT_SDP_PORTS
+    }
+    std.ffi.MutPtr<BtAttempt>.from_raw(base.raw()).write(attempt)
+    let pending = BtGio.cancellable_new()
+    st.state = 1
+    st.pending = pending
+    bt_store(st)
+    let task = BtGio.task_new(.None, .Some(pending), BtGio.finished_ptr(), .None)
+    BtGio.task_set_check(task, 0)
+    BtGio.task_set_data(task, .Some(base_ptr), BtGio.free_ptr())
+    BtGio.task_run(task, BtGio.dial_ptr())
+    BtGio.object_unref(task)
+}
+
+fn bt_waiting() -> u64 needs { BtStateAccess, std.Unsafe } {
+    let array = bt_load().outbox
+    if array == 0 { return 0 }
+    std.ffi.Ptr<u32>.from_raw(array + 8).read().to_u64()
+}
+
+// Sends what is waiting. False once the link failed or took nothing for a while.
+fn bt_flush() -> bool needs { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+    while bt_waiting() != 0 {
+        let st = bt_load()
+        let data = std.ffi.Ptr<u64>.from_raw(st.outbox).read()
+        let sent = try { BtNet.send_raw(st.link_fd, data, bt_waiting(), BT_MSG_NOSIGNAL | BT_MSG_DONTWAIT)? } catch { std.os.Errno { code } => {
+            if code == BT_EINTR { continue }
+            return code == BT_EAGAIN && BtGio.now() - st.since < BT_STALLED_US
+        } }
+        if sent <= 0 { return false }
+        let _ = BtGio.array_remove(st.outbox, 0, sent.to_u32())
+        st.since = BtGio.now()
+        bt_store(st)
+    }
+    true
+}
+
+fn bt_receive_impl(mut dst: [u8]) -> i32 needs { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+    if !bt_flush() { return -1 }
+    let st = bt_load()
+    let n = dst.len()
+    let count = try { BtNet.recv(st.link_fd, mut dst, n, BT_MSG_DONTWAIT)? } catch { std.os.Errno { code } => {
+        if code == BT_EAGAIN || code == BT_EINTR { return 0 }
+        return -1
+    } }
+    if count > 0 { count.to_i32() } else { -1 }
+}
+
+fn bt_keep(rest: [u8]) -> i32 needs { BtGio, BtStateAccess, std.Unsafe } {
+    let st = bt_load()
+    if bt_waiting() + rest.len() > BT_OUTBOX_LIMIT { return 0 }
+    if bt_waiting() == 0 { st.since = BtGio.now() }
+    if st.outbox == 0 { st.outbox = BtGio.array_new() }
+    let _ = BtGio.array_append(st.outbox, rest, rest.len().to_u32())
+    bt_store(st)
+    1
+}
+
+// Never waits for the radio. The rest leaves with the next receive.
+fn bt_send_impl(src: [u8]) -> i32 needs { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+    if !bt_flush() { return 0 }
+    let st = bt_load()
+    let fd = st.link_fd
+    let total = src.len()
+    let offset: u64 = 0
+    if bt_waiting() != 0 { return bt_keep(src) }
+    while offset < total {
+        let rest = src[offset..total]
+        let n = rest.len()
+        let sent = try { BtNet.send(fd, rest, n, BT_MSG_NOSIGNAL | BT_MSG_DONTWAIT)? } catch { std.os.Errno { code } => {
+            if code == BT_EINTR { continue }
+            return if code == BT_EAGAIN { bt_keep(rest) } else { 0 }
+        } }
+        if sent <= 0 { return 0 }
+        offset += sent.to_u64()
+    }
+    1
+}
+
+@export("buds_paired")
+pub fn bt_paired_export(mut out: [u8]) -> i32 {
+    provide { BtGio, BtStateAccess, std.Unsafe } {
+        bt_paired_impl(mut out)
+    }
+}
+
+@export("buds_connect")
+pub fn bt_connect_export(address: [u8], uuid: [u8]) {
+    provide { BtGio, BtSdp, BtNet, BtStateAccess, std.Unsafe } {
+        bt_connect_impl(address, uuid)
+    }
+}
+
+@export("buds_disconnect")
+pub fn bt_disconnect_export() {
+    provide { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        bt_disconnect_impl()
+    }
+}
+
+@export("buds_state")
+pub fn bt_state_export() -> i32 {
+    provide { BtStateAccess, std.Unsafe } {
+        bt_load().state
+    }
+}
+
+@export("buds_receive")
+pub fn bt_receive_export(mut dst: [u8]) -> i32 {
+    provide { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        bt_receive_impl(mut dst)
+    }
+}
+
+@export("buds_send")
+pub fn bt_send_export(src: [u8]) -> i32 {
+    provide { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        bt_send_impl(src)
+    }
+}
+
+test "Bluetooth FFI layouts match Linux ABI" {
+    assert std.mem.size_of<BtBdAddr>() == 6
+    assert std.mem.size_of<BtUuid>() == 20
+    assert std.mem.size_of<BtAttempt>() == 36
+    assert std.mem.size_of<BtState>() == 40
+    assert std.mem.size_of<BtPtrBox>() == 8
+    assert std.mem.size_of<BtPollFd>() == 8
+    assert std.mem.size_of<BtSockAddrRc>() == 10
+    assert std.mem.size_of<BtSdpList>() == 16
+}
+
+test "disconnect advances generation and clears live state" {
+    provide { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        let original = bt_load()
+        defer bt_store(original)
+        bt_store(BtState { link_fd: -1, state: 2, pending: std.ffi.Ptr<u8>.null(), generation: 7, reached: 0, outbox: 0, since: 0 })
+        bt_disconnect_impl()
+        let after = bt_load()
+        assert after.generation == 8
+        assert after.state == 0
+        assert after.link_fd == -1
+        assert after.pending.is_null()
+    }
+}
+
+test "malformed connect does not dial" {
+    provide { BtGio, BtSdp, BtNet, BtStateAccess, std.Unsafe } {
+        let original = bt_load()
+        defer bt_store(original)
+        bt_store(BtState { link_fd: -1, state: 0, pending: std.ffi.Ptr<u8>.null(), generation: 4, reached: 0, outbox: 0, since: 0 })
+        let address: [u8] = [65, 66, 67]
+        let uuid: [u8] = []
+        bt_connect_impl(address, uuid)
+        let after = bt_load()
+        assert after.state == -1
+        assert after.generation == 5
+        assert after.link_fd == -1
+        assert after.pending.is_null()
+    }
+}
+
+test "valid address with short uuid is rejected" {
+    provide { BtGio, BtSdp, BtNet, BtStateAccess, std.Unsafe } {
+        let original = bt_load()
+        defer bt_store(original)
+        bt_store(BtState { link_fd: -1, state: 0, pending: std.ffi.Ptr<u8>.null(), generation: 9, reached: 0, outbox: 0, since: 0 })
+        let address: [u8] = [48,48,58,49,49,58,50,50,58,51,51,58,52,52,58,53,53]
+        let uuid: [u8] = [1, 2, 3]
+        bt_connect_impl(address, uuid)
+        let after = bt_load()
+        assert after.state == -1
+        assert after.generation == 10
+        assert after.link_fd == -1
+        assert after.pending.is_null()
+    }
+}
+
+test "receive and send handle closed descriptor" {
+    provide { BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        let original = bt_load()
+        defer bt_store(original)
+        bt_store(BtState { link_fd: -1, state: 2, pending: std.ffi.Ptr<u8>.null(), generation: 3, reached: 0, outbox: 0, since: 0 })
+        let buffer = std.bytes.Bytes.zeroed(8)
+        assert bt_receive_impl(mut buffer.slice_mut(0, 8)) == -1
+        let source: [u8] = [1, 2, 3]
+        assert bt_send_impl(source) == 0
+    }
+}
+
+test "control characters reject device names" {
+    provide { std.Unsafe } {
+        assert !bt_has_control(c"Galaxy Buds")
+        assert bt_has_control(c"Galaxy\nBuds")
+    }
+}
+
+extern service BtPair {
+    fn pair(domain: i32, kind: i32, protocol: i32, @ptr mut fds: [i32]) -> i32 = "buds_test_pair"
+}
+
+test "a full radio buffer keeps the order and never blocks" {
+    provide { BtPair, BtGio, BtNet, BtStateAccess, std.Unsafe } {
+        let original = bt_load()
+        defer bt_store(original)
+        let ends: [i32; 2] = [-1, -1]
+        assert BtPair.pair(1, 1, 0, mut ends) == 0
+        bt_store(BtState { link_fd: ends[0], state: 2, pending: std.ffi.Ptr<u8>.null(), generation: 3, reached: 0, outbox: 0, since: 0 })
+        let block: [u8; 1000] = [0u8; 1000]
+        let sent: u64 = 0
+        while bt_waiting() == 0 {
+            for i in 0..1000 { block[i] = ((sent + i) % 251).to_u8() }
+            assert bt_send_impl(block) == 1
+            sent += 1000
+        }
+        for i in 0..1000 { block[i] = ((sent + i) % 251).to_u8() }
+        assert bt_send_impl(block) == 1
+        sent += 1000
+        let got: u64 = 0
+        let part = std.bytes.Bytes.zeroed(4096)
+        while got < sent {
+            let n = (BtNet.recv(ends[1], mut part.slice_mut(0, 4096), 4096, BT_MSG_DONTWAIT) ?? 0).to_u64()
+            for i in 0..n { assert part.view_of()[i] == ((got + i) % 251).to_u8() }
+            got += n
+            assert bt_flush()
+        }
+        assert got == sent && bt_waiting() == 0
+        let _ = BtNet.close(ends[1])
+        bt_disconnect_impl()
+    }
+}

@@ -1,0 +1,126 @@
+namespace buds
+
+extern service Linux {
+    fn tools(code: i32, arg: [u8]) = "buds_tools"
+    fn terminal(mut out: [u8]) -> i32 = "buds_terminal"
+    fn row(parent: u64, text: [u8], enabled: i32) -> u64 = "buds_row"
+    fn choice(parent: u64, text: [u8], items: [u8], selected: i32, id: i32) = "buds_choice"
+    fn slider(parent: u64, title: [u8], names: [u8], selected: i32, id: i32) = "buds_slider"
+    fn band(parent: u64, label: [u8], value: i32, id: i32) = "buds_band"
+    fn hint(parent: u64, title: [u8], text: [u8]) = "buds_hint"
+    fn embed(parent: u64, code: i32, arg: [u8]) = "buds_embed"
+    fn action(parent: u64, slot: i32, enabled: i32) = "buds_action"
+    fn action_name(slot: i32, mut out: [u8]) -> i32 = "buds_action_name"
+    fn play_demo(enable: i32) -> i32 = "buds_demo"
+    fn keep(key: [u8], value: [u8]) = "buds_keep"
+    fn kept(key: [u8], mut out: [u8]) -> i32 = "buds_kept"
+    fn preferred(address: [u8]) -> i32 = "buds_preferred"
+    fn notify(title: [u8]) = "buds_notify"
+    fn monitor(outgoing: i32, id: i32, data: [u8]) = "buds_monitor"
+    fn load_script(source: [u8]) -> i32 = "buds_load"
+    fn unload() = "buds_unload"
+    fn on_data(kind: i32, id: i32, data: [u8]) = "buds_packet"
+    fn changed(json: [u8]) = "buds_changed"
+    fn next_command() -> i32 = "buds_next_command"
+    fn hold() -> i32 = "buds_hold"
+    fn refused() = "buds_refused"
+    fn modal() -> i32 = "buds_modal"
+    fn maintenance(address: [u8], name: [u8], firmware: i32) = "buds_maintenance"
+    fn live_status(mut out: [u8]) -> i32 = "buds_live_status"
+    fn icon(level: i32) = "buds_icon"
+    fn levels(name: [u8], left: i32, right: i32, cradle: i32, placement: i32, charging: i32) = "buds_levels"
+    fn identity(address: [u8]) = "buds_identity"
+    fn option(key: [u8]) -> i32 = "buds_option"
+    fn hotkeys(enabled: i32) = "buds_hotkeys"
+    fn unpose() = "buds_unpose"
+    fn readout(parent: u64, active: i32) = "buds_readout"
+    fn visible() -> i32 = "buds_visible"
+    fn desktop() = "buds_desktop"
+    fn spatial(enabled: i32) -> i32 = "buds_spatial"
+    fn pose(x: i64, y: i64, z: i64, w: i64, reset: i32) = "buds_pose"
+    fn model(addr: [u8], model: [u8], mut out: [u8]) -> i32 = "buds_model"
+    fn tray() -> i32 = "buds_tray"
+    fn hide(value: i32) = "buds_hide"
+    fn autostart(set: i32) -> i32 = "buds_autostart"
+    fn epoch() -> u64 = "buds_epoch"
+    fn publish(json: [u8], title: [u8]) = "buds_publish"
+    fn history(addr: [u8], line: [u8], mut out: [u8]) -> i32 = "buds_history"
+    fn init(css: [u8]) -> i32 = "buds_init"
+    fn nav(parent: u64, index: i32, name: [u8], id: i32, active: i32) = "buds_nav"
+    fn product(model: i32, color: i32) = "buds_product"
+    fn begin(reset: i32) -> u64 = "buds_begin"
+    fn box(parent: u64, horizontal: i32, gap: i32, style: [u8], expand: i32, equal: i32) -> u64 = "buds_box"
+    fn label(parent: u64, text: [u8], style: [u8], expand: i32) = "buds_label"
+    fn button(parent: u64, text: [u8], style: [u8], id: i32, expand: i32) = "buds_button"
+    fn image(parent: u64, right: i32) = "buds_image"
+    fn present() = "buds_present"
+    fn wait(live: i32) -> i32 = "buds_wait"
+    fn now() -> u64 = "buds_now"
+    fn paired(mut names: [u8]) -> i32 = "buds_paired"
+    fn connect(address: [u8], uuid: [u8]) = "buds_connect"
+    fn disconnect() = "buds_disconnect"
+    fn state() -> i32 = "buds_state"
+    fn receive(mut buf: [u8]) -> i32 = "buds_receive"
+    fn send(buf: [u8]) -> i32 = "buds_send"
+}
+
+struct Device { address: str, name: str, model: Model }
+
+fn bluez_error() -> str { "BlueZ ist nicht erreichbar. Prüfe den Bluetooth-Dienst." }
+
+fn paired() -> Option<Vec<Device>> needs { Linux } {
+    let names = std.bytes.Bytes.zeroed(65536)
+    let n = Linux.paired(mut names.slice_mut(0, 65536))
+    let devices: Vec<Device> = []
+    if n < 0 { return .None }
+    let text = std.text.from_utf8_lossy(names.view_range(0, n.to_u64()))
+    for line in text.lines() {
+        let fields = line.split("\t")
+        if fields.len() != 2 { continue }
+        // A model chosen by hand wins over the Bluetooth name.
+        let found = identify(fields[1])
+        let buf = std.bytes.Bytes.zeroed(64)
+        let count = Linux.model(fields[0], "", mut buf.slice_mut(0,64))
+        if count > 0 {
+            let choice = std.text.from_utf8_lossy(buf.view_range(0,count.to_u64()))
+            if choice == "removed" { continue }
+            let saved = identify(choice)
+            if saved.is_some() { found = saved }
+        }
+        if found is .Some(model) {
+            devices.push(Device { address: fields[0].clone(), name: fields[1].clone(), model })
+        }
+    }
+    devices.sort_by { a, b => a.address.cmp(b.address) }
+    .Some(move devices)
+}
+
+service Transport {
+    fn notice(outgoing: bool, packet: Packet)
+    fn connect(address: [u8], uuid: [u8])
+    fn disconnect()
+    fn state() -> i32
+    fn receive(mut buf: [u8]) -> i32
+    fn send(buf: [u8]) -> i32
+}
+
+layer BlueZ: Transport needs { Linux } {
+    fn notice(outgoing: bool, packet: Packet) {
+        Linux.monitor(if outgoing { 1 } else { 0 },packet.id.to_i32(),packet.data)
+        Linux.on_data(if outgoing { 3 } else { 2 },packet.id.to_i32(),packet.data)
+    }
+    fn connect(address: [u8], uuid: [u8]) { Linux.connect(address, uuid) }
+    fn disconnect() { Linux.disconnect() }
+    fn state() -> i32 { Linux.state() }
+    fn receive(mut buf: [u8]) -> i32 {
+        let n = Linux.receive(mut buf)
+        if n > 0 { Linux.on_data(0,0,buf[..n.to_u64()]) }
+        n
+    }
+    fn send(buf: [u8]) -> i32 { Linux.on_data(1,0,buf); Linux.send(buf) }
+}
+
+fn device_number(list: Vec<Device>, key: str) -> u64 {
+    for i in 0..list.len() { if list[i].address == key { return i+1 } }
+    std.num.parse_u64(key) ?? 0
+}

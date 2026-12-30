@@ -1,0 +1,265 @@
+namespace buds
+
+// Head-tracking readout and head diagram. Calls arrive on the GTK main thread
+// from the C ABI wrappers in native/spatial.c; the audio thread never enters
+// this module.
+
+@repr(C) @derive(Copy)
+struct SpatialRgba {
+    red: f32
+    green: f32
+    blue: f32
+    alpha: f32
+}
+
+@repr(C) @derive(Copy)
+struct SpatialState {
+    yaw: f64
+    pitch: f64
+    roll: f64
+    cells: u64
+}
+
+extern service SpatialNative {
+    fn gtk_label_new(text: std.ffi.CStr) -> u64 = "gtk_label_new"
+    fn gtk_label_set_text(label: u64, text: std.ffi.CStr) = "gtk_label_set_text"
+    fn gtk_label_set_wrap(label: u64, wrap: i32) = "gtk_label_set_wrap"
+    fn gtk_widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
+    fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
+    fn gtk_widget_set_opacity(widget: u64, opacity: f64) = "gtk_widget_set_opacity"
+    fn gtk_widget_get_color(widget: u64, mut color: SpatialRgba) = "gtk_widget_get_color"
+    fn gtk_widget_queue_draw(widget: u64) = "gtk_widget_queue_draw"
+    fn gtk_box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
+    fn gtk_box_set_homogeneous(box: u64, homogeneous: i32) = "gtk_box_set_homogeneous"
+    fn gtk_box_append(box: u64, child: u64) = "gtk_box_append"
+    fn gtk_drawing_area_new() -> u64 = "gtk_drawing_area_new"
+    fn gtk_drawing_area_set_draw_func(area: u64, draw: std.ffi.CFn<fn(u64, u64, i32, i32, u64)>, data: u64, destroy: Option<std.ffi.CFn<fn(u64)>>) = "gtk_drawing_area_set_draw_func"
+    fn gdk_display_get_default() -> u64 = "gdk_display_get_default"
+    fn g_object_get_data(obj: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
+    fn g_object_set_data(obj: u64, key: std.ffi.CStr, data: u64) = "g_object_set_data"
+    fn g_object_add_weak_pointer(obj: u64, location: u64) = "g_object_add_weak_pointer"
+    fn g_object_remove_weak_pointer(obj: u64, location: u64) = "g_object_remove_weak_pointer"
+    fn g_malloc0(size: std.ffi.CSize) -> u64 = "g_malloc0"
+    fn buds_text(text: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn cairo_set_source_rgba(cr: u64, red: f64, green: f64, blue: f64, alpha: f64) = "cairo_set_source_rgba"
+    fn cairo_set_line_width(cr: u64, width: f64) = "cairo_set_line_width"
+    fn cairo_set_line_join(cr: u64, join: i32) = "cairo_set_line_join"
+    fn cairo_move_to(cr: u64, x: f64, y: f64) = "cairo_move_to"
+    fn cairo_line_to(cr: u64, x: f64, y: f64) = "cairo_line_to"
+    fn cairo_stroke(cr: u64) = "cairo_stroke"
+
+    @c_symbol("buds_spatial_draw")
+    fn draw_sym() -> std.ffi.CFn<fn(u64, u64, i32, i32, u64)>
+}
+
+fn spatial_cstr(text: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(text) ?? c""
+}
+
+fn spatial_tr(text: str) -> str needs { SpatialNative, std.mem.Arena } {
+    let source = spatial_cstr(text)
+    let result = SpatialNative.buds_text(source)
+    result.to_str() ?? ""
+}
+
+fn spatial_state() -> std.ffi.MutPtr<SpatialState> needs { SpatialNative, std.Unsafe } {
+    let display = SpatialNative.gdk_display_get_default()
+    if display != 0 {
+        let raw = SpatialNative.g_object_get_data(display, c"buds-spatial-state")
+        if raw != 0 { return std.ffi.MutPtr.from_raw<SpatialState>(raw) }
+    }
+    let fresh = SpatialNative.g_malloc0(std.ffi.CSize.from_u64(std.mem.size_of<SpatialState>()))
+    let cells = SpatialNative.g_malloc0(std.ffi.CSize.from_u64(40))
+    let pointer = std.ffi.MutPtr.from_raw<SpatialState>(fresh)
+    pointer.write(SpatialState { yaw: 0.0, pitch: 0.0, roll: 0.0, cells: cells })
+    if display != 0 {
+        SpatialNative.g_object_set_data(display, c"buds-spatial-state", fresh)
+    }
+    pointer
+}
+
+fn cell_address(state: SpatialState, index: u64) -> u64 {
+    state.cells + index * 8
+}
+
+fn cell_get(state: SpatialState, index: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr<u64>.from_raw(cell_address(state, index)).read_at(0)
+}
+
+fn cell_set(widget: u64, address: u64) needs { SpatialNative, std.Unsafe } {
+    let cell = std.ffi.MutPtr<u64>.from_raw(address)
+    let old = cell.read_at(0)
+    if old == widget { return }
+    if old != 0 {
+        SpatialNative.g_object_remove_weak_pointer(old, address)
+    }
+    cell.write_at(0, widget)
+    if widget != 0 {
+        SpatialNative.g_object_add_weak_pointer(widget, address)
+    }
+}
+
+fn show_angles() needs { SpatialNative, std.mem.Arena, std.Unsafe } {
+    let pointer = spatial_state()
+    let state = pointer.read()
+    let angles: [f64; 3] = [state.yaw, state.pitch, state.roll]
+    for i in 0..3 {
+        let tile = cell_get(state, 2 + i)
+        if tile != 0 {
+            let text = "${std.text.fmt_f64_fixed(angles[i], 1)}°"
+            SpatialNative.gtk_label_set_text(tile, spatial_cstr(text))
+        }
+    }
+    let head = cell_get(state, 1)
+    if head != 0 { SpatialNative.gtk_widget_queue_draw(head) }
+}
+
+fn draw_head(area: u64, cr: u64, width: i32, height: i32) needs { SpatialNative, std.Unsafe } {
+    let state = spatial_state().read()
+    let color = SpatialRgba { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 }
+    SpatialNative.gtk_widget_get_color(area, mut color)
+    SpatialNative.cairo_set_source_rgba(cr, color.red.to_f64(), color.green.to_f64(),
+        color.blue.to_f64(), color.alpha.to_f64())
+    SpatialNative.cairo_set_line_width(cr, 1.5)
+    SpatialNative.cairo_set_line_join(cr, 1)
+    let pi = 3.141592653589793
+    let r = std.num.min(width, height).to_f64() * 0.38
+    let y0 = state.yaw * pi / 180.0
+    let p0 = state.pitch * pi / 180.0
+    let r0 = state.roll * pi / 180.0
+    let ring: i32 = 0
+    while ring < 4 {
+        let i: i32 = 0
+        while i <= 48 {
+            let t = i.to_f64() * pi / 24.0
+            let x: f64 = 0.0
+            let y: f64 = 0.0
+            let z: f64 = 0.0
+            if ring == 0 {
+                x = 0.78 * std.f64.cos(t)
+                z = std.f64.sin(t)
+            } else if ring == 1 {
+                y = 1.1 * std.f64.cos(t)
+                z = std.f64.sin(t)
+            } else if ring == 2 {
+                x = 0.78 * std.f64.cos(t)
+                y = 1.1 * std.f64.sin(t)
+            } else {
+                let m = i % 3
+                x = if m == 1 { 0.16 } else if m == 2 { -0.16 } else { 0.0 }
+                y = if m != 0 { -0.12 } else { 0.12 }
+                z = if m != 0 { 1.0 } else { 1.3 }
+            }
+            let x1 = x * std.f64.cos(r0) + y * std.f64.sin(r0)
+            let y1 = -x * std.f64.sin(r0) + y * std.f64.cos(r0)
+            let y2 = y1 * std.f64.cos(p0) - z * std.f64.sin(p0)
+            let z2 = y1 * std.f64.sin(p0) + z * std.f64.cos(p0)
+            let x3 = x1 * std.f64.cos(y0) + z2 * std.f64.sin(y0)
+            let z3 = -x1 * std.f64.sin(y0) + z2 * std.f64.cos(y0)
+            let sx = width.to_f64() / 2.0 + r * x3
+            let sy = height.to_f64() / 2.0 - r * (y2 * 0.9 + z3 * 0.35)
+            if i != 0 {
+                SpatialNative.cairo_line_to(cr, sx, sy)
+            } else {
+                SpatialNative.cairo_move_to(cr, sx, sy)
+            }
+            i += 1
+        }
+        SpatialNative.cairo_stroke(cr)
+        ring += 1
+    }
+}
+
+fn readout_create(parent: u64, active: i32) needs { SpatialNative, std.mem.Arena, std.Unsafe } {
+    let pointer = spatial_state()
+    let state = pointer.read()
+    let status = SpatialNative.gtk_label_new(spatial_cstr(spatial_tr(
+        if active != 0 { "Tracking aktiv" } else { "Tracking angehalten" })))
+    SpatialNative.gtk_widget_add_css_class(status, c"muted")
+    SpatialNative.gtk_box_append(parent, status)
+
+    let head = SpatialNative.gtk_drawing_area_new()
+    SpatialNative.gtk_widget_set_size_request(head, -1, 170)
+    SpatialNative.gtk_widget_set_opacity(head, if active != 0 { 1.0 } else { 0.45 })
+    SpatialNative.gtk_drawing_area_set_draw_func(head, SpatialNative.draw_sym(), 0,
+        Option<std.ffi.CFn<fn(u64)>>.None)
+    SpatialNative.gtk_box_append(parent, head)
+    cell_set(head, cell_address(state, 1))
+
+    let row = SpatialNative.gtk_box_new(0, 8)
+    SpatialNative.gtk_box_set_homogeneous(row, 1)
+    SpatialNative.gtk_box_append(parent, row)
+    let names: [str; 3] = ["Gieren", "Nicken", "Rollen"]
+    for i in 0..3 {
+        let tile = SpatialNative.gtk_box_new(1, 2)
+        let name = SpatialNative.gtk_label_new(spatial_cstr(spatial_tr(names[i])))
+        SpatialNative.gtk_widget_add_css_class(name, c"muted")
+        SpatialNative.gtk_box_append(tile, name)
+        let value = SpatialNative.gtk_label_new(c"")
+        SpatialNative.gtk_box_append(tile, value)
+        cell_set(value, cell_address(state, 2 + i))
+        SpatialNative.gtk_box_append(row, tile)
+    }
+
+    let hint = SpatialNative.gtk_label_new(spatial_cstr(spatial_tr(
+        if active != 0 { "Warte auf Bewegungsdaten …" } else { "" })))
+    SpatialNative.gtk_widget_add_css_class(hint, c"muted")
+    SpatialNative.gtk_label_set_wrap(hint, 1)
+    SpatialNative.gtk_box_append(parent, hint)
+    cell_set(hint, cell_address(state, 0))
+    show_angles()
+}
+
+fn pose_ui(pose: HeadPose) needs { SpatialNative, std.mem.Arena, std.Unsafe } {
+    let raw = pose.raw
+    let deg = 180.0 / 3.141592653589793
+    let pointer = spatial_state()
+    let state = pointer.read()
+    pointer.write(SpatialState {
+        yaw: pose.yaw * deg, pitch: pose.pitch * deg, roll: pose.roll * deg,
+        ..state
+    })
+    let readout = cell_get(state, 0)
+    if readout != 0 {
+        let prefix = spatial_tr("Rohes Quaternion:")
+        let text = "$prefix X=${std.text.fmt_f64_fixed(raw.x, 3)}  Y=${std.text.fmt_f64_fixed(raw.y, 3)}  Z=${std.text.fmt_f64_fixed(raw.z, 3)}  W=${std.text.fmt_f64_fixed(raw.w, 3)}"
+        SpatialNative.gtk_label_set_text(readout, spatial_cstr(text))
+        show_angles()
+    }
+}
+
+fn unpose_ui(mut pose: HeadPose) needs { SpatialNative, std.Unsafe } {
+    pose.centered = 0
+    let pointer = spatial_state()
+    let state = pointer.read()
+    pointer.write(SpatialState { yaw: 0.0, pitch: 0.0, roll: 0.0, ..state })
+}
+
+@c_fn("buds_spatial_draw")
+pub fn draw_callback(area: u64, cr: u64, width: i32, height: i32, data: u64) -> () {
+    let _ = data
+    provide { SpatialNative, std.Unsafe } {
+        draw_head(area, cr, width, height)
+    }
+}
+
+@export("buds_spatial_pose")
+pub fn pose_export(pose: HeadPose) -> () {
+    provide { SpatialNative, std.mem.Arena, std.Unsafe } {
+        pose_ui(pose)
+    }
+}
+
+@export("buds_spatial_unpose")
+pub fn unpose_export(mut pose: HeadPose) -> () {
+    provide { SpatialNative, std.Unsafe } {
+        unpose_ui(mut pose)
+    }
+}
+
+@export("buds_spatial_readout")
+pub fn readout_export(parent: u64, active: i32) -> () {
+    provide { SpatialNative, std.mem.Arena, std.Unsafe } {
+        readout_create(parent, active)
+    }
+}

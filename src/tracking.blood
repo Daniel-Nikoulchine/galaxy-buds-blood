@@ -1,0 +1,114 @@
+namespace buds
+
+@repr(C) @derive(Copy)
+pub struct Quaternion {
+    x: f64 = 0.0, y: f64 = 0.0, z: f64 = 0.0, w: f64 = 1.0
+}
+
+@repr(C)
+pub struct HeadPose {
+    reference: Quaternion = Quaternion {}
+    smooth: Quaternion = Quaternion {}
+    raw: Quaternion = Quaternion {}
+    relative: Quaternion = Quaternion {}
+    yaw: f64 = 0.0, pitch: f64 = 0.0, roll: f64 = 0.0
+    centered: i32 = 0
+}
+
+fn unit_quaternion(x: f64, y: f64, z: f64, w: f64) -> Quaternion {
+    let n = std.f64.sqrt(x*x + y*y + z*z + w*w)
+    if n < 0.000000001 { return Quaternion {} }
+    Quaternion { x: x/n, y: y/n, z: z/n, w: w/n }
+}
+
+fn smooth_rotation(a: Quaternion, b: Quaternion) -> Quaternion {
+    // q and -q represent the same pose. Interpolate along the shorter arc.
+    let sign: f64 = if a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w < 0.0 { -1.0 } else { 1.0 }
+    unit_quaternion(a.x + 0.35*(sign*b.x - a.x), a.y + 0.35*(sign*b.y - a.y),
+        a.z + 0.35*(sign*b.z - a.z), a.w + 0.35*(sign*b.w - a.w))
+}
+
+fn relative_rotation(a: Quaternion, r: Quaternion) -> Quaternion {
+    unit_quaternion(-a.w*r.x + a.x*r.w - a.y*r.z + a.z*r.y,
+        -a.w*r.y + a.y*r.w - a.z*r.x + a.x*r.z,
+        -a.w*r.z + a.z*r.w - a.x*r.y + a.y*r.x,
+        a.w*r.w + a.x*r.x + a.y*r.y + a.z*r.z)
+}
+
+fn HeadPose.update(mut pose: HeadPose, raw: Quaternion, reset: bool) {
+    pose.raw = raw
+    if pose.centered == 0 {
+        pose.reference = raw
+        pose.smooth = raw
+        pose.centered = 1
+    }
+    pose.smooth = smooth_rotation(pose.smooth, raw)
+    if reset { pose.reference = pose.smooth }
+    let q = relative_rotation(pose.smooth, pose.reference)
+    pose.relative = q
+    // Positive yaw means a turn to the right.
+    pose.yaw = -std.f64.atan2(2.0*(q.z*q.w + q.x*q.y), 2.0*(q.w*q.w + q.x*q.x) - 1.0)
+    pose.pitch = std.f64.asin(std.num.clamp(2.0*(q.y*q.w - q.z*q.x), -1.0, 1.0))
+    pose.roll = std.f64.atan2(2.0*(q.z*q.y + q.w*q.x), 1.0 - 2.0*(q.x*q.x + q.y*q.y))
+}
+
+@export("buds_update_pose")
+pub fn update_pose(mut pose: HeadPose, x: i64, y: i64, z: i64, w: i64, reset: i32, osc: i32, opentrack: i32) needs { TrackingOutput } {
+    pose.update(unit_quaternion(x.to_f64(), y.to_f64(), z.to_f64(), w.to_f64()), reset != 0)
+    publish_pose(pose, osc, opentrack)
+}
+
+test "head tracking handles sign flips, zero samples and recentering" {
+    let pose = HeadPose {}
+    pose.update(unit_quaternion(0.0,0.0,0.0,0.0), false)
+    pose.update(Quaternion { w: -1.0 }, false)
+    assert pose.yaw == 0.0
+    let turn = unit_quaternion(0.0,0.0,1.0,1.0)
+    pose.update(turn, false)
+    assert pose.yaw < -0.5 && pose.yaw > -0.6
+    pose.update(turn, true)
+    assert pose.yaw < 0.000001 && pose.yaw > -0.000001
+}
+
+extern service TrackingOutput {
+    fn send(port: i32, packet: [u8]) = "buds_transmit"
+}
+
+fn osc_string(mut packet: std.bytes.Bytes, text: str) {
+    packet.push_str(text)
+    packet.push_byte(0)
+    while packet.len() % 4 != 0 { packet.push_byte(0) }
+}
+
+fn osc_packet(address: str, values: [f64]) -> std.bytes.Bytes {
+    let packet = std.bytes.Bytes.new()
+    osc_string(mut packet, address)
+    let types = ","
+    for _value in values { types.push("f") }
+    osc_string(mut packet, types)
+    for value in values { packet.push_u32_be(std.f32.to_bits(value.to_f32())) }
+    packet
+}
+
+fn publish_pose(pose: HeadPose, osc: i32, opentrack: i32) needs { TrackingOutput } {
+    let deg = 180.0 / 3.141592653589793
+    let angles = [pose.yaw * deg, pose.pitch * deg, pose.roll * deg]
+    if osc != 0 {
+        let q = pose.relative
+        TrackingOutput.send(9000, osc_packet("/spatial/ypr", angles))
+        TrackingOutput.send(9000, osc_packet("/spatial/quaternion", [q.x, q.y, q.z, q.w]))
+    }
+    if opentrack != 0 {
+        // OpenTrack expects three zero translation coordinates before rotation.
+        let packet = std.bytes.Bytes.zeroed(24)
+        for value in angles { packet.push_u64_le(std.f64.to_bits(value)) }
+        TrackingOutput.send(4242, packet)
+    }
+}
+
+test "OSC aligns type tags and encodes floats in network order" {
+    let packet = osc_packet("/spatial/ypr", [1.0, 0.0, 0.0])
+    assert packet.len() == 36
+    let data = packet.view_range(24, 28)
+    assert data[0] == 63 && data[1] == 128 && data[2] == 0 && data[3] == 0
+}

@@ -1,0 +1,157 @@
+namespace buds
+
+struct Dump {
+    data: Vec<u8> = []
+    limit: u64 = 0
+    size: u64 = 0
+    retries: u8 = 0
+}
+
+fn Dump.start(mut d: Dump, p: [u8]) -> bool {
+    if p.len() < 6 { return false }
+    d.size = word(p,0)
+    d.limit = p[4].to_u64() + (p[5].to_u64()<<8)
+    d.size > 0 && d.size <= 16777216 && d.limit > 0 && d.limit <= 1014
+}
+
+fn Dump.append(mut d: Dump, p: [u8]) -> bool {
+    if p.len() < 6 { return false }
+    let count = p[4].to_u64() + (p[5].to_u64()<<8)
+    if count == 0 || count > d.limit || p.len() != count + 6 || word(p,0) + count > d.size { return false }
+    if word(p,0) == d.data.len() {
+        for byte in p[6..] { d.data.push(byte) }
+        d.retries = 0
+    }
+    true
+}
+
+fn Dump.next(d: Dump) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(d.data.len().to_u32())
+    b.push_u32_le(std.num.min(d.size-d.data.len(), d.limit).to_u32())
+    b.into_vec()
+}
+
+// "F012" or "0002 value". The firmware expects the parameter between zero
+// bytes, except for the device ID command 00AD.
+fn hidden_command(line: str) -> Option<Vec<u8>> {
+    let bytes = std.bytes.of_str(line.trim())
+    if bytes.len() < 4 || bytes.len() > 200 { return .None }
+    let out: Vec<u8> = []
+    for i in 0..bytes.len() {
+        let ch = bytes[i]
+        if ch < 32 || ch > 126 { return .None }
+        if i < 4 {
+            let upper = if ch >= 97 && ch <= 102 { ch - 32 } else { ch }
+            if !(upper >= 48 && upper <= 57 || upper >= 65 && upper <= 70) { return .None }
+            out.push(upper)
+        }
+    }
+    if bytes.len() == 4 { return .Some(move out) }
+    if bytes[4] != 32 || bytes.len() == 5 { return .None }
+    let plain = out == [48, 48, 65, 68]
+    if !plain { out.push(0) }
+    for byte in bytes[5..] { out.push(byte) }
+    if !plain { out.push(0) }
+    .Some(move out)
+}
+
+test "hidden commands need a hex ID and frame their parameter" {
+    assert hidden_command("f012") == .Some([70, 48, 49, 50])
+    assert hidden_command("0002 A") == .Some([48, 48, 48, 50, 0, 65, 0])
+    assert hidden_command("00AD 1") == .Some([48, 48, 65, 68, 49])
+    assert hidden_command("F0").is_none() && hidden_command("GGGG").is_none() && hidden_command("F0123").is_none()
+}
+
+// "raw ID REPLY HEX" from the packet monitor.
+fn raw_message(line: str) -> Option<Action> {
+    let parts = line.trim().split(" ")
+    if parts.len() < 3 || parts[0] != "raw" { return .None }
+    let id = std.num.parse_u64(parts[1]) ?? 256
+    let .Some(data) = (if parts.len() > 3 { hex_bytes(parts[3]) } else { Option.Some(Vec.new<u8>()) }) else { return .None }
+    if id > 255 { return .None }
+    .Some(.Raw { packet: Packet { id: id.to_u8(), data: move data }, reply: parts[2] == "1" })
+}
+
+test "raw messages parse IDs, direction and payload" {
+    let .Some(.Raw { packet, reply }) = raw_message("raw 120 1 0a0B") else { assert false; return }
+    assert packet.id == 120 && reply && packet.data == [10, 11]
+    let .Some(.Raw { packet, reply }) = raw_message("raw 38 0 ") else { assert false; return }
+    assert packet.id == 38 && !reply && packet.data.is_empty()
+    assert raw_message("raw 256 0 ").is_none() && raw_message("raw 1 0 0").is_none() && raw_message("F012").is_none()
+}
+
+fn debug_read(mut s: Session, core: bool, at: str) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { std.sys.IoError } {
+    if s.link != .Live { return 2 }
+    let old = s.status.model == .Buds
+    let terminal = !at.is_empty()
+    if terminal && !hidden_mode(s.status.model) {
+        std.sys.Stdio.eprintln("AT-Kommandos gibt es nur bei Galaxy Buds+, Buds Live und Buds Pro.")
+        return 2
+    }
+    if !terminal && old {
+        std.sys.Stdio.eprintln("Galaxy Buds (2019) unterstützen keinen Protokollabruf.")
+        return 2
+    }
+    let open = if terminal { request(old,18,[1]) } else { request(old,58,[]) }
+    if Transport.send(open) == 0 { return 1 }
+    defer Transport.send(if terminal { request(old,18,[0]) } else { request(old,59,[]) })
+
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let deadline = Linux.now()+120000
+    let timeout = Linux.now()+6000
+    let dump = Dump {}
+    // The firmware needs a moment to enter hidden mode.
+    let resend = if terminal { Linux.now()+700 } else { 0 }
+    let stage: u8 = if terminal { 19 } else { 58 }
+    let start: u8 = if core { 49 } else { 52 }
+    let done: u8 = if core { 56 } else { 57 }
+    while Linux.now()<deadline && Linux.now()<timeout {
+        Linux.wait(1)
+        if resend != 0 && Linux.now() >= resend {
+            resend = 0
+            if Transport.send(request(old,19,hidden_command(at) ?? [])) == 0 { return 1 }
+        }
+        let count = Transport.receive(mut buf.slice_mut(0,4096))
+        if count < 0 { break }
+        let frames = s.stream.feed(old,buf.view_range(0,count.to_u64()))
+        for frame in frames {
+            let p = frame.data.view_of()
+            if frame.id == 19 && stage == 19 {
+                std.sys.Stdio.write_out("${ascii(p)}\n")?
+                return 0
+            } else if frame.id == 58 && stage == 58 && !p.is_empty() && p[0] == 0 {
+                stage = start
+                if Transport.send(if core { request(old,49,[]) } else { request(old,52,[0]) }) == 0 { return 1 }
+            } else if frame.id == start && stage == start {
+                if !dump.start(p) { std.sys.Stdio.eprintln("Kein auslesbares Protokoll."); return 1 }
+                stage = start+1
+                if Transport.send(request(old,stage,dump.next())) == 0 { return 1 }
+            } else if frame.id == start+1 && stage == start+1 {
+                if !dump.append(p) { return 1 }
+                timeout = Linux.now()+6000
+            } else if frame.id == done && stage == start+1 {
+                if dump.data.len() == dump.size {
+                    if Transport.send(request(old,start+2,[])) == 0 { return 1 }
+                    std.sys.Stdio.write_out(dump.data)?
+                    return 0
+                }
+                dump.retries += 1
+                if dump.retries > 3 || Transport.send(request(old,stage,dump.next())) == 0 { return 1 }
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("Keine vollständige Geräteantwort.")
+    1
+}
+
+test "log downloads validate lengths and request missing offsets" {
+    let d = Dump {}
+    assert !d.start([255,255,255,255,1,0])
+    assert d.start([3,0,0,0,2,0])
+    assert !d.append([0,0,0,0,2,0,1])
+    assert d.append([2,0,0,0,1,0,3]) && d.data.len() == 0
+    assert d.append([0,0,0,0,2,0,1,2])
+    assert d.next() == [2,0,0,0,1,0,0,0]
+    assert d.append([2,0,0,0,1,0,3]) && d.data == [1,2,3]
+}

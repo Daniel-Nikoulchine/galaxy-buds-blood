@@ -1,0 +1,120 @@
+namespace buds
+
+// Samsung SPP. The checksum covers the message ID and data, excluding the header.
+fn checksum(data: [u8]) -> u16 {
+    let crc: u32 = 0
+    for byte in data {
+        crc = crc ^ (byte.to_u32() << 8)
+        for _ in 0..8 {
+            let polynomial: u32 = if (crc & 32768) != 0 { 0x1021 } else { 0 }
+            crc = ((crc << 1) ^ polynomial) & 65535
+        }
+    }
+    crc.to_u16()
+}
+
+struct Packet {
+    id: u8
+    data: Vec<u8> = []
+    fragment: bool = false
+}
+
+fn request(legacy: bool, id: u8, data: [u8]) -> Vec<u8> {
+    let size = data.len() + 3
+    if size > 1023 || (legacy && size > 255) { return [] }
+    let b = std.bytes.Bytes.new()
+    if legacy {
+        b.push_bytes([0xfe, 0, size.to_u8()])
+    } else {
+        b.push_byte(0xfd)
+        b.push_u16_le(size.to_u16())
+    }
+    b.push_byte(id)
+    b.push_bytes(data)
+    let crc = checksum(b.view_range(3, b.len()))
+    b.push_u16_le(crc)
+    b.push_byte(if legacy { 0xee } else { 0xdd })
+    b.into_vec()
+}
+
+struct Stream {
+    alternative: bool = false
+    pending: Vec<u8> = []
+    rejected: u64 = 0
+}
+
+fn Stream.feed(mut stream: Stream, legacy: bool, input: [u8]) -> Vec<Packet> {
+    let start: u8 = if stream.alternative { 0xfc } else if legacy { 0xfe } else { 0xfd }
+    let end: u8 = if stream.alternative { 0xcc } else if legacy { 0xee } else { 0xdd }
+    let packets: Vec<Packet> = []
+    for byte in input { stream.pending.push(byte) }
+    let buf = stream.pending.view_of()
+    let i: u64 = 0
+    while i < buf.len() {
+        if buf[i] != start { i += 1; continue }
+        if buf.len() - i < 3 { break }
+        let flags = buf[i + 2]
+        let size = if legacy { flags.to_u64() } else {
+            buf[i + 1].to_u64() + ((flags & 3).to_u64() << 8)
+        }
+        if size < 3 {
+            stream.rejected += 1
+            i += 1
+            continue
+        }
+        let next = i + size + 4
+        // SOM bytes inside a split payload are data. Wait for the declared length.
+        if next > buf.len() { break }
+        let expected = buf[next - 3].to_u16() | (buf[next - 2].to_u16() << 8)
+        if buf[next - 1] != end || checksum(buf[i + 3..next - 3]) != expected {
+            stream.rejected += 1
+            i += 1
+            continue
+        }
+        packets.push(Packet {
+            id: buf[i + 3], data: stream.pending.slice(i + 4, next - 3),
+            fragment: !legacy && (flags & 32) != 0
+        })
+        i = next
+    }
+    stream.pending = stream.pending.slice(i, stream.pending.len())
+    packets
+}
+
+test "CRC-16/XMODEM and both wire headers" {
+    assert checksum(b"123456789") == 0x31c3
+    let cmd = request(false, 120, [1])
+    assert cmd.len() == 8 && cmd[0] == 253 && cmd[1] == 4 && cmd[2] == 0 && cmd[7] == 221
+    let old = request(true, 134, [1, 7])
+    assert old[0] == 254 && old[2] == 5 && old[8] == 238
+    assert request(true, 0, Vec.filled<u8>(253, 0)).is_empty()
+}
+
+test "split, concatenated, damaged and embedded SOM packets" {
+    let raw = request(false, 97, [1, 253, 3, 0, 7, 42])
+    for n in 0..raw.len() {
+        let s = Stream {}
+        assert s.feed(false, raw[..n]).is_empty()
+        let decoded = s.feed(false, raw[n..])
+        assert decoded.len() == 1 && decoded[0].data[1] == 253
+        assert s.pending.is_empty()
+    }
+    let bad = request(false, 96, [1])
+    bad[4] = 2
+    let wire = std.bytes.Bytes.new()
+    wire.push_bytes([0, 1, 253, 0, 0])
+    wire.push_bytes(bad)
+    wire.push_bytes(raw)
+    wire.push_bytes(request(false, 66, [120, 1]))
+    let s = Stream {}
+    assert s.feed(false, wire).len() == 2
+    assert s.rejected == 2
+}
+
+test "ten bit lengths and fragment flag" {
+    let raw = request(false, 55, Vec.filled<u8>(1020, 8))
+    raw[2] = raw[2] | 32
+    let s = Stream {}
+    let frames = s.feed(false, raw)
+    assert frames[0].data.len() == 1020 && frames[0].fragment
+}

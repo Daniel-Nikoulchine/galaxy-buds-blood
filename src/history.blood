@@ -1,0 +1,58 @@
+namespace buds
+
+// Cairo consumes the samples directly. -1 denotes a missing level or overlay.
+@repr(C) @derive(Copy)
+pub struct HistoryRow {
+    time: i64
+    level: [i32; 3]
+    noise: i32
+    worn: i32
+    host: i32
+}
+
+fn history_field(fields: Vec<str>, i: u64, limit: u64) -> i32 {
+    if fields.len() <= i { return -1 }
+    let value = std.num.parse_u64(fields[i]) ?? (limit + 1)
+    if value <= limit { value.to_i32() } else { -1 }
+}
+
+fn history_sample(line: str) -> Option<HistoryRow> {
+    let fields = line.trim().split(",")
+    if fields.len() < 6 { return .None }
+    let time = std.num.parse_u64(fields[0]) ?? 0
+    if time == 0 || time > 253402300799 { return .None }
+    let left = history_field(fields, 1, 100)
+    let right = history_field(fields, 2, 100)
+    let placement = history_field(fields, 4, 255)
+    let sides: i32 = 0
+    if placement >= 0 {
+        if placement >> 4 == 1 { sides += 1 }
+        if placement & 15 == 1 { sides += 2 }
+    }
+    // Six-column logs predate noise and host. Empty levels end a connection.
+    let connected = left >= 0 || right >= 0
+    .Some(HistoryRow {
+        time: time.to_i64(),
+        level: [left, right, history_field(fields, 3, 100)],
+        noise: if connected { history_field(fields, 6, 3) } else { -1 },
+        worn: if connected && sides != 0 { sides } else { -1 },
+        host: if connected { history_field(fields, 7, 1) } else { -1 }
+    })
+}
+
+@export("buds_history_sample")
+pub fn parse_sample(line: [u8], mut out: HistoryRow) -> i32 {
+    let .Some(sample) = history_sample(std.text.from_utf8_lossy(line)) else { return 0 }
+    out = sample
+    1
+}
+
+test "history decodes legacy samples and clears overlays on disconnect" {
+    let .Some(old) = history_sample("123,80,70,,17,0") else { assert false; return }
+    assert old.worn == 3 && old.level[2] == -1 && old.noise == -1
+    let .Some(row) = history_sample("124,79,69,50,16,0,1,1") else { assert false; return }
+    assert row.worn == 1 && row.noise == 1 && row.host == 1
+    let .Some(end) = history_sample("125,,,,17,0,1,1") else { assert false; return }
+    assert end.worn == -1 && end.noise == -1 && end.host == -1
+    assert history_sample("unix,left,right,case,placement,charging").is_none()
+}

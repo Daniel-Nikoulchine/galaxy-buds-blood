@@ -1,0 +1,51 @@
+namespace buds
+
+// The final three characters encode year, month and revision. Build names
+// are also used as cache filenames, so validate them even for downgrades.
+// O to Z stand for 2015 to 2026. Earbuds never had older builds, so A to N are
+// read as the next round of the alphabet starting in 2027.
+fn build_year(letter: u8) -> i32 {
+    if letter < 65 || letter > 90 { return 0 }
+    let index = letter.to_i32() - 65
+    if index >= 14 { 2001 + index } else { 2027 + index }
+}
+
+fn allowed_build(build: [u8], current: [u8], downgrade: bool) -> bool {
+    if build.len() < 5 || build.len() > 48 { return false }
+    for c in build {
+        if !std.text.is_ascii_digit(c) && !std.text.is_ascii_upper(c) { return false }
+    }
+    if downgrade { return true }
+    if build.len() != 12 || current.len() != 12 { return false }
+    let year = build_year(build[9])
+    let installed = build_year(current[9])
+    if year != installed { return year > installed }
+    for i in 10..12 {
+        if build[i] != current[i] { return build[i] > current[i] }
+    }
+    false
+}
+
+@export("buds_catalog_build")
+pub fn catalog_build(build: [u8], current: [u8], downgrade: i32) -> i32 {
+    if !allowed_build(build, current, downgrade != 0) { return -1 }
+    if build.len() != 12 { return 0 }
+    let year = build_year(build[9])
+    let month = build[10].to_i32() - 64
+    if year == 0 || month < 1 || month > 12 { return 0 }
+    year * 100 + month
+}
+
+test "catalog validates filenames before considering downgrades" {
+    let candidate = std.bytes.of_str("R177XXU0AYF1")
+    let older = std.bytes.of_str("R177XXU0AYE9")
+    assert allowed_build(candidate, older, false)
+    assert !allowed_build(older, candidate, false)
+    assert !allowed_build(candidate, candidate, false)
+    assert allowed_build(older, candidate, true)
+    assert !allowed_build(std.bytes.of_str("../danger"), candidate, true)
+    let next = std.bytes.of_str("R177XXU0AAA1")
+    let last = std.bytes.of_str("R177XXU0AZL1")
+    assert allowed_build(next, last, false) && !allowed_build(last, next, false)
+    assert catalog_build(last, last, 1) == 202612 && catalog_build(next, last, 0) == 202701
+}

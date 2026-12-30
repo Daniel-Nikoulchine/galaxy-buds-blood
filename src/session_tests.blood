@@ -1,0 +1,191 @@
+namespace buds
+
+service Peer {
+    fn push(data: [u8])
+    fn sent() -> Vec<u8>
+    fn drop_link()
+    fn break_sending()
+}
+
+struct MockRadio {
+    incoming: Vec<u8> = []
+    outgoing: Vec<u8> = []
+    link: i32 = 0
+    broken: bool = false
+}
+
+layer Loopback: Transport, Peer {
+    let radio: std.sync.Shared<std.sync.Mutex<MockRadio>> = std.sync.Shared.new_mutex<MockRadio>(MockRadio {})
+
+    fn notice(_outgoing: bool, _packet: Packet) {}
+    fn connect(_address: [u8], uuid: [u8]) {
+        assert uuid.len() == 16 && uuid[0] == 0x2e
+        radio.with_mutex { mut r => r.link = 2 }
+    }
+    fn disconnect() { radio.with_mutex { mut r => r.link = 0 } }
+    fn state() -> i32 { radio.with_mutex { mut r => r.link } }
+    fn drop_link() { radio.with_mutex { mut r => r.link = -1 } }
+    fn break_sending() { radio.with_mutex { mut r => r.broken = true } }
+    fn push(data: [u8]) { radio.with_mutex { mut r => for byte in data { r.incoming.push(byte) } } }
+    fn sent() -> Vec<u8> { radio.with_mutex { mut r => r.outgoing.clone() } }
+    fn receive(mut buf: [u8]) -> i32 {
+        radio.with_mutex { mut r =>
+            if r.link < 0 { return -1 }
+            let count = std.num.min(buf.len(), r.incoming.len())
+            for i in 0..count { buf[i] = r.incoming[i] }
+            r.incoming = r.incoming.slice(count, r.incoming.len())
+            count.to_i32()
+        }
+    }
+    fn send(buf: [u8]) -> i32 {
+        radio.with_mutex { mut r =>
+            if r.broken { return 0 }
+            r.outgoing.clear()
+            for byte in buf { r.outgoing.push(byte) }
+            1
+        }
+    }
+}
+
+test "connect, split status, manager reply, command, ACK, timeout and disconnect" {
+    provide { Loopback, std.sys.Host } {
+        let session = idle()
+        let devices: Vec<Device> = [Device { address: "mock", name: "Galaxy Buds2", model: .Two }]
+        session.apply(.Connect(0), devices, 50)
+        let raw = std.sys.Fs.read("tests/fixtures/Buds2_rev10.bin")?
+        Peer.push(raw[..9])
+        assert session.receive(60) && !session.status.ready
+        Peer.push(raw[9..])
+        assert session.receive(80) && session.status.ready
+        assert Peer.sent() == request(false, 136, [1, 1, 34])
+        session.apply(.Send(noise_command(.Two, 2)), devices, 100)
+        assert Peer.sent() == request(false, 120, [2])
+        assert session.pending == 120 && session.status.noise == 1
+        Peer.push(request(false, 66, [120, 2]))
+        assert session.receive(130) && session.status.noise == 2 && session.pending == 0
+        session.apply(.Send(eq_command(.Two, 1)), devices, 200)
+        assert session.receive(3500) && !session.warning.is_empty() && session.status.eq == 3
+        Peer.drop_link()
+        assert session.receive(4000) && session.link == .Idle && !session.status.ready
+    }
+}
+
+test "find stops when worn, timed out or disconnected" {
+    provide { Loopback } {
+        let session = demo()
+        session.link = .Live
+        let devices: Vec<Device> = []
+        session.apply(.Ring, devices, 1)
+        assert Peer.sent() == request(false, 160, [])
+        Peer.push(request(false, 96, [1, 50, 50, 1, 0, 0x12, 50, 0]))
+        assert session.receive(2) && session.ringing == 0
+        assert Peer.sent() == request(false, 161, [])
+        session.status.battery.placement = 0x22
+        session.apply(.Ring, devices, 4)
+        assert session.receive(20005) && session.ringing == 0
+        assert Peer.sent() == request(false, 161, [])
+        session.apply(.Ring, devices, 20007)
+        session.close("")
+        assert Peer.sent() == request(false, 161, [])
+    }
+}
+
+test "device selection times out cleanly without a status" {
+    provide { Loopback } {
+        let s = Session { link: .Connecting, status: Status { model: .Two }, deadline: 100 }
+        assert s.receive(101) && s.link == .Idle && !s.warning.is_empty()
+        assert Peer.sent().is_empty()
+    }
+}
+
+test "sensor starts, renews and detaches with original mode restored" {
+    provide { Loopback } {
+        let s = demo()
+        s.link = .Live
+        s.status.model = .FourPro
+        s.status.spatial = 0
+        s.track(500)
+        assert Peer.sent() == request(false,195,[0])
+        Peer.push(request(false,194,[32,1,0,0,0,0,0,16,39,0]))
+        // Motion data alone must not rebuild the page.
+        assert !s.receive(650) && s.orientation.is_some()
+        let _ = s.receive(2550)
+        assert Peer.sent() == request(false,195,[4])
+        s.track(3000)
+        assert s.keepalive == 0 && s.orientation.is_none()
+        assert Peer.sent() == request(false,124,[0,0])
+    }
+}
+
+test "reset requires explicit confirmation, mute and pairing use distinct requests" {
+    provide { Loopback } {
+        let s = demo()
+        s.link = .Live
+        s.apply(.Pair,[],0)
+        assert Peer.sent() == request(false,114,[])
+        s.apply(.ConfirmReset,[],1)
+        s.apply(.CancelReset,[],2)
+        s.apply(.Reset,[],3)
+        assert Peer.sent() == request(false,114,[])
+        s.apply(.ConfirmReset,[],4)
+        s.apply(.Reset,[],5)
+        assert Peer.sent() == request(false,80,[]) && !s.confirm_reset
+        assert s.ingest(Packet { id: 163, data: [1,0] },6) && s.status.muted == 1
+        assert s.ingest(Packet { id: 41, data: Vec.filled<u8>(22,65) },7)
+        assert s.info.serial.contains("AAAAAAAAAAA")
+    }
+}
+
+test "AT terminal opens hidden mode, sends the command and closes it again" {
+    provide { Loopback, std.sys.Host } {
+        let s = idle()
+        let devices: Vec<Device> = [Device { address: "mock", name: "Galaxy Buds2", model: .Two }]
+        s.apply(.Connect(0), devices, 50)
+        Peer.push(std.sys.Fs.read("tests/fixtures/Buds2_rev10.bin")?)
+        assert s.receive(60) && s.status.ready
+        s.apply(.Terminal("f012"), devices, 90)
+        assert s.terminal == 0
+        s.status.model = .Pro
+        s.apply(.Terminal("nope"), devices, 100)
+        assert s.terminal == 0
+        s.apply(.Terminal("f012"), devices, 100)
+        assert Peer.sent() == request(false, 18, [1])
+        s.receive(500)
+        assert Peer.sent() == request(false, 18, [1])
+        s.receive(900)
+        assert Peer.sent() == request(false, 19, [70, 48, 49, 50])
+        s.receive(5000)
+        assert s.terminal != 0
+        s.receive(9000)
+        assert s.terminal == 0 && Peer.sent() == request(false, 18, [0])
+    }
+}
+
+test "AT commands entered quickly wait for hidden mode and are all sent" {
+    provide { Loopback } {
+        let s = demo()
+        s.link = .Live
+        s.status.model = .Pro
+        s.apply(.Terminal("f012"), [], 100)
+        s.apply(.Terminal("9999"), [], 300)
+        assert Peer.sent() == request(false, 18, [1])
+        s.receive(301)
+        assert Peer.sent() == request(false, 18, [1]) && s.hidden_queue.len() == 2
+        s.receive(800)
+        assert Peer.sent() == request(false, 19, [57, 57, 57, 57]) && s.hidden_queue.is_empty()
+        s.apply(.Terminal("f011"), [], 1000)
+        s.receive(1001)
+        assert Peer.sent() == request(false, 19, [70, 48, 49, 49])
+    }
+}
+
+test "a reset that cannot be sent reports the failure" {
+    provide { Loopback } {
+        let s = demo()
+        s.link = .Live
+        s.apply(.ConfirmReset, [], 1)
+        Peer.break_sending()
+        s.apply(.Reset, [], 2)
+        assert s.link == .Idle && s.warning.contains("fehlgeschlagen")
+    }
+}

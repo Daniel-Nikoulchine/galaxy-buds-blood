@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Galaxy Buds (Blood)
+Comment=Klang, Gesten und Akkustand der Galaxy Buds
+Exec=galaxy-buds-blood
+Icon=galaxy-buds-blood
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=Bluetooth;Samsung;Earbuds;ANC;

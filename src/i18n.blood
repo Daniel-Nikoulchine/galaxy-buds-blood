@@ -1,0 +1,264 @@
+namespace buds
+
+// Language selection, RTL direction, dictionary loading and text fallback.
+// native/i18n.c keeps the embedded table, the language name list and the
+// persistent GLib objects whose addresses buds_text returns to C callers.
+
+const I18N_LANGUAGE_COUNT: i32 = 28
+const I18N_TEXT_DIR_LTR: i32 = 1
+const I18N_TEXT_DIR_RTL: i32 = 2
+const I18N_CODES: [str; 28] = [
+    "de", "en", "ar", "br", "cn", "cz", "es", "fa", "fr", "gr", "hu", "il",
+    "in", "it", "ja", "ko", "nl", "pl", "pt", "ro", "ru", "sk", "sv", "tr",
+    "tw", "ua", "vn", "custom"
+]
+
+@repr(C) @derive(Copy)
+struct I18nGStringHead {
+    text: u64
+    len: u64
+    allocated: u64
+}
+
+@repr(C) @derive(Copy)
+struct I18nState {
+    words: u64
+    filled: u64
+    lines: u64
+    out: u64
+    current: i32
+    pad: i32
+}
+
+extern service I18nNative {
+    fn pref(key: std.ffi.CStr) -> i32 = "pref"
+    fn english(key: [u8], mut out: [u8]) -> i32 = "buds_english"
+    fn gtk_widget_set_default_direction(direction: i32) = "gtk_widget_set_default_direction"
+
+    fn g_hash_table_new_full(hash: std.ffi.CFn<fn(u64) -> u32>, equal: std.ffi.CFn<fn(u64, u64) -> i32>, key_destroy: std.ffi.CFn<fn(u64)>, value_destroy: std.ffi.CFn<fn(u64)>) -> std.ffi.Ptr<u8> = "g_hash_table_new_full"
+    fn g_hash_table_unref(table: std.ffi.Ptr<u8>) = "g_hash_table_unref"
+    fn g_hash_table_replace(table: std.ffi.Ptr<u8>, key: std.ffi.CStr, value: std.ffi.CStr) = "g_hash_table_replace"
+    fn g_hash_table_lookup(table: std.ffi.Ptr<u8>, key: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_hash_table_lookup"
+    @c_symbol("g_str_hash")
+    fn str_hash_cb() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("g_str_equal")
+    fn str_equal_cb() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("g_free")
+    fn free_cb() -> std.ffi.CFn<fn(u64)>
+
+    fn g_strndup(@ptr text: [u8], n: u64) -> std.ffi.CStr = "g_strndup"
+    fn g_strsplit(text: std.ffi.CStr, delimiter: std.ffi.CStr, max_tokens: i32) -> std.ffi.Ptr<u64> = "g_strsplit"
+    fn g_strfreev(value: std.ffi.Ptr<u64>) = "g_strfreev"
+    fn g_free(pointer: std.ffi.Ptr<u8>) = "g_free"
+    fn g_intern_string(text: std.ffi.CStr) -> std.ffi.CStr = "g_intern_string"
+
+    fn g_string_new(init: std.ffi.CStr) -> std.ffi.Ptr<u8> = "g_string_new"
+    fn g_string_sized_new(size: u64) -> std.ffi.Ptr<u8> = "g_string_sized_new"
+    fn g_string_assign(string: std.ffi.Ptr<u8>, value: std.ffi.CStr) -> std.ffi.Ptr<u8> = "g_string_assign"
+    fn g_string_replace(string: std.ffi.Ptr<u8>, find: std.ffi.CStr, replace: std.ffi.CStr, limit: u32) -> u32 = "g_string_replace"
+    fn g_string_truncate(string: std.ffi.Ptr<u8>, len: u64) -> std.ffi.Ptr<u8> = "g_string_truncate"
+    fn g_string_append(string: std.ffi.Ptr<u8>, value: std.ffi.CStr) -> std.ffi.Ptr<u8> = "g_string_append"
+    fn g_string_append_len(string: std.ffi.Ptr<u8>, @ptr value: [u8], len: i64) -> std.ffi.Ptr<u8> = "g_string_append_len"
+    fn g_string_set_size(string: std.ffi.Ptr<u8>, len: u64) -> std.ffi.Ptr<u8> = "g_string_set_size"
+
+    fn g_get_user_config_dir() -> std.ffi.CStr = "g_get_user_config_dir"
+    fn g_file_get_contents(filename: std.ffi.CStr, mut contents: u64, mut length: u64, error: u64) -> i32 = "g_file_get_contents"
+
+    fn state() -> std.ffi.MutPtr<I18nState> = "buds_i18n_state"
+    fn table() -> std.ffi.Ptr<u8> = "buds_i18n_table"
+    fn table_size() -> u64 = "buds_i18n_table_size"
+    fn cstr(pointer: std.ffi.Ptr<u8>) -> std.ffi.CStr = "buds_i18n_cstr"
+}
+
+fn i18n_read_state() -> I18nState needs { I18nNative, std.Unsafe } {
+    I18nNative.state().read()
+}
+
+fn i18n_write_state(st: I18nState) needs { I18nNative, std.Unsafe } {
+    I18nNative.state().write(st)
+}
+
+fn i18n_to_cstr(text: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(text) ?? c""
+}
+
+fn i18n_copy_bytes(data: std.ffi.Ptr<u8>, size: u64) -> Vec<u8> needs { std.Unsafe } {
+    let out = Vec.filled<u8>(size, 0)
+    let i: u64 = 0
+    while i < size {
+        out[i] = data.read_at(i)
+        i += 1
+    }
+    out
+}
+
+fn i18n_gstring_head(pointer: u64) -> I18nGStringHead needs { std.Unsafe } {
+    std.ffi.Ptr<I18nGStringHead>.from_raw(pointer).read()
+}
+
+fn i18n_gstring_cstr(pointer: u64) -> std.ffi.CStr needs { I18nNative, std.Unsafe } {
+    let head = i18n_gstring_head(pointer)
+    I18nNative.cstr(std.ffi.Ptr<u8>.from_raw(head.text))
+}
+
+fn i18n_load(language: i32) needs { Dictionary, I18nNative, std.mem.Arena, std.Unsafe } {
+    let st = i18n_read_state()
+    st.current = language
+    if st.words != 0 {
+        I18nNative.g_hash_table_unref(std.ffi.Ptr<u8>.from_raw(st.words))
+        st.words = 0
+    }
+    i18n_write_state(st)
+    let code = I18N_CODES[language.to_u64()]
+    let rtl = code == "ar" || code == "fa" || code == "il"
+    I18nNative.gtk_widget_set_default_direction(if rtl { I18N_TEXT_DIR_RTL } else { I18N_TEXT_DIR_LTR })
+    if language == 0 { return }
+    let words = I18nNative.g_hash_table_new_full(
+        I18nNative.str_hash_cb(), I18nNative.str_equal_cb(),
+        I18nNative.free_cb(), I18nNative.free_cb()
+    )
+    let stored = i18n_read_state()
+    stored.words = words.raw()
+    i18n_write_state(stored)
+    let custom = std.bytes.Bytes.new()
+    if code == "custom" {
+        let base = I18nNative.g_get_user_config_dir().to_str() ?? ""
+        let path = i18n_to_cstr("${base}/galaxy-buds-blood/language.tsv")
+        let contents: u64 = 0
+        let _length: u64 = 0
+        if I18nNative.g_file_get_contents(path, mut contents, mut _length, 0) != 0 && contents != 0 {
+            let pointer = std.ffi.Ptr<u8>.from_raw(contents)
+            let i: u64 = 0
+            while true {
+                let byte = pointer.read_at(i)
+                if byte == 0 { break }
+                custom.push_byte(byte)
+                i += 1
+            }
+            I18nNative.g_free(pointer)
+        }
+        let valid = try { std.bytes.validate_utf8(custom.view_of())?; true } catch { std.Malformed { .. } => false }
+        if !valid { custom.clear() }
+    }
+    let table = i18n_copy_bytes(I18nNative.table(), I18nNative.table_size())
+    let code_bytes = std.bytes.of_str(code)
+    load_language(table.view_of(), code_bytes.view_of(), custom.view_of())
+}
+
+fn i18n_filled(text: std.ffi.CStr) -> std.ffi.CStr needs { Dictionary, I18nNative, std.mem.Arena, std.Unsafe } {
+    let parts = I18nNative.g_strsplit(text, c"\t", -1)
+    let first = I18nNative.cstr(std.ffi.Ptr<u8>.from_raw(parts.read_at(0)))
+    let form = i18n_translate(first).to_str() ?? ""
+    let st = i18n_read_state()
+    if st.filled == 0 {
+        let created = I18nNative.g_string_new(c"")
+        let next = i18n_read_state()
+        next.filled = created.raw()
+        i18n_write_state(next)
+    }
+    let current = i18n_read_state()
+    let out = std.ffi.Ptr<u8>.from_raw(current.filled)
+    let _ = I18nNative.g_string_assign(out, i18n_to_cstr(form))
+    let i: u64 = 1
+    while true {
+        let address = parts.read_at(i)
+        if address == 0 { break }
+        let part = I18nNative.cstr(std.ffi.Ptr<u8>.from_raw(address))
+        let value = i18n_translate(part).to_str() ?? ""
+        let mark = "{${i - 1}}"
+        let _ = I18nNative.g_string_replace(out, i18n_to_cstr(mark), i18n_to_cstr(value), 0)
+        i += 1
+    }
+    I18nNative.g_strfreev(parts)
+    i18n_gstring_cstr(current.filled)
+}
+
+fn i18n_translate(de: std.ffi.CStr) -> std.ffi.CStr needs { Dictionary, I18nNative, std.mem.Arena, std.Unsafe } {
+    let language = std.num.clamp(I18nNative.pref(c"language"), 0, I18N_LANGUAGE_COUNT - 1)
+    let initial = i18n_read_state()
+    if language != initial.current { i18n_load(language) }
+    let text = de.to_str() ?? ""
+    if text.contains("\t") { return i18n_filled(de) }
+    if language == 0 { return de }
+    let st = i18n_read_state()
+    if st.words != 0 {
+        let found = I18nNative.g_hash_table_lookup(std.ffi.Ptr<u8>.from_raw(st.words), de)
+        if found is .Some(value) { return value }
+    }
+    if text.contains("\n") {
+        let parts = I18nNative.g_strsplit(de, c"\n", -1)
+        let lines_state = i18n_read_state()
+        if lines_state.lines == 0 {
+            let created = I18nNative.g_string_new(c"")
+            let next = i18n_read_state()
+            next.lines = created.raw()
+            i18n_write_state(next)
+        }
+        let lines_current = i18n_read_state()
+        let lines = std.ffi.Ptr<u8>.from_raw(lines_current.lines)
+        let _ = I18nNative.g_string_truncate(lines, 0)
+        let i: u64 = 0
+        while true {
+            let address = parts.read_at(i)
+            if address == 0 { break }
+            if i > 0 { let _ = I18nNative.g_string_append(lines, c"\n") }
+            let part = I18nNative.cstr(std.ffi.Ptr<u8>.from_raw(address))
+            if !(part.to_str() ?? "").is_empty() {
+                let translated = i18n_translate(part)
+                let _ = I18nNative.g_string_append(lines, translated)
+            }
+            i += 1
+        }
+        I18nNative.g_strfreev(parts)
+        return i18n_gstring_cstr(lines_current.lines)
+    }
+    let out_state = i18n_read_state()
+    if out_state.out == 0 {
+        let created = I18nNative.g_string_sized_new(256)
+        let next = i18n_read_state()
+        next.out = created.raw()
+        i18n_write_state(next)
+    }
+    let current = i18n_read_state()
+    let out = std.ffi.Ptr<u8>.from_raw(current.out)
+    let key = std.bytes.of_str(text)
+    let head = i18n_gstring_head(current.out)
+    let cap = head.allocated - 1
+    let buffer = Vec.filled<u8>(cap, 0)
+    let n = I18nNative.english(key.view_of(), mut buffer.slice_mut(0, cap))
+    if n == 0 { return de }
+    let length = std.i32.abs(n).to_u64()
+    let value = buffer
+    if length >= head.allocated {
+        let _ = I18nNative.g_string_set_size(out, length)
+        let grown = i18n_gstring_head(current.out)
+        let cap2 = grown.allocated - 1
+        let retry = Vec.filled<u8>(cap2, 0)
+        n = I18nNative.english(key.view_of(), mut retry.slice_mut(0, cap2))
+        length = std.i32.abs(n).to_u64()
+        value = retry
+    }
+    let _ = I18nNative.g_string_truncate(out, 0)
+    let _ = I18nNative.g_string_append_len(out, value.view_of(), length.to_i64())
+    let result = i18n_gstring_cstr(current.out)
+    if n > 0 { I18nNative.g_intern_string(result) } else { result }
+}
+
+@export("buds_text")
+pub fn text_export(de: std.ffi.CStr) -> std.ffi.CStr {
+    provide { Dictionary, I18nNative, std.mem.Arena, std.Unsafe } {
+        i18n_translate(de)
+    }
+}
+
+@export("buds_dictionary_insert")
+pub fn dictionary_insert(key: [u8], value: [u8]) {
+    provide { I18nNative, std.Unsafe } {
+        let st = i18n_read_state()
+        if st.words == 0 { return }
+        let table = std.ffi.Ptr<u8>.from_raw(st.words)
+        let key_copy = I18nNative.g_strndup(key, key.len())
+        let value_copy = I18nNative.g_strndup(value, value.len())
+        I18nNative.g_hash_table_replace(table, key_copy, value_copy)
+    }
+}

@@ -1,0 +1,78 @@
+namespace buds
+
+fn valid_combo(text: [u8]) -> bool {
+    for c in text {
+        if !std.text.is_ascii_alnum(c) && c != 32 && c != 43 && c != 95 { return false }
+    }
+    !text.is_empty()
+}
+
+@export("buds_valid_combo")
+pub fn check_combo(text: [u8]) -> i32 { if valid_combo(text) { 1 } else { 0 } }
+
+fn modifier(name: str) -> i32 {
+    match name { "SUPER" => 64, "SHIFT" => 1, "CTRL" => 4, "ALT" => 8, _ => 0 }
+}
+
+@export("buds_modifier_mask")
+pub fn modifier_mask(combo: [u8]) -> i32 {
+    let parts = std.text.from_utf8_lossy(combo).split(" + ")
+    let mask: i32 = 0
+    for i in 0..parts.len() {
+        if i + 1 < parts.len() { mask = mask | modifier(parts[i]) }
+    }
+    mask
+}
+
+fn shortcut_key(key: str) -> str {
+    if key.len() == 1 { std.text.ascii_lower_str(key) } else { key.clone() }
+}
+
+fn portal_trigger(combo: str) -> str {
+    let keys: Vec<str> = []
+    for part in combo.split(" + ") {
+        keys.push(if part == "SUPER" { "LOGO" } else { shortcut_key(part) })
+    }
+    std.text.join(keys, "+")
+}
+
+// Each line is a separate argv entry. Only the key grammar is accepted.
+fn key_command(combo: str, x11: bool) -> str {
+    let args: Vec<str> = []
+    let key: str = ""
+    for part in combo.split("+") {
+        let name = part.trim()
+        if name.is_empty() { continue }
+        let upper = std.text.ascii_upper_str(name)
+        if modifier(upper) == 0 {
+            key = shortcut_key(name)
+            if x11 { args.push(key.clone()) }
+        } else if x11 {
+            args.push(name.clone())
+        } else {
+            args.push("-M")
+            args.push(if upper == "SUPER" { "logo" } else { std.text.ascii_lower_str(name) })
+        }
+    }
+    if key.is_empty() { return "" }
+    if x11 { return "xdotool\nkey\n${std.text.join(args, "+")}" }
+    args.push("-k")
+    args.push(key)
+    "wtype\n${std.text.join(args, "\n")}"
+}
+
+@export("buds_shortcut")
+pub fn shortcut_text(combo: [u8], backend: i32, mut out: [u8]) -> i32 {
+    if !valid_combo(combo) { return 0 }
+    let text = std.text.from_utf8_lossy(combo)
+    let result = if backend == 0 { portal_trigger(text) } else { key_command(text, backend == 1) }
+    if !result.is_empty() && write_c_text(result, mut out) { 1 } else { 0 }
+}
+
+test "shortcut grammar and platform-specific modifiers" {
+    assert portal_trigger("SUPER + SHIFT + N") == "LOGO+SHIFT+n"
+    assert key_command("SUPER + SHIFT + N", false) == "wtype\n-M\nlogo\n-M\nshift\n-k\nn"
+    assert key_command("CTRL + F12", true) == "xdotool\nkey\nCTRL+F12"
+    assert key_command("SHIFT", false).is_empty()
+    assert !valid_combo([65,10,66])
+}

@@ -1,0 +1,166 @@
+namespace buds
+
+// GTK signal handlers retain keys. Only pass static C strings.
+extern service Settings {
+    fn system_dark() -> i32 = "buds_system_dark"
+    fn style(css: [u8]) = "buds_style"
+    fn has(key: std.ffi.CStr) -> i32 = "buds_has_setting"
+    fn set(key: std.ffi.CStr, value: i32) = "buds_default"
+    fn get(key: [u8]) -> i32 = "buds_option"
+    fn setting(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, choices: std.ffi.CStr, enabled: i32) = "buds_setting"
+    fn scale(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, low: i32, high: i32, enabled: i32) = "buds_scale"
+    fn language(box: u64, title: std.ffi.CStr) = "buds_language_row"
+    fn accent(box: u64) = "buds_accent"
+    fn colors(box: u64, title: std.ffi.CStr, enabled: i32) = "buds_colors"
+    fn popup(box: u64, title: std.ffi.CStr) = "buds_popup_switch"
+    fn preview(box: u64, title: std.ffi.CStr) = "buds_popup_preview"
+}
+
+fn default_setting(key: std.ffi.CStr, value: i32) needs { Settings } {
+    if Settings.has(key) == 0 { Settings.set(key, value) }
+}
+
+@export("buds_defaults")
+pub fn defaults() needs { Settings } {
+    // Migrate the light theme and transparency levels from 0.5.
+    if Settings.has(c"theme") == 0 {
+        let glass = Settings.get("glass")
+        Settings.set(c"theme", if Settings.get("light") != 0 { 0 } else if glass != 0 { 2 } else { 1 })
+        Settings.set(c"blur", if glass != 0 { 36 * std.num.clamp(glass, 0, 7) } else { 80 })
+    }
+    default_setting(c"middle", 1)
+    default_setting(c"angle", 30)
+    default_setting(c"popuppos", 5)
+    default_setting(c"ambience", 12)
+    default_setting(c"language", Settings.get("english"))
+    default_setting(c"context", 7)
+    default_setting(c"accent", 3)
+}
+
+fn appearance(box: u64) needs { Settings } {
+    theme_rows(box, true)
+    Settings.colors(box, c"Farbe der Ohrhörer überschreiben\nDie angezeigte Farbe der Ohrhörer in der App ändern", if Settings.get("lineart") == 0 { 1 } else { 0 })
+    Settings.setting(box, c"!lineart", c"Realistische Bilder der Ohrhörer verwenden\nZeigt realistische Bilder in der Farbe deiner Ohrhörer, sofern unterstützt", c"", 1)
+    Settings.setting(box, c"!norail", c"Navigationsleiste\nDie Navigation am linken Rand ein- oder ausblenden", c"", 1)
+}
+
+fn tray_settings(box: u64) needs { Settings } {
+    Settings.setting(box, c"closetray", c"In Taskleiste minimieren\nIn den Hintergrund versetzen statt die App zu beenden", c"", 1)
+    Settings.setting(box, c"battery", c"Dynamisches Tray-Symbol\nDen Akkustand im Tray-Symbol anzeigen", c"Aus\nNiedrigsten Akkustand anzeigen\nDurchschnittlichen Akkustand anzeigen", Settings.get("closetray"))
+}
+
+fn playback_settings(box: u64) needs { Settings } {
+    Settings.setting(box, c"resume", c"Setze die Wiedergabe fort, wenn die Buds getragen werden\nSendet ein Wiedergabesignal, wenn mindestens einer der Näherungssensoren bedeckt ist", c"", 1)
+    Settings.setting(box, c"pause", c"Pausiere die Wiedergabe, wenn die Buds abgenommen werden\nSendet ein Pausesignal, wenn beide Näherungssensoren frei sind", c"", 1)
+}
+
+fn room_settings(box: u64) needs { Settings } {
+    Settings.scale(box, c"angle", c"Breite der virtuellen Bühne\nWinkel der virtuellen vorderen Lautsprecher in Grad", 15, 75, 1)
+    Settings.scale(box, c"ambience", c"Raumklang\nSimuliert Reflexionen eines Studios, damit der Klang außerhalb des Kopfes entsteht", 0, 40, 1)
+}
+
+fn tracking_settings(box: u64, enabled: i32) needs { Settings } {
+    Settings.setting(box, c"osc", c"Über OSC senden (DAWs / Plugins)\nSendet Gier-, Nick- und Rollwinkel sowie das Quaternion an localhost:9000", c"", enabled)
+    Settings.setting(box, c"opentrack", c"An Spiele senden (OpenTrack)\nSendet FreeTrack- und OpenTrack-UDP-Pakete an localhost:4242", c"", enabled)
+}
+
+fn popup_settings(box: u64) needs { Settings } {
+    Settings.popup(box, c"Popup bei Verbindung anzeigen\nPopupbenachrichtigung mit Batteriestand anzeigen, wenn die Ohrhörer verbunden werden")
+    Settings.setting(box, c"popupcompact", c"Kompakter Modus\nTitel des Popups verstecken, um Platz zu sparen", c"", 1)
+    Settings.setting(box, c"popuppos", c"Position\nDie Position des Verbindungspopups wählen", c"Oben links\nOben mittig\nOben rechts\nUnten links\nUnten mittig\nUnten rechts", 1)
+    Settings.preview(box, c"Demo-Popup anzeigen")
+}
+
+fn multipoint_settings(box: u64) needs { Settings } {
+    Settings.setting(box, c"multi", c"Multipoint ohne Samsung-Konto freischalten\nNormalerweise trennen die Ohrhörer das Handy, sobald sich ein fremdes Gerät verbindet. Diese Option schreibt bei jeder Verbindung die fehlende Versionskennung, damit beide Geräte verbunden bleiben. Im Ladeetui geht die Kennung verloren.", c"", 1)
+}
+
+fn theme_settings(box: u64) needs { Settings } {
+    theme_rows(box, false)
+}
+
+@export("buds_developer_settings")
+pub fn developer_settings(box: u64) needs { Settings } {
+    Settings.setting(box, c"compact", c"Kompaktes Layout\nWeniger Abstand zwischen den Zeilen", c"", 1)
+    Settings.setting(box, c"compat", c"D-Bus-Schnittstelle des Originals\nFür vorhandene Widgets und Skripte. Das Original startet dann nicht gleichzeitig", c"", 1)
+    Settings.setting(box, c"popup", c"Anzeige beim Verbinden", c"Aus\nBenachrichtigung\nPopup", 1)
+}
+
+fn theme_rows(box: u64, full: bool) needs { Settings } {
+    Settings.setting(box, c"theme", c"Dark-Mode\nVerwende ein dunkleres Farbschema", c"Aus\nAn\nAn, mit Blur-Effekt\nSystemeinstellung verwenden", 1)
+    if full {
+        Settings.scale(box, c"blur", c"Stärke der Fensterunschärfe\nNur im dunklen Design. Die Unschärfe selbst übernimmt der Compositor", 0, 255, if Settings.get("theme") == 2 { 1 } else { 0 })
+        Settings.accent(box)
+    }
+    Settings.language(box, c"Sprache\nDie Sprache der App ändern")
+}
+
+fn palette(bright: bool) -> str {
+    let colors: Vec<(str, str, str)> = [
+        ("bg", "#f4f4f6", "#161618"),
+        ("card", "#ffffff", "#1f1f22"),
+        ("line", "rgba(0,0,0,.07)", "rgba(255,255,255,.055)"),
+        ("control", "#e9e9ed", "#2c2c31"),
+        ("hover", "#dedee4", "#37373d"),
+        ("track", "#ececf0", "#141416"),
+        ("raised", "#c9c9d1", "#3b3b42"),
+        ("text", "#1c1c20", "#ededf0"),
+        ("muted", "#62626c", "#a2a2ab"),
+        ("warn", "#8f4a06", "#f3b77f"),
+        ("danger", "#b93a2a", "#e5705f"),
+        ("on_danger", "#ffffff", "#210704"),
+        ("on_accent", "#ffffff", "#1b1503")
+    ]
+    let css: str = ""
+    for entry in colors {
+        let color = if bright { entry.1.clone() } else { entry.2.clone() }
+        css.push("@define-color gb_${entry.0} ${color};")
+    }
+    css
+}
+
+fn window_alpha(blur: i32) -> str {
+    let thousandths = 1000 - (std.num.clamp(blur, 0, 255) * 10 + 1) / 3
+    if thousandths == 1000 { "1.000" } else { "0.${thousandths}" }
+}
+
+fn bright_theme() -> bool needs { Settings } {
+    let mode = Settings.get("theme")
+    mode == 0 || (mode == 3 && Settings.system_dark() == 0)
+}
+
+fn preset_accent(bright: bool) -> str needs { Settings } {
+    let accents: Vec<str> = if bright { ["#8f5e00", "#16806a", "#b5501c", "#2368a8"] }
+        else { ["#ffc451", "#85e3cd", "#ffbc96", "#9dd7ff"] }
+    let accent = if Settings.has(c"accent") != 0 { Settings.get("accent") } else { 3 }
+    accents[(accent & 3).to_u64()].clone()
+}
+
+@export("buds_apply_style")
+pub fn apply_style(custom: [u8], red: f64, green: f64, blue: f64) needs { Settings } {
+    let mode = Settings.get("theme")
+    let bright = bright_theme()
+    let css = palette(bright)
+    if mode == 2 {
+        let opacity = window_alpha(Settings.get("blur"))
+        css.push("@define-color gb_bg rgba(22,22,24,${opacity});")
+    }
+    if custom.is_empty() {
+        let color = preset_accent(bright)
+        css.push("@define-color gb_accent ${color};")
+    } else {
+        let color = std.text.from_utf8_lossy(custom)
+        let ink = if 0.299*red + 0.587*green + 0.114*blue > 0.55 { "#17171a" } else { "#ffffff" }
+        css.push("@define-color gb_accent ${color};@define-color gb_on_accent ${ink};")
+    }
+    if Settings.get("compact") != 0 {
+        css.push(".page{padding:14px 16px;}.line,button.menuitem,.panel > button.item{min-height:38px;}.overview{padding:14px;}")
+    }
+    Settings.style(css)
+}
+
+test "blur opacity stays in range and uses a CSS decimal point" {
+    assert window_alpha(0) == "1.000"
+    assert window_alpha(80) == "0.733"
+    assert window_alpha(255) == "0.150"
+}

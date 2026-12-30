@@ -1,0 +1,66 @@
+namespace buds
+
+@repr(C) @derive(Copy)
+pub struct TextBounds {
+    x: f64 = 0.0, y: f64 = 0.0, width: f64 = 0.0, height: f64 = 0.0
+    advance_x: f64 = 0.0, advance_y: f64 = 0.0
+}
+
+extern service TrayCanvas {
+    fn font(cr: u64, name: std.ffi.CStr, slant: i32, weight: i32) = "cairo_select_font_face"
+    fn size(cr: u64, size: f64) = "cairo_set_font_size"
+    fn measure(cr: u64, @ptr text: [u8], mut bounds: TextBounds) = "cairo_text_extents"
+    fn position(cr: u64, x: f64, y: f64) = "cairo_move_to"
+    fn path(cr: u64, @ptr text: [u8]) = "cairo_text_path"
+    fn rgba(cr: u64, r: f64, g: f64, b: f64, alpha: f64) = "cairo_set_source_rgba"
+    fn width(cr: u64, width: f64) = "cairo_set_line_width"
+    fn join(cr: u64, join: i32) = "cairo_set_line_join"
+    fn outline(cr: u64) = "cairo_stroke_preserve"
+    fn fill(cr: u64) = "cairo_fill"
+}
+
+@export("buds_draw_level")
+pub fn draw_level(cr: u64, level: i32, edge: f64) needs { TrayCanvas } {
+    let text = std.bytes.of_str("$level")
+    text.push(0)
+    TrayCanvas.font(cr, c"sans-serif", 0, 1)
+    TrayCanvas.size(cr, if level > 99 { 25.0 } else { 36.0 })
+    let bounds = TextBounds {}
+    TrayCanvas.measure(cr, text, mut bounds)
+    TrayCanvas.position(cr, (edge - bounds.width)/2.0 - bounds.x, (edge - bounds.height)/2.0 - bounds.y)
+    TrayCanvas.path(cr, text)
+    TrayCanvas.rgba(cr, 0.0, 0.0, 0.0, 0.55)
+    TrayCanvas.width(cr, 4.0)
+    TrayCanvas.join(cr, 1)
+    TrayCanvas.outline(cr)
+    if level <= 20 { TrayCanvas.rgba(cr, 0.95, 0.45, 0.37, 1.0) }
+    else { TrayCanvas.rgba(cr, 1.0, 1.0, 1.0, 1.0) }
+    TrayCanvas.fill(cr)
+}
+
+// Convert premultiplied native Cairo ARGB32 into straight network-order ARGB.
+fn tray_pixel(pixel: u32) -> [u8; 4] {
+    let alpha = pixel >> 24
+    let result: [u8; 4] = [0; 4]
+    if alpha == 0 { return result }
+    result[0] = alpha.to_u8()
+    for i in 1..4 {
+        let channel = (pixel >> (24 - 8*i).to_u32()) & 255
+        result[i] = std.num.min(255, channel*255/alpha).to_u8()
+    }
+    result
+}
+
+@export("buds_tray_pixels")
+pub fn tray_pixels(pixels: [u32], mut data: [u8]) {
+    for i in 0..std.num.min(pixels.len(), data.len()/4) {
+        let pixel = tray_pixel(pixels[i])
+        for j in 0..4 { data[i*4+j] = pixel[j] }
+    }
+}
+
+test "tray unpremultiplies translucent edges and clears transparent pixels" {
+    let p = tray_pixel(0x80804000)
+    assert p[0] == 128 && p[1] == 255 && p[2] == 127 && p[3] == 0
+    assert tray_pixel(0x00ffffff)[1] == 0
+}

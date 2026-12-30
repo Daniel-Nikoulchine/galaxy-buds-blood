@@ -1,0 +1,84 @@
+namespace buds
+
+fn smep(payload: [u8]) -> Vec<u8> {
+    let packet = request(false, 1, payload)
+    let last = packet.len() - 1
+    packet[0] = 252
+    packet[last] = 204
+    packet
+}
+
+fn name_limit(p: [u8]) -> u64 {
+    if p.len() < 7 || p[0] != 68 || p[1] != 0 || p[2] != 1 { return 0 }
+    let i: u64 = 3
+    while i + 3 <= p.len() {
+        let n = p[i + 2].to_u64()
+        if i + 3 + n > p.len() { return 0 }
+        if p[i] == 25 && p[i + 1] == 1 && n > 0 { return p[i + 3].to_u64() }
+        i += n + 3
+    }
+    0
+}
+
+fn rename_payload(name: str, epoch: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([67, 7, 3, 10, 0, 0])
+    b.push_u64_le(epoch)
+    b.push_bytes([8, 3, (name.len() + 2).to_u8(), 0, 0])
+    b.push_str(name)
+    smep(b)
+}
+
+fn rename_device(d: Device, name: str) -> u8 needs { Linux, Transport, std.sys.Stdio } {
+    if identify(name) is .Some(other) && other != d.model {
+        std.sys.Stdio.eprintln("Der Name entspricht einem anderen Buds-Modell.")
+        return 2
+    }
+    if name.is_empty() || name.len() > 253 { return 2 }
+    for ch in name.chars() { if ch < 32 || ch == 127 { return 2 } }
+    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    defer Transport.disconnect()
+    let deadline = Linux.now() + 30000
+    let stream = Stream { alternative: true }
+    let sent = false
+    let queried = false
+    let buf = std.bytes.Bytes.zeroed(4096)
+    while Linux.now() < deadline {
+        Linux.wait(1)
+        if Transport.state() < 0 { break }
+        if Transport.state() != 2 { continue }
+        if !queried {
+            if Transport.send(smep([68, 0, 1])) == 0 { break }
+            queried = true
+        }
+        let count = Transport.receive(mut buf.slice_mut(0,4096))
+        if count < 0 { break }
+        let frames = stream.feed(false, buf.view_range(0,count.to_u64()))
+        for frame in frames {
+            if frame.id != 1 || frame.fragment { continue }
+            let p = frame.data.view_of()
+            if sent && p.len() >= 2 && p[0] == 66 && p[1] == 196 {
+                std.sys.Stdio.eprintln("Name bestätigt.")
+                return 0
+            }
+            let limit = name_limit(p)
+            if !sent && limit > 0 {
+                if name.len() >= limit { std.sys.Stdio.eprintln("Name muss kürzer als $limit UTF-8-Bytes sein."); return 2 }
+                let buf = std.bytes.Bytes.zeroed(64)
+                if Linux.model(d.address, model_name(d.model), mut buf.slice_mut(0,64)) < 0 { return 1 }
+                if Transport.send(rename_payload(name, Linux.epoch())) == 0 { return 1 }
+                sent = true
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("Keine Bestätigung über den SMEP-Kanal.")
+    1
+}
+
+test "SMEP name limit, timestamp and UTF-8 byte lengths" {
+    assert name_limit([68,0,1,25,1,1,32]) == 32
+    assert name_limit([68,0,1,25,1,2,32]) == 0
+    let parser = Stream { alternative: true }
+    let frames = parser.feed(false, rename_payload("ö", 42))
+    assert frames[0].id == 1 && frames[0].data[6] == 42 && frames[0].data[16] == 4
+}

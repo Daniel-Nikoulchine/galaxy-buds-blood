@@ -1,0 +1,431 @@
+namespace buds
+
+fn cycle_packet(m: Model, modes: u8) -> Packet {
+    let a = modes >> 4
+    let b = modes & 15
+    if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro {
+        return Packet { id: 121, data: [a,b] }
+    }
+    Packet { id: 121, data: [bit(a,4),bit(a,2),bit(a,1),bit(b,4),bit(b,2),bit(b,1)] }
+}
+
+fn modern_cycles(m: Model) -> bool { m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro }
+
+fn dual_cycles(s: Status) -> bool {
+    (s.model == .Two && s.revision >= 5) || (s.model == .Pro && s.revision >= 8) || s.model is .TwoPro | .FE | .Core || modern_cycles(s.model)
+}
+
+// Names of the counters, copied from the original.
+fn counter_name(id: str) -> str {
+    match id {
+        "9001" => "EARBUDS_SINGLE_TAP",
+        "9002" => "EARBUDS_DOUBLE_TAP",
+        "9003" => "EARBUDS_TRIPLE_TAP",
+        "9004" => "EARBUDS_TAP_AND_HOLD_LEFT",
+        "9005" => "EARBUDS_TAP_AND_HOLD_RIGHT",
+        "9006" => "EARBUDS_TAP_AND_HOLD_BOTH",
+        "9007" => "EARBUDS_AMBIENT_SOUND_DURATION",
+        "9008" => "EARBUDS_AMBIENT_SOUND_TIME",
+        "9009" => "EARBUDS_MUSIC_FROM_PHONE_DURATION",
+        "9010" => "EARBUDS_MUSIC_FROM_PHONE_TIMES",
+        "9011" => "EARBUDS_WEARING_DURATION",
+        "9012" => "EARBUDS_WEARING_TIMES",
+        "9013" => "EARBUDS_LOW_BATTERY",
+        "9014" => "EARBUDS_ERROR_DISCHARGING",
+        "9015" => "EARBUDS_ERROR_CHARGING",
+        "9016" => "EARBUDS_ASSERT_CPU_EXCEPTION",
+        "9017" => "EARBUDS_SW_VERSION",
+        "9018" => "TAP_AND_HOLD_OTHERS_APPS",
+        "9019" => "EARBUDS_ACTIVE_NOISE_CANCELING_DURATION",
+        "9021" => "EARBUDS_BATTERY_CONSUMPTION_FOR_EACH_USE",
+        "9022" => "EARBUDS_MASTER_SWITCHING_FOR_EACH_USE",
+        "9023" => "EARBUDS_DISCONNECTION_WHILE_INCOMING_CALL",
+        "9024" => "EARBUDS_DISCONNECTION_DURING_CALL",
+        "9025" => "EARBUDS_DURATION_THAT_EARBUDS_CONNECTED_BUT_UNUSED",
+        "9026" => "DOUBLE_TAP_EARBUD_EDGE",
+        "9027" => "EARBUDS_BIXBY_VOICE_WAKE_UP",
+        "9028" => "NUM_OF_TIMES_SINGLE_EARBUDS_CONNECTION_A_WEEK",
+        "9029" => "NUM_OF_TIMES_DIFFERENCE_BATTERY_EXCEEDED_15_PERCENT_A_WEEK",
+        "9030" => "IN_CASE_OF_ONLY_ONE_EARBUD_A_WEEK",
+        "9032" => "RIGHT_EARBUD_CHARGING_CYCLE",
+        "9033" => "LEFT_EARBUD_CHARGING_CYCLE",
+        "EB0001" => "WEAR_BOTH_NOISE_CONTROL_OFF",
+        "EB0002" => "WEAR_LEFT_NOISE_CONTROL_OFF",
+        "EB0003" => "WEAR_RIGHT_NOISE_CONTROL_OFF",
+        "EB0004" => "WEAR_BOTH_ANC",
+        "EB0007" => "WEAR_BOTH_AMBIENT_SOUND",
+        "EB0008" => "CHARGE_WIRELESS_COUNT_LEFT",
+        "EB0009" => "CHARGE_WIRELESS_COUNT_RIGHT",
+        "EB0010" => "CHARGE_POWERSHARE_COUNT_LEFT",
+        "EB0011" => "CHARGE_POWERSHARE_COUNT_RIGHT",
+        "EB0012" => "CHARGE_WIRED_COUNT_LEFT",
+        "EB0013" => "CHARGE_WIRED_COUNT_RIGHT",
+        "EB0014" => "CHARGE_WIRELESS_TIME_LEFT",
+        "EB0015" => "CHARGE_WIRELESS_TIME_RIGHT",
+        "EB0016" => "CHARGE_POWERSHARE_TIME_LEFT",
+        "EB0017" => "CHARGE_POWERSHARE_TIME_RIGHT",
+        "EB0018" => "CHARGE_WIRED_TIME_LEFT",
+        "EB0019" => "CHARGE_WIRED_TIME_RIGHT",
+        _ => id.clone()
+    }
+}
+
+// The first models use short keys. The part after the dot tells the detail.
+fn counter_key(key: str) -> str {
+    match key {
+        "A2DC" => "9010",
+        "A2DD" => "9009",
+        "ABDA" => "EB0007.a",
+        "ABDB" => "EB0007.b",
+        "ABDC" => "EB0007.c",
+        "ANCD" => "9019",
+        "ANSC" => "9002.b",
+        "CHAR" => "9015",
+        "CWFD" => "9025",
+        "DCDC" => "9024",
+        "DCIC" => "9023",
+        "DISC" => "9014",
+        "EAST" => "9016",
+        "ENDC" => "9002.c",
+        "FBDA" => "EB0001.a",
+        "FBDB" => "EB0001.b",
+        "FBDC" => "EB0001.c",
+        "FLDA" => "EB0002.a",
+        "FLDB" => "EB0002.b",
+        "FLDC" => "EB0002.c",
+        "FRDA" => "EB0003.a",
+        "FRDB" => "EB0003.b",
+        "FRDC" => "EB0003.c",
+        "LOWB" => "9013",
+        "LOWB0" => "9013",
+        "LOWB1" => "9013",
+        "LOWB2" => "9013",
+        "LOWB3" => "9013",
+        "LRLP" => "9006",
+        "MDSW" => "9022",
+        "NBDA" => "EB0004.a",
+        "NBDB" => "EB0004.b",
+        "NBDC" => "EB0004.c",
+        "NEXT" => "9002.a",
+        "PAUS" => "9001.b",
+        "PLAY" => "9001.a",
+        "PREV" => "9003",
+        "TAHL0" => "9004.a",
+        "TAHL1" => "9004.b",
+        "TAHL2" => "9004.c",
+        "TAHL3" => "9004.d",
+        "TAHL4" => "9004.e",
+        "TAHL5" => "9004.f",
+        "TAHL6" => "9004.g",
+        "TAHL7" => "9004.h",
+        "TAHL8" => "9004.i",
+        "TAHR0" => "9005.a",
+        "TAHR1" => "9005.b",
+        "TAHR2" => "9005.c",
+        "TAHR3" => "9005.d",
+        "TAHR4" => "9005.e",
+        "TAHR5" => "9005.f",
+        "TAHR6" => "9005.g",
+        "TAHR7" => "9005.h",
+        "TAHR8" => "9005.i",
+        "WALD" => "9011.c",
+        "WLOD" => "9011.a",
+        "WROD" => "9011.b",
+        _ => key.clone()
+    }
+}
+
+fn counter_detail(id: str, detail: str) -> str {
+    match "$id$detail" {
+        "9001a" => "Wiedergabe", "9001b" => "Pause", "9002a" => "Nächster Titel",
+        "9011a" => "Links", "9011b" => "Rechts", "9011c" => "Beide",
+        "9004a" | "9005a" => "Sprachassistent", "9004b" | "9005b" => "Geräuschverhalten",
+        "9004c" | "9005c" => "Lautstärke", "9004d" | "9005d" => "ANC",
+        _ => detail.clone()
+    }
+}
+
+fn count_usage(mut list: Vec<(str, str)>, id: str, detail: str, value: u64) {
+    let name = counter_name(id)
+    let text = if detail.is_empty() { "$value" } else { "${counter_detail(id, detail)}: $value" }
+    for i in 0..list.len() {
+        if list[i].0 != name { continue }
+        // A newer report replaces the old number of the same detail.
+        let prefix = if detail.is_empty() { "" } else { "${counter_detail(id, detail)}: " }
+        let parts: Vec<str> = []
+        let found = false
+        for part in list[i].1.split(", ") {
+            if prefix.is_empty() || part.starts_with(prefix) { found = true; parts.push(text.clone()) } else { parts.push(part.clone()) }
+        }
+        if !found { parts.push(text) }
+        list[i] = (name, std.text.join(parts, ", "))
+        return
+    }
+    list.push((name, text))
+}
+
+// False for a damaged report. Entries up to the damage are kept.
+fn usage_report(mut list: Vec<(str, str)>, p: [u8], modern: bool) -> bool {
+    if p.is_empty() { return false }
+    let pos: u64 = 1
+    for _ in 0..p[0].to_u64() {
+        if pos + 9 > p.len() { return false }
+        if !modern {
+            let key = counter_key(ascii(p[pos..pos+5]))
+            let parts = key.split(".")
+            count_usage(mut list, parts[0], if parts.len() > 1 { parts[1].clone() } else { "" }, word(p,pos+5))
+            pos += 9
+            continue
+        }
+        let key = ascii(p[pos..pos+7]).trim()
+        let size = (p[pos+7] & 15).to_u64()
+        let bytes = p[pos+8].to_u64()
+        pos += 9
+        if !(size == 1 || size == 2 || size == 4) || pos + bytes > p.len() || bytes % (size+1) != 0 { return false }
+        let end = pos + bytes
+        while pos < end {
+            let detail = ascii(p[pos..pos+1])
+            pos += 1
+            let value: u64 = 0
+            for i in 0..size { value = value | (p[pos+i].to_u64() << (8*i)) }
+            count_usage(mut list, key, detail, value)
+            pos += size
+        }
+    }
+    true
+}
+
+struct Finder { known: bool = false, linked: bool = false, iv: str = "", secret: str = "", token: str = "", area: str = "" }
+
+fn base64(data: [u8], mask: u8) -> str {
+    let digits = std.bytes.of_str("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+    // An empty field is filled with 0xff or zero.
+    let used = false
+    for byte in data { if byte != 0 && byte != 255 { used = true } }
+    if !used { return "" }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let n: u64 = 0
+        for j in 0..3 { n = n * 256 + (if i + j < data.len() { (data[i+j] ^ mask).to_u64() } else { 0 }) }
+        out.push_byte(digits[n / 262144])
+        out.push_byte(digits[n / 4096 % 64])
+        out.push_byte(if i + 1 < data.len() { digits[n / 64 % 64] } else { 61 })
+        out.push_byte(if i + 2 < data.len() { digits[n % 64] } else { 61 })
+        i += 3
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+fn both_sides(left: Option<str>, right: Option<str>) -> str {
+    let l = left ?? ""
+    let r = right ?? ""
+    if l.is_empty() && r.is_empty() { return "Keine Daten gespeichert" }
+    if l == r { return l.clone() }
+    "Links: {0}, Rechts: {1}\t${if left.is_none() { "Getrennt" } else if l.is_empty() { "Keine Daten gespeichert" } else { l }}\t${if right.is_none() { "Getrennt" } else if r.is_empty() { "Keine Daten gespeichert" } else { r }}"
+}
+
+// Offsets in one earbud's part: key 2, region 22, token 23, vector 55.
+fn finding(p: [u8]) -> Option<Finder> {
+    if p.len() < 2 { return .None }
+    let size: u64 = if p[0] < 2 { 61 } else if p[0] <= 3 { 82 } else { 247 }
+    let mask: u8 = if p[0] < 3 { 0 } else { 253 }
+    let pos: u64 = 2
+    let fields: Vec<Option<str>> = []
+    let linked = false
+    for side in 0..2 {
+        if (if side == 0 { p[1] >> 4 } else { p[1] & 15 }) != 1 {
+            for _ in 0..4 { fields.push(.None) }
+            continue
+        }
+        if pos + size > p.len() { return .None }
+        let length = std.num.min(p[pos+23].to_u64(), if p[0] < 2 { 26 } else { 31 })
+        let token = ascii(p[pos+24..pos+24+length])
+        let secret = base64(p[pos+2..pos+18], mask)
+        let iv = if p[0] < 2 { "" } else { base64(p[pos+55..pos+71], mask) }
+        if !token.is_empty() || !secret.is_empty() || !iv.is_empty() { linked = true }
+        fields.push(.Some(iv))
+        fields.push(.Some(secret))
+        fields.push(.Some(token))
+        fields.push(.Some(if p[pos+22] == 255 { "" } else { "${p[pos+22]}" }))
+        pos += size
+    }
+    .Some(Finder { known: true, linked, iv: both_sides(fields[0].clone(), fields[4].clone()), secret: both_sides(fields[1].clone(), fields[5].clone()),
+        token: both_sides(fields[2].clone(), fields[6].clone()), area: both_sides(fields[3].clone(), fields[7].clone()) })
+}
+
+test "usage counters are named, merged and bounded" {
+    let list: Vec<(str, str)> = []
+    assert usage_report(mut list,[1,80,76,65,89,0,1,1,0,0],false)
+    assert list[0].0 == "EARBUDS_SINGLE_TAP" && list[0].1 == "Wiedergabe: 257"
+    assert usage_report(mut list,[1,57,48,48,49,0,0,0,18,6,97,2,1,98,5,0],true)
+    assert list.len() == 1 && list[0].1 == "Wiedergabe: 258, Pause: 5"
+    assert !usage_report(mut list,[1,1],true)
+}
+
+test "SmartThings data is decoded per earbud" {
+    let bytes = Vec.filled<u8>(84,255)
+    bytes[0] = 3
+    bytes[1] = 16
+    let .Some(none) = finding(bytes) else { assert false; return }
+    assert none.known && !none.linked && none.token == "Keine Daten gespeichert"
+    for i in 0..16 { bytes[4+i] = (i + 1).to_u8() ^ 253 }
+    bytes[24] = 7
+    bytes[25] = 2
+    bytes[26] = 65
+    bytes[27] = 66
+    let .Some(f) = finding(bytes) else { assert false; return }
+    assert f.linked && f.token == "Links: {0}, Rechts: {1}\tAB\tGetrennt"
+    assert f.secret.contains("AQIDBAUGBwgJCgsMDQ4PEA==") && f.area.contains("\t7\t")
+    assert finding(bytes[..40]).is_none()
+}
+
+test "dual side noise controls preserve side order" {
+    let s = Status { model: .Two }
+    let packet = cycle_packet(.Two,0x63)
+    assert packet.data.len() == 6 && packet.data[0] == 1 && packet.data[5] == 1
+    s.ack(121,packet.data)
+    assert s.cycles == 0x63
+    assert cycle_packet(.ThreePro,0xc9).data[0] == 12
+}
+
+fn remote_name(m: Model) -> str {
+    match m {
+        .Buds => "Buds", .Plus => "BudsPlus", .Live => "BudsLive", .Pro => "BudsPro",
+        .Two => "Buds2", .TwoPro => "Buds2Pro", .FE => "BudsFe", .Core => "BudsCore",
+        .Three => "Buds3", .ThreePro => "Buds3Pro", .ThreeFE => "Buds3Fe",
+        .Four => "Buds4", .FourPro => "Buds4Pro", .On => "BudsOn"
+    }
+}
+
+fn multipoint(d: Device) -> u8 needs { Linux, Transport } {
+    if d.model is .Buds | .Plus | .Live | .Pro { return 2 }
+    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    defer Transport.disconnect()
+    let deadline = Linux.now() + 12000
+    let stream = Stream { alternative: true }
+    let sent = false
+    let buf = std.bytes.Bytes.zeroed(4096)
+    while Linux.now() < deadline {
+        Linux.wait(1)
+        if Transport.state() < 0 { break }
+        if Transport.state() != 2 { continue }
+        if !sent {
+            if Transport.send(smep([67,4,3,4,0,0,11,2])) == 0 { break }
+            sent = true
+        }
+        let count = Transport.receive(mut buf.slice_mut(0,4096))
+        if count < 0 { break }
+        let frames = stream.feed(false, buf.view_range(0,count.to_u64()))
+        for frame in frames {
+            if frame.id == 1 && frame.data.len() >= 2 && frame.data[0] == 66 && frame.data[1] == 196 { return 0 }
+        }
+    }
+    1
+}
+
+test "multipoint version only SMEP frame" {
+    assert smep([67,4,3,4,0,0,11,2]) == [252,11,0,1,67,4,3,4,0,0,11,2,30,175,204]
+}
+
+// Send one SMEP message and print everything that comes back for three seconds.
+fn smep_exchange(d: Device, id: u8, data: [u8]) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { std.sys.IoError } {
+    if d.model is .Buds | .Plus | .Live | .Pro { return 2 }
+    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    defer Transport.disconnect()
+    let deadline = Linux.now() + 12000
+    let stream = Stream { alternative: true }
+    let sent = false
+    let answers: u64 = 0
+    let buf = std.bytes.Bytes.zeroed(4096)
+    while Linux.now() < deadline {
+        Linux.wait(1)
+        if Transport.state() < 0 { break }
+        if Transport.state() != 2 { continue }
+        if !sent {
+            let frame = request(false, id, data)
+            if frame.is_empty() { break }
+            let last = frame.len() - 1
+            frame[0] = 252
+            frame[last] = 204
+            if Transport.send(frame) == 0 { break }
+            sent = true
+            deadline = Linux.now() + 3000
+        }
+        let count = Transport.receive(mut buf.slice_mut(0,4096))
+        if count < 0 { break }
+        let frames = stream.feed(false, buf.view_range(0,count.to_u64()))
+        for frame in frames {
+            answers += 1
+            std.sys.Stdio.write_out("SMEP id=${frame.id} bytes=${frame.data.len()} payload=${frame.data}\n")?
+        }
+    }
+    if answers == 0 { std.sys.Stdio.eprintln("Keine SMEP-Antwort."); return 1 }
+    0
+}
+
+fn clear_finding(revision: u8) -> Packet {
+    let size: u64 = if revision < 2 { 50 } else if revision <= 3 { 71 } else { 236 }
+    let bytes = Vec.filled<u8>(2+2*size,255)
+    bytes[0] = revision
+    bytes[1] = 17
+    for side in 0..2 {
+        let start = 2+side*size
+        for i in 18..22 { bytes[start+i] = 0 }
+        if revision < 2 { bytes[start+23] = 26 }
+        if revision >= 3 {
+            for i in 0..16 {
+                bytes[start+2+i] = 2
+                bytes[start+55+i] = 2
+            }
+        }
+    }
+    Packet { id: 172, data: move bytes }
+}
+
+test "SmartThings clear uses the reported field layout for both buds" {
+    assert clear_finding(1).data.len() == 102
+    assert clear_finding(2).data.len() == 144
+    let cmd = clear_finding(4)
+    assert cmd.data.len() == 474 && cmd.data[1] == 17 && cmd.data[4] == 2 && cmd.data[240] == 2
+}
+
+fn pad(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+fn clock(ms: u64) -> str {
+    let t = ms / 1000
+    "${pad(t / 3600)}:${pad(t / 60 % 60)}:${pad(t % 60)}"
+}
+
+fn meter(m: Model, p: [u8]) -> Vec<(str, str)> {
+    let stride: u64 = if m is .ThreePro | .ThreeFE | .Four | .FourPro | .On { 21 } else { 17 }
+    if p.len() < 2 { return [] }
+    let pos: u64 = if p[0] >= 2 { 4 } else { 2 }
+    if p.len() < pos { return [] }
+    let list: Vec<(str, str)> = []
+    if pos == 4 { list.push(("Akkukapazität insgesamt", "${signed_word(p,2)} mAh")) }
+    let media: Vec<str> = ["Getrennt", "Getrennt"]
+    let calls: Vec<str> = ["Getrennt", "Getrennt"]
+    for i in 0..2 {
+        if (if i == 0 { p[1] >> 4 } else { p[1] & 15 }) != 1 { continue }
+        if p.len() < pos+stride { return [] }
+        media[i] = clock(word(p,pos+1))
+        calls[i] = clock(word(p,pos+5))
+        pos += stride
+    }
+    list.push(("Dauer der Musikwiedergabe (A2DP)", "Links: {0}, Rechts: {1}\t${media[0]}\t${media[1]}"))
+    list.push(("Dauer der Anrufe (eSCO)", "Links: {0}, Rechts: {1}\t${calls[0]}\t${calls[1]}"))
+    list
+}
+
+test "metering respects revision, side and millisecond units" {
+    let p = Vec.filled<u8>(21,0)
+    p[0] = 2
+    p[1] = 1
+    p[2] = 60
+    p[5] = 232
+    p[6] = 3
+    let list = meter(.Two,p)
+    assert list[0].1 == "60 mAh" && list[1].1 == "Links: {0}, Rechts: {1}\tGetrennt\t00:00:01"
+    assert meter(.Two,p[..20]).is_empty()
+}

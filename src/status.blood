@@ -1,0 +1,246 @@
+namespace buds
+
+@derive(Copy, Eq)
+enum Model { Buds, Plus, Live, Pro, Two, TwoPro, FE, Core, Three, ThreePro, ThreeFE, Four, FourPro, On }
+
+fn model_name(m: Model) -> str {
+    match m {
+        .Buds => "Galaxy Buds", .Plus => "Galaxy Buds+", .Live => "Galaxy Buds Live",
+        .Pro => "Galaxy Buds Pro", .Two => "Galaxy Buds2", .TwoPro => "Galaxy Buds2 Pro",
+        .FE => "Galaxy Buds FE", .Core => "Galaxy Buds Core", .Three => "Galaxy Buds3",
+        .ThreePro => "Galaxy Buds3 Pro", .ThreeFE => "Galaxy Buds3 FE",
+        .Four => "Galaxy Buds4", .FourPro => "Galaxy Buds4 Pro", .On => "Galaxy Buds On"
+    }
+}
+
+fn identify(name: str) -> Option<Model> {
+    let models: Vec<Model> = [.FourPro, .Four, .ThreeFE, .ThreePro, .Three, .TwoPro,
+        .Two, .Pro, .Live, .Core, .On, .FE, .Plus, .Buds]
+    let compact = name.replace(" ", "").replace("Plus", "+")
+    for m in models {
+        let base = model_name(m).replace(" ", "")
+        if compact == base || compact.starts_with("${base}(") { return .Some(m) }
+    }
+    .None
+}
+
+fn service_uuid(m: Model) -> Vec<u8> {
+    match m {
+        .Buds => [0x00, 0x00, 0x11, 0x02, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfd],
+        .Plus | .Live | .Pro => [0x00, 0x00, 0x11, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb],
+        _ => [0x2e, 0x73, 0xa4, 0xad, 0x33, 0x2d, 0x41, 0xfc, 0x90, 0xe2, 0x16, 0xbe, 0xf0, 0x65, 0x23, 0xf2]
+    }
+}
+
+@derive(Copy, Eq)
+struct Battery {
+    left: u8 = 255, right: u8 = 255, cradle: u8 = 255
+    placement: u8 = 0, charging: u8 = 0
+}
+
+@derive(Copy)
+struct Status {
+    model: Model
+    battery: Battery = Battery {}
+    ready: bool = false
+    color: u16 = 0, host: u8 = 255
+    revision: u8 = 0
+    language: u8 = 255, duration: u8 = 255, clear_call: u8 = 255
+    commands: u8 = 255, adaptive_volume: u8 = 255, siren: u8 = 255
+    automatic: u8 = 255, reduction: u8 = 255, response: u8 = 255
+    beam: u8 = 0, boost: u8 = 255, boost_level: u8 = 0
+    loud: u8 = 255, relief: u8 = 255, adaptive_eq: u8 = 255
+    gaming: u8 = 255, cycles: u8 = 0, muted: u8 = 0
+    eq: u8 = 255, noise: u8 = 255, ambient: u8 = 255, balance: u8 = 255
+    gestures: u8 = 0, actions: u8 = 0, seamless: u8 = 255
+    edge: u8 = 255, one: u8 = 255, sidetone: u8 = 255, voice: u8 = 255
+    spatial: u8 = 255
+    anc: u8 = 255, pause: u8 = 255, quick_launch: u8 = 255
+    custom: u8 = 255, custom_left: u8 = 255, custom_right: u8 = 255, tone: u8 = 255
+    calls: u8 = 255, conversation: u8 = 255
+}
+
+fn Status.advanced(s: Status) -> bool {
+    match s.model {
+        .Buds | .Plus | .Live | .Pro => false,
+        .Two => s.revision >= 4,
+        _ => true
+    }
+}
+
+fn Status.call_gestures(s: Status) -> bool {
+    match s.model {
+        .Two => s.revision >= 7, .TwoPro => s.revision >= 1, _ => s.advanced()
+    }
+}
+
+fn field(p: [u8], i: u64) -> u8 {
+    if i < p.len() { p[i] } else { 255 }
+}
+
+fn inverted(value: u8) -> u8 {
+    match value { 0 => 1, 1 => 0, _ => 255 }
+}
+
+fn bit(value: u8, mask: u8) -> u8 {
+    if (value & mask) != 0 { 1 } else { 0 }
+}
+
+fn placement(m: Model, raw: u8) -> u8 {
+    if m != .Buds { return raw }
+    match raw { 17 => 17, 16 => 18, 1 => 33, _ => 34 }
+}
+
+// Samsung device ID of the right earbud, or of the left one if it is alone.
+fn bud_color(p: [u8], at: u64) -> u16 {
+    if p.len() < at + 4 { return 0 }
+    let left = p[at].to_u16() | (p[at + 1].to_u16() << 8)
+    let right = p[at + 2].to_u16() | (p[at + 3].to_u16() << 8)
+    if right != 0 { right } else { left }
+}
+
+fn Status.update(mut s: Status, extended: bool, p: [u8]) -> bool {
+    let m = s.model
+    let old = m == .Buds
+    if m == .On && p.len() < (if extended { 57 } else { 8 }) { return false }
+    if !extended {
+        if p.len() < (if old { 6 } else { 7 }) { return false }
+        s.battery = Battery {
+            left: p[1], right: p[2], placement: placement(m, p[5]),
+            cradle: if old { 255 } else { p[6] },
+            charging: if p.len() >= 8 && s.advanced() && (m != .Two || s.revision >= 10) { p[7] } else { 0 }
+        }
+        s.host = p[4]
+        return true
+    }
+    if p.len() < 14 { return false }
+    if m == .Two && p[0] >= 10 && p.len() < 37 { return false }
+    if m is .Four | .FourPro && p.len() < 52 { return false }
+    let rev = p[0]
+    s = Status {
+        model: m, ready: true, revision: rev,
+        battery: Battery { left: p[2], right: p[3], placement: placement(m, p[6]),
+            cradle: if old { 255 } else { p[7] } },
+        host: p[5], color: if m is .Buds | .On { 0 } else { bud_color(p, if m == .Plus { 15 } else { 14 }) }
+    }
+    if m is .Plus | .Live | .Two | .TwoPro | .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On {
+        s.gaming = if m == .Plus { p[10] } else { p[8] }
+    }
+    if p.len() > 21 { s.cycles = p[21] }
+    if old { s.gaming = field(p, 8) }
+    if m is .Buds | .Plus {
+        s.noise = if (if old { p[7] } else { p[8] }) == 0 { 0 } else { 2 }
+        s.ambient = p[9]
+        s.eq = if !old { p[11] } else if p[10] == 0 { 0 } else { (p[11] % 5) + 1 }
+        s.gestures = if p[12] == 0 { 128 } else { 0 }
+        s.actions = p[13]
+        if old && rev >= 3 { s.seamless = inverted(field(p, 14)) }
+        if !old {
+            s.edge = field(p, 14)
+            if rev >= 8 { s.sidetone = field(p, 19) }
+            if rev >= 9 { s.loud = field(p, 20) }
+            if rev >= 11 { s.seamless = inverted(field(p, 21)) }
+            if rev >= 13 { s.calls = inverted(field(p, 23)) }
+        }
+        return true
+    }
+    s.eq = p[9]
+    s.gestures = if s.advanced() { p[10] } else if p[10] == 0 { 128 } else { 0 }
+    s.actions = p[11]
+    s.noise = p[12]
+    s.voice = p[13]
+    s.language = field(p,18)
+    if m is .Pro | .TwoPro | .ThreePro | .FourPro { s.duration = field(p,27) }
+    if (m == .TwoPro && rev >= 13) || m == .ThreePro { s.loud = field(p,45) }
+    if m == .TwoPro && rev >= 13 { s.clear_call = field(p,44) }
+    if m is .FourPro | .On { s.commands = field(p,47) }
+    if m is .Four | .FourPro { s.adaptive_eq = field(p,49); s.adaptive_volume = field(p,50); s.siren = field(p,52) }
+    if m == .FourPro { s.reduction = field(p,60); s.response = field(p,61) }
+    if m == .On { s.automatic = field(p,62) }
+    if m != .Live || rev >= 3 { s.seamless = inverted(field(p, 19)) }
+    s.spatial = match m {
+        .Live if rev >= 9 => field(p,24),
+        .Pro if rev > 1 => field(p,28),
+        .Two if rev >= 10 => field(p,35),
+        .TwoPro | .Three | .ThreePro | .Four | .FourPro => field(p,35),
+        _ => 255
+    }
+    if m == .Live {
+        if rev >= 5 { s.relief = field(p, 21) }
+        if rev >= 7 { s.balance = field(p, 22) }
+        if rev >= 8 { s.calls = inverted(field(p, 23)) }
+        return true
+    }
+    if m != .On { s.ambient = field(p, 23) }
+    if m is .Four | .FourPro | .On { s.pause = field(p, 46) }
+    if m is .Four | .FourPro { s.quick_launch = p[51] }
+    if m is .Pro | .FE | .Core | .ThreeFE | .FourPro { s.anc = field(p, 24) }
+    if m == .FourPro { s.beam = p[36]; s.boost_level = p[37]; s.boost = p[40] }
+    let start: u64 = if m == .Pro { 33 } else { 29 }
+    if p.len() > start + 2 && !(m is .On | .Four) &&
+        (m != .Pro || rev >= 8) && (m != .Two || rev >= 5) {
+        s.custom = p[start]
+        s.custom_left = p[start + 1] >> 4
+        s.custom_right = p[start + 1] & 15
+        s.tone = p[start + 2]
+    }
+    if m == .Pro {
+        if rev >= 5 { s.balance = field(p, 29) }
+        if rev >= 7 { s.edge = field(p, 31) }
+        if rev >= 8 { s.one = field(p, 32) }
+        if rev >= 9 { s.sidetone = field(p, 36) }
+        if rev >= 10 { s.calls = inverted(field(p, 37)) }
+        s.conversation = field(p, 26)
+        return true
+    }
+    s.balance = field(p, 25)
+    if m is .TwoPro | .ThreePro | .FourPro { s.conversation = field(p, 26) }
+    if m != .On {
+        if m != .Two || rev >= 3 { s.one = field(p, 28) }
+        if !(m is .Four | .FourPro) && (m != .Two || rev >= 5) { s.edge = field(p, 32) }
+        if (m != .Two || rev >= 6) && (m != .TwoPro || rev >= 1) { s.sidetone = field(p, 33) }
+    }
+    if (m != .Two || rev >= 7) && (m != .TwoPro || rev >= 1) { s.calls = inverted(field(p, 34)) }
+    let index: u64 = if m == .Two { 36 } else { 43 }
+    if p.len() > index && (m != .Two || rev >= 10) && (m != .TwoPro || rev >= 11) {
+        s.battery.charging = p[index]
+    }
+    true
+}
+
+test "model detection distinguishes suffixes and rejects unrelated devices" {
+    assert identify("Galaxy Buds2 (309E)") == .Some(.Two)
+    assert identify("Galaxy Buds 2 Pro") == .Some(.TwoPro)
+    assert identify("Galaxy Buds3 FE") == .Some(.ThreeFE)
+    assert identify("Galaxy Buds5").is_none()
+}
+
+test "captured status frames from GalaxyBudsClient" {
+    provide { std.sys.Host } {
+        let cases: Vec<(Model, str, u8, u8, u8, u8, u8)> = [
+            (.Buds, "Buds_rev3", 70, 95, 255, 3, 0),
+            (.Plus, "BudsPlus_rev13", 87, 84, 101, 3, 0),
+            (.Live, "BudsLive_rev9", 15, 97, 100, 0, 1),
+            (.Pro, "BudsPro_rev10", 89, 94, 100, 1, 0),
+            (.Two, "Buds2_rev10", 100, 100, 51, 3, 1),
+            (.TwoPro, "Buds2Pro_rev13", 100, 100, 88, 1, 0),
+            (.FE, "BudsFe_rev2", 58, 89, 0, 0, 0),
+            (.FourPro, "Buds4Pro_rev4", 70, 89, 0, 0, 1)
+        ]
+        for c in cases {
+            let raw = std.sys.Fs.read("tests/fixtures/${c.1}.bin")?
+            let parser = Stream {}
+            let messages = parser.feed(c.0 == .Buds, raw)
+            assert messages.len() == 1 && messages[0].id == 97
+            let status = Status { model: c.0 }
+            assert status.update(true, messages[0].data)
+            assert status.battery.left == c.2 && status.battery.right == c.3 && status.battery.cradle == c.4
+            assert status.eq == c.5 && status.noise == c.6
+            if c.0 == .Two {
+                assert status.gestures == 63 && status.actions == 34 && status.balance == 16
+                assert status.color >= 313 && status.color <= 321 && status.host <= 1
+                assert status.sidetone == 1 && status.seamless == 1 && status.edge == 1
+            }
+        }
+    }
+}

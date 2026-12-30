@@ -1,0 +1,131 @@
+namespace buds
+
+struct Port {
+    id: u64
+    name: str
+}
+
+struct Route {
+    source: Port
+    sink: Port
+    // Ports of the filter between both ends.
+    input: Port
+    output: Port
+}
+
+fn pw_link(move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("pw-link")
+    cmd.args = move args
+    try {
+        let result = std.sys.Process.run(cmd)?
+        .Some(result.stdout.clone())
+    } catch { std.sys.IoError { .. } => .None, std.sys.Nonzero { .. } => .None }
+}
+
+fn port_line(line: str) -> Option<Port> {
+    let text = line.trim()
+    let end: u64 = 0
+    while end < text.len() && text.byte(end) >= 48 && text.byte(end) <= 57 { end += 1 }
+    if end == 0 || end == text.len() || (text.byte(end) != 32 && text.byte(end) != 9) { return .None }
+    let id = std.num.parse_u64(text[0..end]) ?? 4294967296
+    let name = text[end..text.len()].trim()
+    if name.is_empty() || id > 4294967295 { return .None }
+    .Some(Port { id, name: name.clone() })
+}
+
+fn ports(flag: str) -> Vec<Port> needs { std.sys.Process } {
+    let result: Vec<Port> = []
+    let .Some(list) = pw_link([flag.clone()]) else { return result }
+    for line in list.lines() {
+        if port_line(line) is .Some(port) { result.push(move port) }
+    }
+    result
+}
+
+fn named_port(list: Vec<Port>, name: str) -> Option<Port> {
+    for port in list { if port.name == name { return .Some(port.duplicate()) } }
+    .None
+}
+
+fn Port.duplicate(p: Port) -> Port { Port { id: p.id, name: p.name.clone() } }
+
+// PipeWire may have reassigned IDs by the time the filter is disabled.
+fn still_present(list: Vec<Port>, expected: Port) -> bool {
+    for port in list {
+        if port.id == expected.id && port.name == expected.name { return true }
+    }
+    false
+}
+
+fn restore_routes(mut routes: Vec<Route>) needs { std.sys.Process } {
+    if routes.is_empty() { return }
+    let inputs = ports("-Ii")
+    let outputs = ports("-Io")
+    for route in routes {
+        if still_present(outputs, route.source) && still_present(inputs, route.sink) {
+            let _ = pw_link(["${route.source.id}", "${route.sink.id}"])
+        }
+    }
+    // The filter keeps running with head tracking, so take it out of the path.
+    for route in routes {
+        if still_present(outputs, route.source) && still_present(inputs, route.input) {
+            let _ = pw_link(["-d", "${route.source.id}", "${route.input.id}"])
+        }
+        if still_present(outputs, route.output) && still_present(inputs, route.sink) {
+            let _ = pw_link(["-d", "${route.output.id}", "${route.sink.id}"])
+        }
+    }
+    routes.clear()
+}
+
+fn route_audio(address: str) -> Vec<Route> needs { std.sys.Process } {
+    let routes: Vec<Route> = []
+    if address.len() != 17 { return routes }
+    let mac = address.replace(":", "_")
+    let prefix = "bluez_output.${mac}."
+    let inputs = ports("-Ii")
+    let outputs = ports("-Io")
+    let .Some(il) = named_port(inputs, "buds-spatial:in_L") else { return routes }
+    let .Some(ir) = named_port(inputs, "buds-spatial:in_R") else { return routes }
+    let .Some(ol) = named_port(outputs, "buds-spatial:out_L") else { return routes }
+    let .Some(oright) = named_port(outputs, "buds-spatial:out_R") else { return routes }
+    let input: Vec<Port> = [il, ir]
+    let output: Vec<Port> = [ol, oright]
+    let connected: [u64; 2] = [0, 0]
+    let used = [false, false]
+    let source: Option<Port> = .None
+    for link in ports("-Il") {
+        if !link.name.starts_with("|") {
+            source = .Some(Port { id: link.id, name: link.name.clone() })
+            continue
+        }
+        let .Some(src) = source else { continue }
+        if src.name.starts_with("buds-spatial:") || !link.name.starts_with("|->") { continue }
+        let .Some(dst) = port_line(link.name[3..link.name.len()]) else { continue }
+        if !dst.name.starts_with(prefix) { continue }
+        let channel: u64 = if dst.name.ends_with(":playback_FL") { 0 } else if dst.name.ends_with(":playback_FR") { 1 } else { continue }
+        if connected[channel] == 0 && pw_link(["${output[channel].id}", "${dst.id}"]).is_some() {
+            connected[channel] = dst.id
+        }
+        if connected[channel] == 0 || pw_link(["${src.id}", "${input[channel].id}"]).is_none() { continue }
+        if pw_link(["-d", "${src.id}", "${dst.id}"]).is_none() {
+            let _ = pw_link(["-d", "${src.id}", "${input[channel].id}"])
+            continue
+        }
+        used[channel] = true
+        routes.push(Route { source: src.duplicate(), sink: move dst, input: input[channel].duplicate(), output: output[channel].duplicate() })
+    }
+    for channel in 0..2 {
+        if connected[channel] != 0 && !used[channel] {
+            let _ = pw_link(["-d", "${output[channel].id}", "${connected[channel]}"])
+        }
+    }
+    routes
+}
+
+test "PipeWire port parsing preserves spaces and rejects reused IDs" {
+    let .Some(port) = port_line("  41  My Player:L") else { assert false; return }
+    assert port.name == "My Player:L"
+    assert !still_present([Port { id: 41, name: "Other:L" }], port)
+    assert port_line("41bogus").is_none()
+}

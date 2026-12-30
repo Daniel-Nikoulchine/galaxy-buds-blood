@@ -1,0 +1,10 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/buds
+/galaxy-buds-blood-linux-x86_64.tar.gz

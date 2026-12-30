@@ -1,0 +1,148 @@
+namespace buds
+
+fn fit_result(value: u8) -> str {
+    match value { 0 => "Schlechter Sitz", 1 => "Guter Sitz", _ => "Test fehlgeschlagen" }
+}
+
+fn self_test(data: [u8]) -> str {
+    if data.len() < 4 { return "Unvollständige Antwort" }
+    let checks: Vec<str> = [
+        "Hardware", "Software", "Touch-Firmware", "Seriennummer L", "Seriennummer R",
+        "Bluetooth L", "Bluetooth R", "Beschleunigung L/X", "Beschleunigung L/Y",
+        "Beschleunigung L/Z", "Beschleunigung R/X", "Beschleunigung R/Y", "Beschleunigung R/Z",
+        "Näherung L", "Näherung R", "Temperatur L", "Temperatur R", "Ladung L", "Spannung L",
+        "Strom L", "Ladung R", "Spannung R", "Strom R", "Hall-Sensor L", "Hall-Sensor R"
+    ]
+    let errors: Vec<str> = []
+    for i in 0..checks.len() {
+        if ((data[i / 8].to_u64() >> (i % 8)) & 1) != 0 { errors.push(checks[i].clone()) }
+    }
+    if errors.is_empty() { return "Keine Probleme erkannt" }
+    let list = std.text.join(errors, ", ")
+    "Fehler bei $list"
+}
+
+fn ascii(data: [u8]) -> str {
+    let b = std.bytes.Bytes.new()
+    for c in data { if c >= 32 && c <= 126 { b.push_byte(c) } }
+    std.text.from_utf8_lossy(b)
+}
+
+fn hex_byte(byte: u8) -> str { "0x${hex_digits(byte)}" }
+
+fn mac(data: [u8]) -> str {
+    let parts: Vec<str> = []
+    for byte in data { parts.push(hex_digits(byte)) }
+    std.text.join(parts, ":")
+}
+
+fn signed_word(data: [u8], offset: u64) -> i64 {
+    let raw = data[offset].to_i64() + data[offset + 1].to_i64() * 256
+    if raw > 32767 { raw - 65536 } else { raw }
+}
+
+fn decimal(n: i64, divisor: i64) -> str {
+    let sign = if n < 0 { "-" } else { "" }
+    let a = if n < 0 { -n } else { n }
+    let pad = if divisor == 100 && a % divisor < 10 { "0" } else { "" }
+    "$sign${a / divisor},$pad${a % divisor}"
+}
+
+fn sensor(data: [u8], base: u64, right: bool) -> str {
+    let reading = signed_word(data, base + (if right { 37 } else { 35 }))
+    let temp = decimal(reading, 10)
+    let offset = base + (if right { 45 } else { 39 })
+    if signed_word(data, offset + 2) == 0 && signed_word(data, offset + 4) == 0 {
+        if reading == 0 { return "Keine Messwerte" }
+        return "$temp °C"
+    }
+    let volts = decimal(signed_word(data, offset + 2), 100)
+    let current = decimal(-signed_word(data, offset + 4), 10)
+    "$temp °C    ·    $volts V    ·    $current mA"
+}
+
+fn firmware(m: Model, p: [u8]) -> str {
+    let model = match m {
+        .Plus => "R175", .Live => "R180", .Pro => "R190", .Two => "R177",
+        .TwoPro => "R510", .FE => "R400N", .Core => "R410", _ => return ""
+    }
+    if p.len() < 5 { return "" }
+    let variant = if (p[2] & 1) == 1 { "U" } else { "E" }
+    let year = (p[3] >> 4).to_u64()
+    let month = (p[3] & 15).to_u64()
+    let revision = p[4].to_u64()
+    let years = "OPQRSTUVWXYZ"
+    let months = "ABCDEFGHIJKL"
+    let releases = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if year >= years.len() || month >= months.len() || revision >= releases.len() { return "" }
+    let code = std.bytes.Bytes.new()
+    code.push_str("${model}XX${variant}0A")
+    code.push_byte(years.byte(year))
+    code.push_byte(months.byte(month))
+    code.push_byte(releases.byte(revision))
+    std.text.from_utf8_lossy(code)
+}
+
+@derive(std.Json)
+struct Info {
+    sku: str = "", sku_right: str = "", build: str = "", hardware: str = ""
+    left: str = "", right: str = ""
+    serial: str = "", case_serial: str = "", touch_version: str = "", battery_type: str = ""
+    test_result: str = "", fit_left: str = "", fit_right: str = ""
+    case_version: str = "", address: str = "", build_text: str = ""
+}
+
+fn Info.decode(mut info: Info, m: Model, id: u8, data: [u8]) {
+    match id {
+        34 if data.len() >= 14 => {
+            info.sku = ascii(data[..14])
+            if data.len() >= 28 { info.sku_right = ascii(data[14..28]) }
+        },
+        41 if data.len() >= 22 => info.serial = "Links: {0}, Rechts: {1}\t${ascii(data[..11])}\t${ascii(data[11..22])}",
+        205 if data.len() >= 20 => { info.case_serial = ascii(data[9..20]); info.case_version = ascii(data[..9]) },
+        148 if data.len() >= 4 => info.battery_type = "Links: {0}, Rechts: {1}\t${ascii(data[..2])}\t${ascii(data[2..4])}",
+        40 => info.build_text = ascii(data),
+        38 if data.len() >= 2 => {
+            let value = if m == .Buds { data[0] } else { data[1] }
+            info.hardware = "rev${value >> 4}.${value & 15}"
+            let at: u64 = if m == .Buds { 5 } else if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On { 23 } else { 6 }
+            if data.len() >= at + 12 { info.address = "Lokale Adresse: {0}, Partneradresse: {1}\t${mac(data[at..at+6])}\t${mac(data[at+6..at+12])}" }
+            if m == .Buds { if data.len() > 4 { info.touch_version = hex_byte(data[4]) }; return }
+            let length: u64 = if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On { 20 } else { 3 }
+            if data.len() > length + 2 { info.touch_version = hex_byte(data[length+2]) }
+            if length == 3 && info.build.is_empty() { info.build = firmware(m, data) }
+            if length == 20 && data.len() >= 22 { info.build = ascii(data[2..22]) }
+            if data.len() >= length + 51 {
+                info.left = sensor(data, length, false)
+                info.right = sensor(data, length, true)
+            }
+        },
+        158 if data.len() >= 2 => { info.fit_left = fit_result(data[0]); info.fit_right = fit_result(data[1]) },
+        171 => info.test_result = self_test(data),
+        _ => {}
+    }
+}
+
+test "diagnostics handle signed sensor readings and report individual failures" {
+    assert self_test([0, 0, 0, 0]) == "Keine Probleme erkannt"
+    assert self_test([1, 0, 0, 1]) == "Fehler bei Hardware, Hall-Sensor R"
+    let bytes = Vec.filled<u8>(54, 0)
+    assert sensor(bytes, 3, true) == "Keine Messwerte"
+    bytes[38] = 241
+    assert sensor(bytes, 3, false) == "24,1 °C"
+    bytes[44] = 149
+    bytes[45] = 1
+    bytes[46] = 15
+    let info = Info {}
+    info.decode(.Two, 38, bytes)
+    assert info.left == "24,1 °C    ·    4,05 V    ·    -1,5 mA"
+    assert signed_word([255, 255], 0) == -1
+    assert ascii([65, 0, 66]) == "AB"
+}
+
+
+test "packed Buds2 firmware version and invalid dates" {
+    assert firmware(.Two, [1, 0, 1, 0x73, 10]) == "R177XXU0AVDA"
+    assert firmware(.Two, [1, 0, 1, 0x7f, 10]).is_empty()
+    assert firmware(.Two, [1, 0, 1, 0x72, 255]).is_empty()
+}

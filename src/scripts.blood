@@ -1,0 +1,68 @@
+namespace buds
+
+fn load_scripts() needs { Linux, std.sys.Fs, std.sys.Env } {
+    let base = xdg_dir("XDG_CONFIG_HOME", ".config")
+    if base.is_empty() { return }
+    let dir = "${base}/galaxy-buds-blood/scripts"
+    let entries = std.sys.Fs.list(dir) ?? []
+    for entry in entries {
+        if entry.name.ends_with(".lua") {
+            let path = "${dir}/${entry.name}"
+            try {
+                let source = std.sys.Fs.read(path)?
+                let _ = Linux.load_script(source)
+            } catch { std.sys.IoError { .. } => continue }
+        }
+    }
+}
+
+fn script_code(name: str) -> i32 {
+    match name {
+        "noise" => 1, "eq" => 2, "touch" => 3, "off" => 4,
+        "anc" => 5, "ambient" => 6, "adaptive" => 7, "normal" => 8,
+        "bass" => 9, "soft" => 10, "dynamic" => 11, "clear" => 12,
+        "treble" => 13, "ambient-up" => 14, "ambient-down" => 15,
+        "find" => 16, "edge" => 17, "conversation" => 18,
+        _ => 0
+    }
+}
+
+@export("buds_script_code")
+pub fn lookup_script_command(name: [u8]) -> i32 { script_code(std.text.from_utf8_lossy(name)) }
+
+extern service Lua {
+    fn string(vm: u64, data: [u8]) -> u64 = "lua_pushlstring"
+    fn integer(vm: u64, value: i64) = "lua_pushinteger"
+    fn boolean(vm: u64, value: i32) = "lua_pushboolean"
+    fn table(vm: u64, array: i32, fields: i32) = "lua_createtable"
+    fn assign(vm: u64, index: i32) = "lua_rawset"
+}
+
+// Report is a flat object. Missing sensor values stay absent in Lua.
+@export("buds_script_status")
+pub fn script_status(vm: u64, json: [u8]) -> i32 needs { Lua } {
+    let decoded = std.json.decode_value_bytes(json, 8) ?? std.json.Value.Null
+    let .Object { keys, values } = decoded else { return 0 }
+    Lua.table(vm, 0, keys.len().to_i32())
+    for i in 0..keys.len() {
+        let v = values[i]
+        if v.as_str() is .Some(text) {
+            let _ = Lua.string(vm, keys[i])
+            let _ = Lua.string(vm, text)
+        } else if v.as_bool() is .Some(flag) {
+            let _ = Lua.string(vm, keys[i])
+            Lua.boolean(vm, if flag { 1 } else { 0 })
+        } else if v.as_i64() is .Some(number) {
+            let _ = Lua.string(vm, keys[i])
+            Lua.integer(vm, number)
+        } else { continue }
+        Lua.assign(vm, -3)
+    }
+    1
+}
+
+test "Lua command codes preserve mode and equalizer ranges" {
+    assert script_code("off") == 4 && script_code("adaptive") == 7
+    assert script_code("normal") == 8 && script_code("treble") == 13
+    assert script_code("unknown") == 0
+}
