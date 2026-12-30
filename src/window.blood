@@ -72,6 +72,7 @@ struct FocusWatch {
 }
 
 extern service Gtk {
+    fn flatpak_env(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_getenv"
     fn set_prgname(name: std.ffi.CStr) = "g_set_prgname"
     fn init_check() -> i32 = "gtk_init_check"
     fn css_provider_new() -> u64 = "gtk_css_provider_new"
@@ -898,7 +899,8 @@ pub fn nav(parent: u64, index: i32, label: [u8], id: i32, active: i32) {
 @export("buds_init")
 pub fn init(css: [u8]) -> i32 {
     provide { Gtk, Native } {
-        Gtk.set_prgname(c"galaxy-buds-blood")
+        let app_id = Gtk.flatpak_env(c"FLATPAK_ID")
+        Gtk.set_prgname(if app_id is .Some(id) { id } else { c"galaxy-buds-blood" })
         if Gtk.init_check() == 0 { return 0 }
         let rules = std.text.from_utf8_lossy(css)
         let provider = Gtk.css_provider_new()
@@ -1262,7 +1264,7 @@ pub fn button(parent: u64, text: [u8], style: [u8], id: i32, expand: i32) {
         let value = std.text.from_utf8_lossy(text)
         if style_is(style, b"switch") {
             let widget = Gtk.switch_new()
-            Gtk.switch_set_active(widget, if value == "Ein" { 1 } else { 0 })
+            Gtk.switch_set_active(widget, if value == "On" { 1 } else { 0 })
             Gtk.widget_set_sensitive(widget, if id != 0 { 1 } else { 0 })
             Gtk.widget_set_valign(widget, 3)
             connect(widget, c"state-set", Gtk.toggle_sym().raw(), ptr_int(id))
@@ -1351,7 +1353,7 @@ pub fn product(index: i32, color: i32) {
 pub fn colors_widget(row: u64) {
     provide { Gtk, Native } {
         let product = picture_product()
-        let names: Vec<str> = ["Automatisch"]
+        let names: Vec<str> = ["Automatic"]
         let count = Native.picture_count()
         let active: i32 = 0
         let n: i32 = 1
@@ -1569,25 +1571,25 @@ fn name_sent_cb(button: u64, field: u64) -> () needs { Gtk } {
 pub fn rename_widget(name: std.ffi.CStr) {
     provide { Gtk, Native } {
         let value = name.to_str() ?? ""
-        let box = pane_box("Ohrhörer umbenennen", 560, 460)
-        let _ = hint_box(box, "Wichtige Informationen für OneUI-Nutzer",
-            "Verwende auf einem Gerät mit Samsung OneUI den offiziellen Weg in den Systemeinstellungen. Sonst kommt es beim Setzen des Namens zu Verbindungsproblemen.")
+        let box = pane_box("Rename earbuds", 560, 460)
+        let _ = hint_box(box, "Important information for OneUI users",
+            "If your device is running Samsung OneUI, you should use Samsung's official method to rename your earbuds in the system settings. Otherwise, there will be connection issues while setting a new name.")
         let card = Gtk.box_new(1, 0)
         add_class_c(card, c"panel")
         Gtk.box_append(box, card)
-        let row = line_box(card, "Neuer Gerätename")
+        let row = line_box(card, "New device name")
         let field = Gtk.entry_new()
         Gtk.widget_set_hexpand(field, 1)
         Gtk.widget_set_valign(field, 3)
-        set_placeholder(field, tr("Neuen Namen eingeben …"))
+        set_placeholder(field, tr("Enter new name …"))
         set_editable_text(field, value)
         Gtk.box_append(row, field)
-        let button = button_row(row, "Umbenennen", Gtk.name_sent_sym().raw(), field)
+        let button = button_row(row, "Rename earbuds", Gtk.name_sent_sym().raw(), field)
         add_class_c(button, c"active")
         Gtk.widget_set_sensitive(button, if !value.is_empty() { 1 } else { 0 })
         connect(field, c"changed", Gtk.name_typed_sym().raw(), button)
-        let _ = hint_box(box, "Wichtig",
-            "Die offiziellen Apps erlauben das Umbenennen nur auf Samsung-Handys. Zum Zurücksetzen des Namens brauchst du daher eventuell diese App. Andere Geräte erkennen den neuen Namen womöglich erst nach erneutem Koppeln.")
+        let _ = hint_box(box, "Important",
+            "The official apps allow renaming only on Samsung phones, so you may need this app to restore the name. Other devices may only notice the new name after pairing again.")
     }
 }
 
@@ -1667,23 +1669,23 @@ fn completed_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native }
     if !done || !successful {
         let message = if !fail_text.is_empty() { fail_text }
             else if !err_text.is_empty() { err_text }
-            else { tr("Vorgang fehlgeschlagen. Eingabe und Verbindung prüfen.") }
+            else { tr("Operation failed. Check the input and connection.") }
         set_label_text(feedback, message)
     } else if operation == 1 {
         let state = take_state()
         state.operation = 2
         put_state(move state)
-        let message = "${out_text}\n${tr("Nur vertrauenswürdige Firmware verwenden. Eine falsche Datei oder ein Abbruch kann die Buds dauerhaft beschädigen. Beide Ohrhörer mit mindestens 50 % Ladung ablegen.")}"
+        let message = "${out_text}\n${tr("Only use firmware you trust. A wrong file or an interruption can damage the earbuds permanently. Put both earbuds down with at least 50 % charge.")}"
         set_label_text(feedback, message)
-        set_button_label(submit, tr("Firmware installieren"))
+        set_button_label(submit, tr("Install firmware"))
         add_class_c(submit, c"danger")
     } else {
-        let message = tr(if operation == 0 { "Gerätename bestätigt." }
-            else { "Übertragung bestätigt. Bitte den Neustart der Buds abwarten." })
+        let message = tr(if operation == 0 { "Earbuds renamed" }
+            else { "Transfer confirmed. Wait for the earbuds to restart." })
         set_label_text(feedback, message)
         Gtk.widget_set_visible(submit, 0)
         Gtk.widget_set_sensitive(entry, 0)
-        set_button_label(cancel, tr("Schließen"))
+        set_button_label(cancel, tr("Close"))
     }
     Gtk.object_unref(source)
 }
@@ -1709,11 +1711,11 @@ fn log_saved_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native }
     let log_path_now = state.log_path.clone()
     put_state(move state)
     let message = if mut_ok {
-        "${tr("Gespeichert unter")}\n${log_path_now}"
+        "${tr("Saved to")}\n${log_path_now}"
     } else if !err_text.is_empty() {
         err_text
     } else {
-        tr("Protokoll konnte nicht gelesen werden.")
+        tr("The log could not be read.")
     }
     set_label_text(feedback, message)
     Gtk.object_unref(source)
@@ -1762,14 +1764,14 @@ fn log_chosen_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native 
         let state = take_state()
         let feedback = state.feedback
         put_state(move state)
-        set_label_text(feedback, tr("Datei konnte nicht geschrieben werden."))
+        set_label_text(feedback, tr("The file could not be written."))
         return
     }
     lock_dialog(true)
     let state = take_state()
     let feedback = state.feedback
     put_state(move state)
-    set_label_text(feedback, tr("Protokoll wird gelesen …"))
+    set_label_text(feedback, tr("Dumping data …"))
     Gtk.subprocess_communicate_utf8_async(child, 0u64, 0u64, Gtk.log_saved_sym().raw(), 0u64)
 }
 
@@ -1796,8 +1798,8 @@ fn execute_job() needs { Gtk, Native } {
     }
     lock_dialog(true)
     set_label_text(feedback, tr(if operation == 2 {
-        "Übertragung läuft. Verbindung nicht trennen."
-    } else { "Bitte warten …" }))
+        "Transfer running. Do not disconnect."
+    } else { "Please wait …" }))
     Gtk.subprocess_communicate_utf8_async(child, 0u64, 0u64, Gtk.completed_sym().raw(), 0u64)
 }
 
@@ -1899,10 +1901,10 @@ pub fn maintenance(mac: [u8], name: [u8], firmware: i32) {
         add_class_c(box, c"page")
         Gtk.window_set_child(dialog, box)
         let prompt = tr(if firmware == 3 {
-            "Protokoll aus den Buds auslesen. Trace-Daten können Bluetooth-Adressen enthalten."
+            "Read a log from the earbuds. Trace data may contain Bluetooth addresses."
         } else if firmware != 0 {
-            "Lokale Firmware prüfen. Die Installation erfordert eine separate Bestätigung."
-        } else { "Neuer Bluetooth-Name" })
+            "Check a local firmware file. Installing requires a separate confirmation."
+        } else { "New device name" })
         let feedback = new_label(prompt)
         Gtk.label_set_wrap(feedback, 1)
         Gtk.box_append(box, feedback)
@@ -1913,9 +1915,9 @@ pub fn maintenance(mac: [u8], name: [u8], firmware: i32) {
         let kind = kind_dropdown()
         Gtk.box_append(box, kind)
         Gtk.widget_set_visible(kind, if firmware == 3 { 1 } else { 0 })
-        let submit = new_button(tr(if firmware == 3 { "Speichern unter …" }
-            else if firmware != 0 { "Datei auswählen" } else { "Umbenennen" }))
-        let cancel = new_button(tr("Abbrechen"))
+        let submit = new_button(tr(if firmware == 3 { "Save as …" }
+            else if firmware != 0 { "Choose file" } else { "Rename earbuds" }))
+        let cancel = new_button(tr("Cancel"))
         Gtk.box_append(box, submit)
         Gtk.box_append(box, cancel)
         connect(submit, c"clicked", Gtk.run_job_sym().raw(), 0u64)

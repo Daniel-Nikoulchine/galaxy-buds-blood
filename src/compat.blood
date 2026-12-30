@@ -11,27 +11,27 @@ struct CompatEvent {
 }
 
 const COMPAT_EVENTS: [CompatEvent; 21] = [
-    CompatEvent { name: "AmbientToggle", text: "Umgebung umschalten", code: -23 },
-    CompatEvent { name: "AmbientVolumeUp", text: "Umgebung lauter", code: -12 },
-    CompatEvent { name: "AmbientVolumeDown", text: "Umgebung leiser", code: -13 },
-    CompatEvent { name: "AncToggle", text: "ANC umschalten", code: -24 },
-    CompatEvent { name: "SwitchAncSensitivity", text: "ANC-Stärke", code: -19 },
-    CompatEvent { name: "SwitchAncOne", text: "ANC mit einem Ohrhörer", code: -21 },
-    CompatEvent { name: "EqualizerToggle", text: "Equalizer umschalten", code: -25 },
-    CompatEvent { name: "EqualizerNextPreset", text: "Nächstes EQ-Profil", code: -4 },
-    CompatEvent { name: "LockTouchpadToggle", text: "Touchsperre", code: -5 },
-    CompatEvent { name: "StartStopFind", text: "Suchton", code: -14 },
-    CompatEvent { name: "StartFind", text: "Suchton starten", code: -26 },
-    CompatEvent { name: "StopFind", text: "Suchton stoppen", code: -27 },
-    CompatEvent { name: "ToggleDoubleEdgeTouch", text: "Rand-Doppeltipp", code: -15 },
-    CompatEvent { name: "ToggleConversationDetect", text: "Gesprächserkennung", code: -16 },
-    CompatEvent { name: "PairingMode", text: "Kopplungsmodus", code: -17 },
-    CompatEvent { name: "ToggleManagerVisibility", text: "Fenster", code: -28 },
-    CompatEvent { name: "ShowBatteryPopup", text: "Akkuanzeige", code: -18 },
-    CompatEvent { name: "TogglePlayPause", text: "Wiedergabe oder Pause", code: 0 },
-    CompatEvent { name: "Play", text: "Wiedergabe", code: 0 },
+    CompatEvent { name: "AmbientToggle", text: "Toggle ambient sound", code: -23 },
+    CompatEvent { name: "AmbientVolumeUp", text: "Ambient volume up", code: -12 },
+    CompatEvent { name: "AmbientVolumeDown", text: "Ambient volume down", code: -13 },
+    CompatEvent { name: "AncToggle", text: "Toggle noise cancelling", code: -24 },
+    CompatEvent { name: "SwitchAncSensitivity", text: "Noise cancelling strength", code: -19 },
+    CompatEvent { name: "SwitchAncOne", text: "Noise controls with one earbud", code: -21 },
+    CompatEvent { name: "EqualizerToggle", text: "Toggle equalizer", code: -25 },
+    CompatEvent { name: "EqualizerNextPreset", text: "Iterate equalizer presets", code: -4 },
+    CompatEvent { name: "LockTouchpadToggle", text: "Lock touchpad", code: -5 },
+    CompatEvent { name: "StartStopFind", text: "Start/stop find my earbuds", code: -14 },
+    CompatEvent { name: "StartFind", text: "Start find my earbuds", code: -26 },
+    CompatEvent { name: "StopFind", text: "Stop find my earbuds", code: -27 },
+    CompatEvent { name: "ToggleDoubleEdgeTouch", text: "Toggle double-edge touch feature", code: -15 },
+    CompatEvent { name: "ToggleConversationDetect", text: "Conversation detection", code: -16 },
+    CompatEvent { name: "PairingMode", text: "Pairing mode", code: -17 },
+    CompatEvent { name: "ToggleManagerVisibility", text: "Show/hide manager window", code: -28 },
+    CompatEvent { name: "ShowBatteryPopup", text: "Display battery popup", code: -18 },
+    CompatEvent { name: "TogglePlayPause", text: "Play/pause media", code: 0 },
+    CompatEvent { name: "Play", text: "Play media", code: 0 },
     CompatEvent { name: "Pause", text: "Pause", code: 0 },
-    CompatEvent { name: "Connect", text: "Verbinden", code: -6 },
+    CompatEvent { name: "Connect", text: "Connect", code: -6 },
 ]
 
 const COMPAT_DEVICE_PROPERTIES: [str; 19] = [
@@ -102,7 +102,7 @@ struct CompatVTable {
 extern service CompatHost {
     fn event(code: i32) = "desktop_event"
     fn media(method: std.ffi.CStr) = "media"
-    fn text(german: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn text(source: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
     fn pref(key: std.ffi.CStr) -> i32 = "pref"
     @c_symbol("levels")
     fn levels() -> std.ffi.Ptr<CompatHostLevels>;
@@ -294,7 +294,7 @@ priv fn compat_reading(key: std.ffi.CStr, unit: str) -> f64 needs { CompatFfi, C
 
 priv fn compat_value(name: str) -> std.ffi.Ptr<u8> needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
     if name == "AppVersion" {
-        return CompatFfi.g_variant_new_string(c"0.6.0")
+        return CompatFfi.g_variant_new_string(c"0.6.1")
     }
     let st = compat_load_state()
     if name == "Name" {

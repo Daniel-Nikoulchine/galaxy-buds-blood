@@ -117,7 +117,7 @@ extern service Gtk {
     fn keyval_name(keyval: u32) -> Option<std.ffi.CStr> = "gdk_keyval_name"
 
     // Application interfaces from native C and the other Blood modules
-    fn text(@ptr german: [u8]) -> Option<std.ffi.CStr> = "buds_text"
+    fn text(@ptr source: [u8]) -> Option<std.ffi.CStr> = "buds_text"
     fn dispatch(key: [u8]) -> i32 = "buds_dispatch"
     fn key_valid_combo(text: [u8]) -> i32 = "buds_valid_combo"
     fn modifier_mask(text: [u8]) -> i32 = "buds_modifier_mask"
@@ -177,43 +177,43 @@ priv fn slot_key(slot: u64) -> str {
 
 priv fn slot_name(slot: u64) -> str {
     match slot {
-        0 => "Links",
-        1 => "Rechts",
-        2 => "Bixby-Sprachaktivierung",
-        3 => "Tray · Mittelklick",
-        4 => "Tray · Rechtsklick",
+        0 => "Left",
+        1 => "Right",
+        2 => "Remap Bixby wakeup",
+        3 => "Tray · Middle click",
+        4 => "Tray · Right click",
         _ => "",
     }
 }
 
 priv fn action_text(index: u64) -> str {
     match index {
-        0 => "Keine",
-        1 => "Geräuschmodus",
+        0 => "None",
+        1 => "Noise control",
         2 => "Equalizer",
-        3 => "Touchsperre",
-        4 => "Wiedergabe oder Pause",
-        5 => "Nächster Titel",
-        6 => "Vorheriger Titel",
-        7 => "Fenster",
-        8 => "Programm starten",
-        9 => "Umgebung lauter",
-        10 => "Umgebung leiser",
-        11 => "Suchton",
-        12 => "Rand-Doppeltipp",
-        13 => "Gesprächserkennung",
-        14 => "Kopplungsmodus",
-        15 => "Akkuanzeige",
-        16 => "Wiedergabe",
+        3 => "Lock touchpad",
+        4 => "Play/pause media",
+        5 => "Play next track",
+        6 => "Play previous track",
+        7 => "Show/hide manager window",
+        8 => "Run external program",
+        9 => "Ambient volume up",
+        10 => "Ambient volume down",
+        11 => "Start/stop find my earbuds",
+        12 => "Toggle double-edge touch feature",
+        13 => "Conversation detection",
+        14 => "Pairing mode",
+        15 => "Display battery popup",
+        16 => "Play media",
         17 => "Pause",
-        18 => "ANC-Stärke",
-        19 => "ANC mit einem Ohrhörer",
-        20 => "Tastenkombination auslösen",
-        21 => "Umgebung umschalten",
-        22 => "ANC umschalten",
-        23 => "Equalizer umschalten",
-        24 => "Verbinden",
-        _ => "Keine",
+        18 => "Noise cancelling strength",
+        19 => "Noise controls with one earbud",
+        20 => "Press hotkey",
+        21 => "Toggle ambient sound",
+        22 => "Toggle noise cancelling",
+        23 => "Toggle equalizer",
+        24 => "Connect",
+        _ => "None",
     }
 }
 
@@ -271,24 +271,24 @@ priv fn key_key(index: u64) -> str {
 
 priv fn key_text(index: u64) -> str {
     match index {
-        0 => "Geräuschmodus",
+        0 => "Noise control",
         1 => "Equalizer",
-        2 => "Touchsperre",
-        3 => "Fenster",
-        4 => "Umgebung lauter",
-        5 => "Umgebung leiser",
-        6 => "Umgebung umschalten",
-        7 => "ANC umschalten",
-        8 => "ANC-Stärke",
-        9 => "ANC mit einem Ohrhörer",
-        10 => "Equalizer umschalten",
-        11 => "Gesprächserkennung",
-        12 => "Rand-Doppeltipp",
-        13 => "Suchton",
-        14 => "Akkuanzeige",
-        15 => "Wiedergabe oder Pause",
-        16 => "Kopplungsmodus",
-        17 => "Verbinden",
+        2 => "Lock touchpad",
+        3 => "Show/hide manager window",
+        4 => "Ambient volume up",
+        5 => "Ambient volume down",
+        6 => "Toggle ambient sound",
+        7 => "Toggle noise cancelling",
+        8 => "Noise cancelling strength",
+        9 => "Noise controls with one earbud",
+        10 => "Toggle equalizer",
+        11 => "Conversation detection",
+        12 => "Toggle double-edge touch feature",
+        13 => "Start/stop find my earbuds",
+        14 => "Display battery popup",
+        15 => "Play/pause media",
+        16 => "Pairing mode",
+        17 => "Connect",
         _ => "",
     }
 }
@@ -532,7 +532,7 @@ priv fn keys_press_impl(combo: str) needs { Gtk, std.Unsafe } {
     if process != 0 {
         Gtk.object_unref(process)
     } else {
-        notify_desktop(translate(if x11 { "xdotool fehlt." } else { "wtype fehlt." }))
+        notify_desktop(translate(if x11 { "xdotool is missing." } else { "wtype is missing." }))
     }
     Gtk.strfreev(argv)
 }
@@ -1021,7 +1021,7 @@ priv fn kb_pane(title: str, width: i32, height: i32) -> u64 needs { Gtk } {
 }
 
 priv fn kb_recorder(row: u64, entry: u64) -> u64 needs { Gtk, Callbacks } {
-    let widget = kb_button(row, "Aufnehmen", Callbacks.record(), 0)
+    let widget = kb_button(row, "Record", Callbacks.record(), 0)
     let controller = Gtk.event_controller_key_new()
     Gtk.event_controller_set_propagation_phase(controller, 1)
     let _ = Gtk.signal_connect_key(controller, c"key-pressed", Callbacks.recorded(), entry, 0, 0)
@@ -1068,7 +1068,7 @@ priv fn adapt_impl(drop: u64, spec: u64, entry: u64) needs { Gtk } {
     if next != 0 {
         Gtk.widget_set_visible(next, if selected == COMBO { 1 } else { 0 })
     }
-    let hint = translate(if selected == COMBO { "z. B. SUPER + SHIFT + N" } else { "Programm und Argumente" })
+    let hint = translate(if selected == COMBO { "e.g. SUPER + SHIFT + N" } else { "Program and arguments" })
     Gtk.entry_set_placeholder_text(entry, cz(hint).view_of())
 }
 
@@ -1097,11 +1097,11 @@ priv fn apply_keys(refill: bool) needs { Gtk, Callbacks, std.Unsafe } {
     let active = pref_int("globalkeys") != 0
     let busy = state_text(c"busy")
     let message = if !busy.is_empty() && active {
-        "${translate("Bereits belegt:")} ${busy}"
+        "${translate("Already taken:")} ${busy}"
     } else if active {
-        translate("Gespeichert und aktiv.")
+        translate("Saved and active.")
     } else {
-        translate("Gespeichert, aber nicht global aktiv.")
+        translate("Saved, but not active globally.")
     }
     Gtk.label_set_text(feedback, cz(message).view_of())
 }
@@ -1138,7 +1138,7 @@ priv fn store_key_impl(kb_button: u64, data: u64) needs { Gtk, Callbacks, std.Un
     if combo.is_empty() || !key_valid_combo(combo) || index >= N_KEYS {
         let feedback = state_ptr(c"feedback")
         if feedback != 0 {
-            Gtk.label_set_text(feedback, cz(translate("Ungültiges Tastenkürzel.")).view_of())
+            Gtk.label_set_text(feedback, cz(translate("Invalid keyboard shortcut.")).view_of())
         }
         return
     }
@@ -1146,7 +1146,7 @@ priv fn store_key_impl(kb_button: u64, data: u64) needs { Gtk, Callbacks, std.Un
     if own_conflict(index, combo, editing) {
         let feedback = state_ptr(c"feedback")
         if feedback != 0 {
-            Gtk.label_set_text(feedback, cz("${translate("Bereits belegt:")} ${combo}").view_of())
+            Gtk.label_set_text(feedback, cz("${translate("Already taken:")} ${combo}").view_of())
         }
         return
     }
@@ -1167,7 +1167,7 @@ priv fn param_changed_impl(entry: u64, data: u64) needs { Gtk } {
 priv fn record_impl(kb_button: u64, data: u64) needs { Gtk } {
     let _ = data
     Gtk.widget_add_css_class(kb_button, c"active")
-    Gtk.button_set_label(kb_button, cz(translate("Taste drücken …")).view_of())
+    Gtk.button_set_label(kb_button, cz(translate("Please enter a key-combination (hold down) …")).view_of())
     let _ = Gtk.widget_grab_focus(kb_button)
 }
 
@@ -1176,7 +1176,7 @@ priv fn recorded_impl(controller: u64, key: u32, code: u32, state: u32, entry: u
     if Gtk.widget_has_css_class(kb_button, c"active") == 0 { return 0 }
     if key == 0xff1b {
         Gtk.widget_remove_css_class(kb_button, c"active")
-        Gtk.button_set_label(kb_button, cz(translate("Aufnehmen")).view_of())
+        Gtk.button_set_label(kb_button, cz(translate("Record")).view_of())
         return 1
     }
     if (key >= 0xffe1 && key <= 0xffee) || key == 0xfe03 { return 1 }
@@ -1204,7 +1204,7 @@ priv fn recorded_impl(controller: u64, key: u32, code: u32, state: u32, entry: u
     combo.push(upper)
     Gtk.editable_set_text(entry, cz(combo).view_of())
     Gtk.widget_remove_css_class(kb_button, c"active")
-    Gtk.button_set_label(kb_button, cz(translate("Aufnehmen")).view_of())
+    Gtk.button_set_label(kb_button, cz(translate("Record")).view_of())
     1
 }
 
@@ -1218,12 +1218,12 @@ priv fn fill_keys_real() needs { Gtk, Callbacks, std.Unsafe } {
     }
     let row = Gtk.box_new(0, 8)
     Gtk.box_append(page, row)
-    let _ = kb_button(row, "Neu", Callbacks.edit_key(), N_KEYS)
+    let _ = kb_button(row, "New", Callbacks.edit_key(), N_KEYS)
 
     let editing = state_int(c"editing")
     if editing >= 0 {
         let fresh = editing.to_u64() == N_KEYS
-        let edit_card = kb_card(page, if fresh { "Neue Tastenkombination zuweisen" } else { "Tastenkombination bearbeiten" })
+        let edit_card = kb_card(page, if fresh { "Assign new hotkey" } else { "Edit existing hotkey" })
         let first_free: i64 = -1
         for i in 0..N_KEYS {
             if first_free < 0 && combo_for(i).is_empty() { first_free = i.to_i64() }
@@ -1232,11 +1232,11 @@ priv fn fill_keys_real() needs { Gtk, Callbacks, std.Unsafe } {
         let selected = if fresh { std.num.max(first_free, 0).to_u32() } else { std.num.clamp(editing, 0, N_KEYS.to_i32() - 1).to_u32() }
         Gtk.drop_down_set_selected(drop, selected)
         set_state_ptr(c"edit_action", drop)
-        let action_line = kb_line(edit_card, "Aktion")
+        let action_line = kb_line(edit_card, "Action")
         Gtk.box_append(action_line, drop)
-        let key_line = kb_line(edit_card, "Tasten")
+        let key_line = kb_line(edit_card, "Keys")
         let entry = Gtk.entry_new()
-        Gtk.entry_set_placeholder_text(entry, cz(translate("z. B. SUPER + SHIFT + N")).view_of())
+        Gtk.entry_set_placeholder_text(entry, cz(translate("e.g. SUPER + SHIFT + N")).view_of())
         Gtk.widget_set_valign(entry, 3)
         if !fresh {
             let value = combo_for(editing.to_u64())
@@ -1246,8 +1246,8 @@ priv fn fill_keys_real() needs { Gtk, Callbacks, std.Unsafe } {
         let _ = kb_recorder(key_line, entry)
         set_state_ptr(c"edit_combo", entry)
         let buttons = kb_line(edit_card, "")
-        let _ = kb_button(buttons, "Abbrechen", Callbacks.edit_key(), (-1i32).to_i64().to_u64())
-        let save = kb_button(buttons, "Speichern", Callbacks.store_key(), 0)
+        let _ = kb_button(buttons, "Cancel", Callbacks.edit_key(), (-1i32).to_i64().to_u64())
+        let save = kb_button(buttons, "Apply", Callbacks.store_key(), 0)
         Gtk.widget_add_css_class(save, c"active")
     }
 
@@ -1260,12 +1260,12 @@ priv fn fill_keys_real() needs { Gtk, Callbacks, std.Unsafe } {
         if value.is_empty() { continue }
         let text = "${value}\n${key_text(i)}"
         let item = kb_line(list, text)
-        let _ = kb_button(item, "Bearbeiten", Callbacks.edit_key(), i)
-        let _ = kb_button(item, "Löschen", Callbacks.delete_key(), i)
+        let _ = kb_button(item, "Edit", Callbacks.edit_key(), i)
+        let _ = kb_button(item, "Delete", Callbacks.delete_key(), i)
         count = count + 1
     }
     if count == 0 {
-        let _ = kb_note(list, "Keine Tastenkombinationen zugewiesen")
+        let _ = kb_note(list, "No hotkeys assigned")
     }
     let global_list = Gtk.box_new(1, 0)
     Gtk.widget_add_css_class(global_list, c"panel")
@@ -1274,7 +1274,7 @@ priv fn fill_keys_real() needs { Gtk, Callbacks, std.Unsafe } {
     Gtk.switch_set_active(toggle, if pref_int("globalkeys") != 0 { 1 } else { 0 })
     Gtk.widget_set_valign(toggle, 3)
     let _ = Gtk.signal_connect_notify(toggle, c"notify::active", Callbacks.global_changed(), 0, 0, 0)
-    let global_line = kb_line(global_list, "Global aktiv, solange die App läuft\nBereits vergebene Kombinationen bleiben unberührt")
+    let global_line = kb_line(global_list, "Active globally while the app is running\nCombinations already in use are left alone")
     Gtk.box_append(global_line, toggle)
     let label = kb_note(page, "")
     set_state_ptr(c"feedback", label)
@@ -1297,7 +1297,7 @@ priv fn keys_open_impl() needs { Gtk, Callbacks, std.Unsafe } {
         return
     }
     set_state_int(c"editing", -1)
-    let fresh = kb_pane("Tastaturabkürzungen", 660, 640)
+    let fresh = kb_pane("Keyboard hotkeys", 660, 640)
     set_state_ptr(c"page", fresh)
     let _ = Gtk.signal_connect_void(fresh, c"destroy", Callbacks.destroy(), 0, 0, 0)
     fill_keys_real()
@@ -1305,15 +1305,15 @@ priv fn keys_open_impl() needs { Gtk, Callbacks, std.Unsafe } {
 
 priv fn action_open_impl(slot: i32) needs { Gtk, Callbacks } {
     if slot < 0 || slot >= 5 { return }
-    let box = kb_pane("Benutzerdefinierte Aktion definieren", 560, 300)
+    let box = kb_pane("Define a custom long-press action", 560, 300)
     let panel = kb_card(box, slot_name(slot.to_u64()))
-    action_row_impl(panel, slot, "Benutzerdefinierte Aktion")
-    let _ = kb_note(box, "Benutzerdefinierte Aktionen sind nur verfügbar, wenn diese App im Hintergrund aktiv ist. Auf Android und anderen Geräten haben sie keine Wirkung.")
+    action_row_impl(panel, slot, "Custom action")
+    let _ = kb_note(box, "Custom actions are only available while this app is active in the background.")
 }
 
 priv fn action_widget_impl(parent: u64, slot: i32, enabled: i32) needs { Gtk, Callbacks } {
     let before = Gtk.widget_get_last_child(parent)
-    action_row_impl(parent, slot, "Eigene Aktivierungsaktion\nLege fest, was bei der Bixby-Aktivierung auf diesem Gerät passiert")
+    action_row_impl(parent, slot, "Custom wakeup action\nDefine what should happen when you activate Bixby on this device")
     let child = if before != 0 { Gtk.widget_get_next_sibling(before) } else { Gtk.widget_get_first_child(parent) }
     let current = child
     while current != 0 {

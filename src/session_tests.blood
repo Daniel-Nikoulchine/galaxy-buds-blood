@@ -61,10 +61,23 @@ test "connect, split status, manager reply, command, ACK, timeout and disconnect
         session.apply(.Send(noise_command(.Two, 2)), devices, 100)
         assert Peer.sent() == request(false, 120, [2])
         assert session.pending == 120 && session.status.noise == 1
+        Peer.push(raw)
+        assert session.receive(110) && session.pending == 120 && session.status.noise == 1
         Peer.push(request(false, 66, [120, 2]))
         assert session.receive(130) && session.status.noise == 2 && session.pending == 0
         session.apply(.Send(eq_command(.Two, 1)), devices, 200)
+        Peer.push(raw)
+        assert session.receive(220) && session.pending == 134
         assert session.receive(3500) && !session.warning.is_empty() && session.status.eq == 3
+        Peer.push(raw)
+        assert session.receive(3510) && !session.warning.is_empty()
+        session.apply(.Send(noise_command(.Two, 2)), devices, 3520)
+        let parser = Stream {}
+        let frames = parser.feed(false,raw)
+        let status = frames[0].data.clone()
+        status[12] = 2
+        Peer.push(request(false,97,status))
+        assert session.receive(3530) && session.pending == 0 && session.status.noise == 2
         Peer.drop_link()
         assert session.receive(4000) && session.link == .Idle && !session.status.ready
     }
@@ -186,6 +199,6 @@ test "a reset that cannot be sent reports the failure" {
         s.apply(.ConfirmReset, [], 1)
         Peer.break_sending()
         s.apply(.Reset, [], 2)
-        assert s.link == .Idle && s.warning.contains("fehlgeschlagen")
+        assert s.link == .Idle && s.warning.contains("Sending failed")
     }
 }

@@ -19,7 +19,7 @@ extern service DevicesGtk {
 }
 
 extern service DevicesBuds {
-    fn text(de: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn text(source: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
     fn paired(mut names: [u8]) -> i32 = "buds_paired"
     fn model(addr: [u8], model: [u8], mut out: [u8]) -> i32 = "buds_model"
     fn ui_pane(title: std.ffi.CStr, width: i32, height: i32) -> u64 = "buds_abi_ui_pane"
@@ -84,7 +84,7 @@ fn dev_translated(text: str) -> str needs { DevicesGtk, DevicesBuds, std.Unsafe 
 
 fn dev_model_name(i: i32) -> str {
     match i {
-        0 => "Automatisch",
+        0 => "Automatic",
         1 => "Galaxy Buds",
         2 => "Galaxy Buds+",
         3 => "Galaxy Buds Live",
@@ -176,7 +176,7 @@ pub fn dev_assign_callback(button: u64, data: u64) {
             let _ = DevicesGtk.g_unlink(std.ffi.CStr.as_ptr(c))
             dev_free_text(c)
         }
-        let label_text = dev_translated("Gespeichert")
+        let label_text = dev_translated("Saved")
         let c = dev_dup_text(label_text)
         DevicesGtk.gtk_button_set_label(button, std.ffi.CStr.as_ptr(c))
         dev_free_text(c)
@@ -187,16 +187,16 @@ pub fn dev_assign_callback(button: u64, data: u64) {
 @export("pair_open")
 pub fn devices_pair_open_abi() {
     provide { DevicesGtk, DevicesBuds, DevicesDesktop, DevicesCb, std.Unsafe } {
-        let box = dev_ui_pane("Gerät von Hand zuordnen", 620, 460)
-        dev_ui_note(box, "Wähle das Modell für gekoppelte Buds, die nicht oder falsch erkannt werden. Ein falsches Modell verhindert die Verbindung.")
+        let box = dev_ui_pane("Manual device selection", 620, 460)
+        dev_ui_note(box, "Choose the model for paired earbuds that are not recognized or recognized wrongly. A wrong model prevents the connection.")
         let list = std.bytes.Bytes.zeroed(65536)
         let n = DevicesBuds.paired(mut list.slice_mut(0, 65535))
         if n <= 0 {
-            dev_ui_note(box, "Keine gekoppelten Geräte gefunden.")
+            dev_ui_note(box, "No paired devices found")
             return
         }
         let text = std.text.from_utf8_lossy(list.view_range(0, n.to_u64()))
-        let card = dev_ui_card(box, "Gekoppelte Geräte")
+        let card = dev_ui_card(box, "Paired devices")
         for line in text.lines() {
             let tab = line.find("\t") ?? line.len()
             if tab == line.len() { continue }
@@ -220,7 +220,7 @@ pub fn devices_pair_open_abi() {
             let address_ptr = std.ffi.CStr.as_ptr(dev_dup_text(address))
             DevicesGtk.g_object_set_data_full(drop, c"address", address_ptr, DevicesCb.free_data())
             DevicesGtk.gtk_box_append(row, drop)
-            dev_ui_button(row, "Speichern", DevicesCb.assign(), drop)
+            dev_ui_button(row, "Apply", DevicesCb.assign(), drop)
         }
     }
 }

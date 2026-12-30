@@ -14,18 +14,17 @@ static const char *names[] = {
     "Indonesia",  "Italiano",   "日本語",     "한국어",
     "Nederlands", "Polski",     "Português",  "Română",
     "Русский",    "Slovenčina", "Svenska",    "Türkçe",
-    "繁體中文",   "Українська", "Tiếng Việt", "Eigene (language.tsv)",
+    "繁體中文",   "Українська", "Tiếng Việt", "Custom (language.tsv)",
     NULL};
 
 typedef struct {
   GHashTable *words;
   GString *filled;
   GString *lines;
-  GString *out;
   int current;
 } I18nState;
 
-static I18nState state = {NULL, NULL, NULL, NULL, -1};
+static I18nState state = {NULL, NULL, NULL, -1};
 
 I18nState *buds_i18n_state(void) { return &state; }
 const unsigned char *buds_i18n_table(void) {

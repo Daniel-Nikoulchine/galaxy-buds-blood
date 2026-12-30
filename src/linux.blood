@@ -1,6 +1,7 @@
 namespace buds
 
 extern service Linux {
+    fn verify_firmware(file: [u8]) -> i32 = "buds_verify_firmware"
     fn tools(code: i32, arg: [u8]) = "buds_tools"
     fn terminal(mut out: [u8]) -> i32 = "buds_terminal"
     fn row(parent: u64, text: [u8], enabled: i32) -> u64 = "buds_row"
@@ -66,7 +67,7 @@ extern service Linux {
 
 struct Device { address: str, name: str, model: Model }
 
-fn bluez_error() -> str { "BlueZ ist nicht erreichbar. Prüfe den Bluetooth-Dienst." }
+fn bluez_error() -> str { "BlueZ is not reachable. Check the Bluetooth service." }
 
 fn paired() -> Option<Vec<Device>> needs { Linux } {
     let names = std.bytes.Bytes.zeroed(65536)

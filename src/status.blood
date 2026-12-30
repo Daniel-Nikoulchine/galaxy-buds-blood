@@ -38,7 +38,7 @@ struct Battery {
     placement: u8 = 0, charging: u8 = 0
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 struct Status {
     model: Model
     battery: Battery = Battery {}
@@ -242,5 +242,38 @@ test "captured status frames from GalaxyBudsClient" {
                 assert status.sidetone == 1 && status.seamless == 1 && status.edge == 1
             }
         }
+    }
+}
+
+test "synthetic extended status for models without hardware captures" {
+    let models: Vec<Model> = [.Core, .Three, .ThreePro, .ThreeFE, .Four, .On]
+    for model in models {
+        assert identify(model_name(model)) == .Some(model)
+        let data = Vec.filled<u8>(63, 0)
+        data[0] = 4
+        data[2] = 76
+        data[3] = 81
+        data[7] = 53
+        data[9] = 2
+        data[24] = 1
+        data[26] = 1
+        data[35] = 1
+        data[51] = 2
+        data[62] = 1
+        let stream = Stream {}
+        let raw = request(false, 97, data)
+        let frames = stream.feed(false, raw)
+        assert frames.len() == 1 && frames[0].id == 97
+        let s = Status { model }
+        assert s.update(true, frames[0].data) && s.ready && s.eq == 2
+        assert s.battery.left == 76 && s.battery.right == 81 && s.battery.cradle == 53
+        assert s.anc == (if model is .Core | .ThreeFE { 1 } else { 255 })
+        assert s.conversation == (if model == .ThreePro { 1 } else { 255 })
+        assert s.spatial == (if model is .Three | .ThreePro | .Four { 1 } else { 255 })
+        assert s.quick_launch == (if model == .Four { 2 } else { 255 })
+        assert s.automatic == (if model == .On { 1 } else { 255 })
+        let before = s
+        let minimum: u64 = match model { .On => 57, .Four => 52, _ => 14 }
+        assert !s.update(true, data.view_range(0, minimum - 1)) && s == before
     }
 }

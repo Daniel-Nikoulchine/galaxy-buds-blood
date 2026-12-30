@@ -8,3 +8,5 @@
 *.obj
 /buds
 /galaxy-buds-blood-linux-x86_64.tar.gz
+/.build/
+/dist/

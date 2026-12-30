@@ -6,9 +6,9 @@ namespace buds
 
 fn volume_names(s: Status) -> Vec<str> {
     let names: Vec<str> = match s.model {
-        .Buds => ["Sehr niedrig", "Niedrig", "Moderat", "Hoch", "Sehr hoch"],
-        .FourPro => ["Stufe 1", "Stufe 2", "Stufe 3", "Stufe 4", "Stufe 5"],
-        _ => ["Niedrig", "Moderat", "Hoch", "Sehr hoch"]
+        .Buds => ["Very low", "Low", "Moderate", "High", "Extra loud"],
+        .FourPro => ["Level 1", "Level 2", "Level 3", "Level 4", "Level 5"],
+        _ => ["Low", "Moderate", "High", "Extra loud"]
     }
     let count = std.num.min(names.len(), ambient_limit(s).to_u64() + 1)
     names.slice(0, count)
@@ -20,51 +20,51 @@ fn Ui.sound(mut ui: Ui, root: u64, session: Session) needs { Linux } {
     if supports_mode(m, 2) {
         let box = card(root)
         let on = s.noise == 2
-        ui.toggle(box, "Umgebungsgeräusche einschalten\nDeine Umgebung hören", on, noise_command(m, if on { 0 } else { 2 }))
-        ui.item_if(box, "Einstellungen für Umgebungsgeräusche\nErweiterte Anpassung", on, .Navigate(.Ambient))
+        ui.toggle(box, "Enable ambient sound\nHear your surroundings", on, noise_command(m, if on { 0 } else { 2 }))
+        ui.item_if(box, "Ambient sound settings\nAdvanced customization", on, .Navigate(.Ambient))
     }
     if supports_mode(m, 1) {
         let box = card(root)
         let on = s.noise == 1
-        ui.toggle(box, "Aktive Geräuschunterdrückung\nHintergrundgeräusche verringern", on, noise_command(m, if on { 0 } else { 1 }))
+        ui.toggle(box, "Active noise cancelling\nReduce background noises", on, noise_command(m, if on { 0 } else { 1 }))
         if supports_mode(m, 3) {
             let on = s.noise == 3
-            ui.toggle(box, "Adaptiv\nMischt ANC und Umgebungsgeräusche automatisch passend zu deiner Umgebung", on, noise_command(m, if on { 0 } else { 3 }))
+            ui.toggle(box, "Adaptive\nAutomatically blend ANC and ambient sound based on your surroundings", on, noise_command(m, if on { 0 } else { 3 }))
         }
         if s.anc <= 1 && m != .FourPro {
-            ui.toggle_if(box, "Hohe Empfindlichkeit\nStärkerer Geräuschunterdrückungseffekt", s.anc == 1, on, setting(131, inverted(s.anc)))
+            ui.toggle_if(box, "High sensitivity\nStronger noise cancelling effect", SwitchState { on: s.anc == 1, enabled: on }, setting(131, inverted(s.anc)))
         }
         if m == .FourPro && s.anc <= 4 {
             let names: Vec<str> = ["1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"]
-            ui.slide(box, "Stärke der Geräuschunterdrückung", names, s.anc.to_u64(), on, levels(131, 5))
+            ui.slide(box, "Noise cancelling strength", names, s.anc.to_u64(), on, levels(131, 5))
         }
     }
     if s.one <= 1 {
         let box = card(root)
-        ui.flag(box, "Geräuschsteuerung mit einem Ohrhörer\nNormalerweise sind dafür beide Ohrhörer nötig, um ein unangenehmes Gefühl zu vermeiden. Hiermit genügt einer", s.one, 111)
+        ui.flag(box, "Noise controls with one earbud\nNoise controls normally require two earbuds to prevent discomfort, enable this to allow it with only one earbud", s.one, 111)
         ui.flag(box, auto_pause(), s.pause, 108)
     }
     if s.conversation <= 1 {
         let box = card(root)
-        ui.flag(box, "Konversationserkennung\nWenn deine Stimme erkannt wird, wird die Lautstärke gesenkt und Umgebungsgeräusche werden eingeschaltet, um Konversationen zu erleichtern", s.conversation, 122)
+        ui.flag(box, "Conversation detection\nWhen your voice is detected, automatically turn on Ambient sound and lower media volume to make conversation easier", s.conversation, 122)
         if s.duration <= 2 {
             let options: Vec<(str, Packet)> = []
-            for i in 0..3 { options.push(("{0} Sekunden\t${(i + 1) * 5}", setting(123, i.to_u8()))) }
-            ui.choose(box, "Abklingzeit nach Ende der Konversation\nSetzt die Einstellungen zurück, wenn deine Stimme eine Weile nicht erkannt wird", options, .Some(s.duration.to_u64()), s.conversation == 1)
+            for i in 0..3 { options.push(("{0} seconds\t${(i + 1) * 5}", setting(123, i.to_u8()))) }
+            ui.choose(box, "Conversation timeout\nRevert settings when your voice is not detected for a certain amount of time", options, .Some(s.duration.to_u64()), s.conversation == 1)
         }
     }
     if s.adaptive_volume <= 1 || s.siren <= 1 || (s.reduction <= 1 && s.response != 255) {
         let box = card(root)
-        ui.flag(box, "Adaptive Lautstärke\nPasst die Medienlautstärke automatisch an deine Umgebung an", s.adaptive_volume, 217)
-        ui.flag(box, "Sirenen erkennen\nSenkt die Medienlautstärke automatisch, wenn in der Nähe eine Sirene erkannt wird", s.siren, 222)
+        ui.flag(box, "Adaptive volume\nAutomatically adjust the media volume based on your environment", s.adaptive_volume, 217)
+        ui.flag(box, "Siren detection\nLower the media volume automatically when a siren is detected nearby", s.siren, 222)
         if s.reduction <= 1 && s.response != 255 {
-            ui.toggle(box, "Laute Geräusche reduzieren\nVerringert laute Geräusche bei aktiven Umgebungsgeräuschen", s.reduction == 1,
+            ui.toggle(box, "Loud sound reduction\nReduce the volume of loud noises in ambient sound mode", s.reduction == 1,
                 Packet { id: 73, data: [s.response, inverted(s.reduction), 0] })
         }
     }
 }
 
-fn auto_pause() -> str { "Automatisch pausieren und fortsetzen\nPausiert die Wiedergabe beim Herausnehmen eines Ohrhörers und setzt sie beim Einsetzen fort" }
+fn auto_pause() -> str { "Auto pause and resume\nPause media playback when removing an earbud and resume when worn again" }
 
 fn levels(id: u8, count: u8) -> Vec<Action> {
     let list: Vec<Action> = []
@@ -76,17 +76,17 @@ fn Ui.ambient(mut ui: Ui, root: u64, s: Status) needs { Linux } {
     let basic = card(root)
     if s.ambient != 255 {
         let names = volume_names(s)
-        ui.slide(basic, "Lautstärke für Umgebungsgeräusche", names, s.ambient.to_u64(), s.custom != 1, levels(132, names.len().to_u8()))
+        ui.slide(basic, "Ambient sound volume", names, s.ambient.to_u64(), s.custom != 1, levels(132, names.len().to_u8()))
     }
-    ui.flag(basic, "Extrahohe Lautstärke der Umgebungsgeräusche\nFügt eine weitere Stufe hinzu, mit der Umgebungsgeräusche lauter als normal wiedergegeben werden", s.loud, 150)
-    if s.model == .Buds { ui.flag(basic, "Stimmenfokus\nStimmen stärker hervorheben", s.gaming, 133) }
+    ui.flag(basic, "Extra-high ambient volume\nAdds an extra volume level to the Ambient Volume slider", s.loud, 150)
+    if s.model == .Buds { ui.flag(basic, "Voice focus\nMake voices stand out more", s.gaming, 133) }
     if s.custom > 1 { return }
     let on = s.custom == 1
     let pro = s.model == .FourPro
     let box = card(root)
     let next = s
     next.custom = inverted(s.custom)
-    ui.toggle(box, "Erweiterte Anpassung\nUmgebungsgeräusche individuell einstellen", on, custom_command(next))
+    ui.toggle(box, "Advanced customization\nCustomize ambient sound settings", on, custom_command(next))
     let names: Vec<str> = ["-2", "-1", "Normal", "+1", "+2"]
     let count = custom_limit(s).to_u64() + 1
     for side in 0..2 {
@@ -96,24 +96,24 @@ fn Ui.ambient(mut ui: Ui, root: u64, s: Status) needs { Linux } {
             if side == 0 { next.custom_left = i.to_u8() } else { next.custom_right = i.to_u8() }
             list.push(.Send(custom_command(next)))
         }
-        ui.slide(box, if side == 0 { "Lautstärke der Umgebungsgeräusche (links)" } else { "Lautstärke der Umgebungsgeräusche (rechts)" },
+        ui.slide(box, if side == 0 { "Ambient sound volume (left)" } else { "Ambient sound volume (right)" },
             names.slice(0, count), (if side == 0 { s.custom_left } else { s.custom_right }).to_u64(), on, list)
     }
     if !pro {
-        let tones: Vec<str> = ["Weich +2", "Weich +1", "Neutral", "Klar +1", "Klar +2"]
+        let tones: Vec<str> = ["Soft +2", "Soft +1", "Neutral", "Clear +1", "Clear +2"]
         let list: Vec<Action> = []
         for i in 0..5 {
             let next = s
             next.tone = i.to_u8()
             list.push(.Send(custom_command(next)))
         }
-        ui.slide(box, "Klangfarbe der Umgebungsgeräusche", tones, s.tone.to_u64(), on, list)
+        ui.slide(box, "Ambient sound tone", tones, s.tone.to_u64(), on, list)
         return
     }
     let voice = card(root)
     let next = s
     next.boost = if s.boost == 1 { 0 } else { 1 }
-    ui.toggle_if(voice, "Stimmen vor dir verstärken\nTrage mindestens einen Ohrhörer und beende Anrufe, bevor du dies änderst", s.boost == 1, on && worn(s.battery), custom_command(next))
+    ui.toggle_if(voice, "Boost voices in front of you\nWear at least one earbud and end any calls before adjusting this setting.", SwitchState { on: s.boost == 1, enabled: on && worn(s.battery) }, custom_command(next))
     if s.boost == 1 {
         let names: Vec<str> = []
         let list: Vec<Action> = []
@@ -123,7 +123,7 @@ fn Ui.ambient(mut ui: Ui, root: u64, s: Status) needs { Linux } {
             names.push("$i / 14")
             list.push(.Send(custom_command(next)))
         }
-        ui.slide(voice, "Hintergrundgeräusche verringern", names, s.boost_level.to_u64(), on && worn(s.battery), list)
+        ui.slide(voice, "Reduce background noises", names, s.boost_level.to_u64(), on && worn(s.battery), list)
     }
 }
 
@@ -134,13 +134,13 @@ fn Ui.equalizer(mut ui: Ui, root: u64, session: Session) needs { Linux } {
     let m = s.model
     let box = card(root)
     let options: Vec<(str, Action)> = []
-    let labels: Vec<str> = ["Aus", "Bass Verstärkung", "Weich", "Dynamisch", "Klar", "Höhen Verstärkung"]
+    let labels: Vec<str> = ["Off", "Bass Boost", "Soft", "Dynamic", "Clear", "Treble Boost"]
     for i in 0..labels.len() { options.push((labels[i].clone(), .Send(eq_command(m, i.to_u8())))) }
-    if custom_eq(m) { for i in 0..3 { options.push(("Eigene Kurve {0}\t${i + 1}", .Slot(i))) } }
+    if custom_eq(m) { for i in 0..3 { options.push(("Custom curve {0}\t${i + 1}", .Slot(i))) } }
     let own = s.eq > 5 && s.eq != 255
     let selected: Option<u64> = if !own { .Some(s.eq.to_u64()) } else if custom_eq(m) { .Some(6 + session.slot) } else { .None }
-    ui.pick(box, "Equalizer\nEqualizer-Filter auf den Ton anwenden", options, selected, true)
-    ui.flag(box, "Adaptiver Equalizer\nOptimiert den Klang automatisch anhand des Sitzes der Ohrhörer", s.adaptive_eq, 218)
+    ui.pick(box, "Equalizer\nApply EQ audio filters", options, selected, true)
+    ui.flag(box, "Adaptive EQ\nOptimize the sound automatically based on the fit of the earbuds", s.adaptive_eq, 218)
     if custom_eq(m) {
         let bands = Linux.box(card(root), 1, 4, "block", 1, 1)
         let names: Vec<str> = ["63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
@@ -154,30 +154,30 @@ fn Ui.equalizer(mut ui: Ui, root: u64, session: Session) needs { Linux } {
         let names: Vec<str> = []
         for i in 0..33 {
             let right = (i * 100 + 16) / 32
-            names.push(if i == 16 { "Neutral" } else { "{0} % links; {1} % rechts\t${100 - right}\t$right" })
+            names.push(if i == 16 { "Neutral" } else { "{0}% left; {1}% right\t${100 - right}\t$right" })
         }
-        ui.slide(card(root), "Balance zwischen links und rechts", names, s.balance.to_u64(), true, levels(143, 33))
+        ui.slide(card(root), "Left/right sound balance", names, s.balance.to_u64(), true, levels(143, 33))
     }
 }
 
 fn cycle_choices(m: Model) -> Vec<(u8, str)> {
     // Bits: 8 ANC, 4 off, 2 adaptive, 1 ambient. Older models use 4 for ANC,
     // 2 for ambient and 1 for off.
-    if !modern_cycles(m) { return [(6, "ANC ↔ Umgebungsgeräusche"), (5, "ANC ↔ Aus"), (3, "Umgebungsgeräusche ↔ Aus")] }
-    let list: Vec<(u8, str)> = [(9, "ANC ↔ Umgebungsgeräusche"), (12, "ANC ↔ Aus"), (5, "Umgebungsgeräusche ↔ Aus")]
+    if !modern_cycles(m) { return [(6, "ANC ↔ Ambient sound"), (5, "ANC ↔ Off"), (3, "Ambient sound ↔ Off")] }
+    let list: Vec<(u8, str)> = [(9, "ANC ↔ Ambient sound"), (12, "ANC ↔ Off"), (5, "Ambient sound ↔ Off")]
     if supports_mode(m, 3) {
-        let more: Vec<(u8, str)> = [(10u8, "ANC ↔ Adaptiv"), (3u8, "Umgebungsgeräusche ↔ Adaptiv"), (6u8, "Adaptiv ↔ Aus"), (13u8, "ANC ↔ Umgebungsgeräusche ↔ Aus"),
-            (11u8, "ANC ↔ Adaptiv ↔ Umgebungsgeräusche"), (14u8, "ANC ↔ Adaptiv ↔ Aus"), (7u8, "Umgebungsgeräusche ↔ Adaptiv ↔ Aus"), (15u8, "Alle Modi")]
+        let more: Vec<(u8, str)> = [(10u8, "ANC ↔ Adaptive"), (3u8, "Ambient sound ↔ Adaptive"), (6u8, "Adaptive ↔ Off"), (13u8, "ANC ↔ Ambient sound ↔ Off"),
+            (11u8, "ANC ↔ Adaptive ↔ Ambient sound"), (14u8, "ANC ↔ Adaptive ↔ Off"), (7u8, "Ambient sound ↔ Adaptive ↔ Off"), (15u8, "All modes")]
         for item in more { list.push(item.clone()) }
-    } else { list.push((13, "ANC ↔ Umgebungsgeräusche ↔ Aus")) }
+    } else { list.push((13, "ANC ↔ Ambient sound ↔ Off")) }
     list
 }
 
 fn hold_choices(m: Model, left: bool) -> Vec<(u8, str)> {
-    if m == .Buds { return [(0, "Sprachassistent"), (1, "Schnelle Umgebungsgeräusche"), (2, "Lautstärke"), (3, "Umgebungsgeräusche")] }
-    let second = match m { .Plus => "Umgebungsgeräusche", .Live => "Aktive Geräuschunterdrückung", _ => "Geräuschverhalten wechseln" }
-    let list: Vec<(u8, str)> = [(1, "Sprachassistent"), (2, second), (3, "Lautstärke"), (4, "Spotify (nur Android)")]
-    list.push((if left { 5 } else { 6 }, "Benutzerdefinierte Aktion …"))
+    if m == .Buds { return [(0, "Voice assistant"), (1, "Quick ambient sound"), (2, "Volume"), (3, "Ambient sound")] }
+    let second = match m { .Plus => "Ambient sound", .Live => "Active noise cancelling", _ => "Switch noise controls" }
+    let list: Vec<(u8, str)> = [(1, "Voice assistant"), (2, second), (3, "Volume"), (4, "Spotify (Android only)")]
+    list.push((if left { 5 } else { 6 }, "Custom action …"))
     list
 }
 
@@ -192,7 +192,7 @@ fn Ui.touch(mut ui: Ui, root: u64, s: Status) needs { Linux } {
     let fourth = m is .Four | .FourPro
     let open = m == .On || fourth || (s.gestures & 128) != 0
     if m != .On && !fourth {
-        ui.toggle(card(root), "Touchpad sperren\nAlle Berührungen ignorieren", !open, gesture_command(s, 128))
+        ui.toggle(card(root), "Lock touchpad\nIgnore all touches", !open, gesture_command(s, 128))
     }
     if m != .On {
         let box = card(root)
@@ -206,11 +206,11 @@ fn Ui.touch(mut ui: Ui, root: u64, s: Status) needs { Linux } {
                 if item.0 == active { selected = .Some(options.len()) }
                 options.push((item.1.clone(), hold_command(s, left, item.0)))
             }
-            let title = if left { "Langes Drücken links" } else { "Langes Drücken rechts" }
+            let title = if left { "Left long-press action" } else { "Right long-press action" }
             let custom = active == (if left { 5 } else { 6 })
-            let about = if custom { "Benutzerdefinierte Aktion: {0}\t${action_name(side.to_i32())}" } else { "Integrierte Touch-Aktion" }
+            let about = if custom { "Custom action: {0}\t${action_name(side.to_i32())}" } else { "Built-in touch action" }
             ui.choose(box, "$title\n$about", options, selected, usable)
-            if custom { ui.item_if(box, "Aktion bearbeiten", usable, .Tools(20 + side.to_i32())) }
+            if custom { ui.item_if(box, "Edit action", usable, .Tools(20 + side.to_i32())) }
         }
         if dual_cycles(s) {
             for side in 0..2 {
@@ -223,33 +223,33 @@ fn Ui.touch(mut ui: Ui, root: u64, s: Status) needs { Linux } {
                     options.push((item.1.clone(), cycle_packet(m, if left { (old & 15) | (item.0 << 4) } else { (old & 240) | item.0 })))
                 }
                 let active = if left { s.actions >> 4 } else { s.actions & 15 }
-                ui.choose(box, if left { "Umschalten der Geräuschsteuerung (links)\nModi wählen, zwischen denen gewechselt wird" }
-                    else { "Umschalten der Geräuschsteuerung (rechts)\nModi wählen, zwischen denen gewechselt wird" }, options, selected, usable && active == 2)
+                ui.choose(box, if left { "Noise control switching mode (Left)\nChoose modes to cycle through" }
+                    else { "Noise control switching mode (Right)\nChoose modes to cycle through" }, options, selected, usable && active == 2)
             }
         }
     }
     if !s.advanced() && s.edge > 1 { return }
     let box = card(root)
     if s.advanced() {
-        ui.gesture(box, "Einmal tippen\nWiedergabe starten oder pausieren", s, 8, open)
-        ui.gesture(box, "Doppelt tippen\nNächster Titel", s, 4, open)
-        ui.gesture(box, "Dreimal tippen\nVorheriger Titel", s, 2, open)
+        ui.gesture(box, "Single tap\nPlay or pause track", s, 8, open)
+        ui.gesture(box, "Double tap\nPlay next track", s, 4, open)
+        ui.gesture(box, "Triple tap\nPlay previous track", s, 2, open)
         if m == .On {
             let on = s.actions == 0x66
             let value: u8 = if on { 0 } else { 6 }
-            ui.toggle(box, "Gedrückt halten\nLautstärke", on, Packet { id: 146, data: [value, value] })
-        } else if !fourth { ui.gesture(box, "Gedrückt halten\nAktion für langes Drücken ausführen", s, 1, open) }
-        if fourth { ui.gesture(box, "Wischen\nNach oben oder unten wischen, um die Lautstärke zu ändern", s, 64, open) }
+            ui.toggle(box, "Touch and hold\nVolume", on, Packet { id: 146, data: [value, value] })
+        } else if !fourth { ui.gesture(box, "Touch and hold\nExecute custom action", s, 1, open) }
+        if fourth { ui.gesture(box, "Swipe\nSwipe up or down to adjust the volume", s, 64, open) }
         if s.call_gestures() {
-            ui.gesture(box, "Doppelt tippen bei Anrufen\nAnruf annehmen oder beenden", s, 16, open)
-            ui.gesture(box, "Gedrückt halten bei Anrufen\nAnruf ablehnen", s, 32, open)
+            ui.gesture(box, "Double tap during call\nAnswer call or end call", s, 16, open)
+            ui.gesture(box, "Touch and hold during call\nDecline call", s, 32, open)
         }
     }
-    ui.flag(box, "Zweimaliges Tippen auf den Ohrhörerrand\nTippe auf den Rand des linken Ohrhörers, um die Lautstärke zu verringern, oder auf den Rand des rechten Ohrhörers, um sie zu erhöhen", s.edge, 149)
+    ui.flag(box, "Double-tap earbud edge\nDouble-tap the edge of the left or right earbud to turn the volume down or up", s.edge, 149)
 }
 
 fn Ui.gesture(mut ui: Ui, box: u64, text: str, s: Status, mask: u8, open: bool) needs { Linux } {
-    ui.toggle_if(box, text, (s.gestures & mask) != 0, open, gesture_command(s, mask))
+    ui.toggle_if(box, text, SwitchState { on: (s.gestures & mask) != 0, enabled: open }, gesture_command(s, mask))
 }
 
 fn has_finder(s: Status) -> bool {
@@ -262,51 +262,51 @@ fn Ui.more(mut ui: Ui, root: u64, s: Session) needs { Linux, Settings } {
     let st = s.status
     let box = card(root)
     playback_settings(box)
-    if st.commands <= 1 { ui.toggle(box, "Sprachbefehle\nWiedergabe, Lautstärke und Anrufe per Sprache steuern", st.commands == 1, Packet { id: 100, data: [1, inverted(st.commands)] }) }
-    ui.flag(box, "Links und rechts automatisch tauschen\nOrdnet die Audiokanäle danach zu, in welchem Ohr sich der jeweilige Ohrhörer befindet", st.automatic, 27)
+    if st.commands <= 1 { ui.toggle(box, "Voice commands\nControl playback, volume and calls by voice", st.commands == 1, Packet { id: 100, data: [1, inverted(st.commands)] }) }
+    ui.flag(box, "Auto switch left and right\nAssign left and right audio channels based on which ear each earbud is in.", st.automatic, 27)
     if st.one > 1 { ui.flag(box, auto_pause(), st.pause, 108) }
-    ui.flag(box, "Nahtlose Verbindung\nWechselt schnell zu Geräten in der Nähe, ohne die Ohrhörer zu trennen oder den Kopplungsmodus zu aktivieren", st.seamless, 175)
-    ui.flag(box, "Druckentlastung durch Umgebungssound\nDadurch kann ein dumpfes Gefühl oder ein Gefühl von Druck vermieden werden, wenn die aktive Geräuschunterdrückung aus ist", st.relief, 159)
-    ui.flag(box, "Bei Anrufen Umgebungston verwenden\nHöre deine eigene Stimme beim Telefonieren klarer", st.sidetone, 139)
-    ui.flag(box, "Trageerkennung für Anrufe\nAnrufe laufen über die Ohrhörer, solange du sie trägst, sonst über den Lautsprecher", st.calls, 110)
-    ui.flag(box, "Anrufe klarer wiedergeben\nVerbessert die Verständlichkeit von Anrufen, vor allem in lauter Umgebung. Verbraucht mehr Akku", st.clear_call, 72)
-    if st.model != .Buds { ui.flag(box, "Spielmodus\nVerringert die Audioverzögerung (nur mit dem Bluetooth-Codec SSC)", st.gaming, 133) }
+    ui.flag(box, "Seamless earbud connection\nSwitch quickly to nearby devices without disconnecting your earbuds or turning on pairing mode", st.seamless, 175)
+    ui.flag(box, "Relieve pressure with ambient sound\nThis can prevent a feeling of stuffiness or compression when you're not using active noise canceling", st.relief, 159)
+    ui.flag(box, "Use ambient sound during calls\nHear your own voice more clearly while on the phone", st.sidetone, 139)
+    ui.flag(box, "In-ear detection for calls\nPlay calls through your earbuds when they're in your ears and through your computer speaker when they're not", st.calls, 110)
+    ui.flag(box, "Sharpen call sound\nBoost call clarity. Most useful when you're somewhere noisy and using earbuds. Uses more battery.", st.clear_call, 72)
+    if st.model != .Buds { ui.flag(box, "Game mode\nMinimize audio latency (only works when using SSC bluetooth codec)", st.gaming, 133) }
     let links = card(root)
     ui.hotkeys(links)
-    if st.voice <= 1 && st.model != .On { ui.item(links, "Bixby-Aktivierung neu belegen\nLege fest, was bei „Hey Bixby!“ passieren soll", .Navigate(.Bixby)) }
+    if st.voice <= 1 && st.model != .On { ui.item(links, "Remap Bixby wakeup\nDefine what should happen when you say 'Hey Bixby!'", .Navigate(.Bixby)) }
     if has_smep(st.model) {
-        ui.item(links, "Passtest für Ohrhörer\nPrüfe, ob deine Ohrhörer richtig sitzen", .Navigate(.FitTest))
-        ui.item(links, "Ohrhörer umbenennen\nÄndert den Namen der Ohrhörer für alle Geräte", .Navigate(.Rename))
+        ui.item(links, "Earbud fit test\nCheck whether your earbuds are seated correctly", .Navigate(.FitTest))
+        ui.item(links, "Rename earbuds\nThis will rename earbuds for all devices.", .Navigate(.Rename))
     }
 }
 
 fn Ui.hotkeys(mut ui: Ui, box: u64) needs { Linux } {
-    ui.item(box, "Tastaturabkürzungen\nDefiniere Hotkeys, um die Ohrhörer mit der Tastatur zu steuern", .Navigate(.Hotkeys))
+    ui.item(box, "Keyboard hotkeys\nDefine custom keyboard hotkeys to remote-control your earbuds", .Navigate(.Hotkeys))
 }
 
 fn Ui.bixby(mut ui: Ui, root: u64, s: Status) needs { Linux } {
     let on = s.voice == 1
     let box = card(root)
-    ui.flag(box, "Bixby-Aktivierung einschalten\nStartet Bixby auf deinem Samsung-Handy oder führt auf diesem Gerät eine eigene Aktion aus", s.voice, 151)
+    ui.flag(box, "Enable Bixby wakeup\nLaunch Bixby on your Samsung phone or execute a custom action on this PC when woken up", s.voice, 151)
     if s.language <= 9 {
         let names: Vec<str> = ["Deutsch", "English (UK)", "English (US)", "Español", "Français", "Italiano", "한국어", "Português (BR)", "中文", "Magyar"]
         let options: Vec<(str, Packet)> = []
         for i in 0..names.len() { options.push((names[i].clone(), setting(153, i.to_u8()))) }
-        ui.choose(box, "Sprache der Bixby-Aktivierung\nÄndert die Sprache des Aktivierungsworts", options, .Some(s.language.to_u64()), on)
+        ui.choose(box, "Bixby wakeup language\nChange the language used for the activation phrase", options, .Some(s.language.to_u64()), on)
     }
     Linux.action(box, 2, if on { 1 } else { 0 })
-    Linux.hint(root, "Hinweis", "Sage „Hey Bixby!“ zum Aktivieren. Je nach Sprache kann das Aktivierungswort abweichen. Die Belegung gilt nur auf diesem Gerät. Verbindest du die Ohrhörer mit einem Samsung-Gerät, startet dort wie gewohnt Bixby.")
+    Linux.hint(root, "Hint", "Say 'Hey Bixby!' to activate. The activation phrase may be different with some language settings. The remap configuration is only active on this device. If you connect your earbuds to a Samsung device, voice wakeup will activate Bixby normally. On other devices than this device and non-Samsung phones, this feature won't trigger any action.")
 }
 
 // Earbud pictures with a text on both sides and one large button below.
-fn Ui.control(mut ui: Ui, root: u64, left: str, right: str, warning: str, label: str, style: str, enabled: bool, move action: Action) needs { Linux } {
+fn Ui.control(mut ui: Ui, root: u64, sides: (str, str), warning: str, label: str, style: str, enabled: bool, move action: Action) needs { Linux } {
     let box = Linux.box(root, 0, 14, "overview", 1, 0)
     let pair = Linux.box(box, 1, 16, "pair", 0, 0)
-    Linux.label(Linux.box(pair, 0, 0, "leftstats", 0, 0), left, "", 1)
+    Linux.label(Linux.box(pair, 0, 0, "leftstats", 0, 0), sides.0, "", 1)
     Linux.image(pair, 0)
     Linux.box(pair, 0, 0, "spacer", 0, 0)
     Linux.image(pair, 1)
-    Linux.label(Linux.box(pair, 0, 0, "rightstats", 0, 0), right, "", 1)
+    Linux.label(Linux.box(pair, 0, 0, "rightstats", 0, 0), sides.1, "", 1)
     if !warning.is_empty() { Linux.label(box, warning, "warn", 1) }
     let line = Linux.box(box, 1, 0, "pair", 0, 0)
     ui.actions.push(move action)
@@ -317,111 +317,111 @@ fn Ui.find(mut ui: Ui, root: u64, s: Session) needs { Linux } {
     let st = s.status
     let left = (st.battery.placement >> 4) == 1
     let right = (st.battery.placement & 15) == 1
-    let warning = if left && right { "Bitte entferne beide Ohrhörer aus deinen Ohren." }
-        else if left { "Bitte entferne den linken Ohrhörer aus deinem Ohr." }
-        else if right { "Bitte entferne den rechten Ohrhörer aus deinem Ohr." }
-        else if s.ringing == 0 && !can_ring(st.battery) { "Nimm mindestens einen Ohrhörer aus dem Ladeetui." }
+    let warning = if left && right { "Please remove both earbuds from your ears." }
+        else if left { "Please remove the left earbud from your ear." }
+        else if right { "Please remove the right earbud from your ear." }
+        else if s.ringing == 0 && !can_ring(st.battery) { "Take at least one earbud out of the case." }
         else { "" }
     let on = s.ringing != 0
-    ui.control(root, if on { "Links" } else { "" }, if on { "Rechts" } else { "" }, warning,
-        if on { "Suche beenden" } else { "Suchen" }, if on { "danger" } else { "active" }, on || can_ring(st.battery), if on { .Silence } else { .Ring })
+    ui.control(root, (if on { "Left" } else { "" }, if on { "Right" } else { "" }), warning,
+        if on { "Stop find my earbuds" } else { "Find my earbuds" }, if on { "danger" } else { "active" }, on || can_ring(st.battery), if on { .Silence } else { .Ring })
     if on {
         let box = card(root)
         for mask in [1u8, 2u8] {
             let muted = st.muted ^ mask
-            ui.toggle(box, if mask == 1 { "Links stummschalten" } else { "Rechts stummschalten" }, (st.muted & mask) != 0,
+            ui.toggle(box, if mask == 1 { "Mute left" } else { "Mute right" }, (st.muted & mask) != 0,
                 Packet { id: 162, data: [bit(muted, 1), bit(muted, 2)] })
         }
     }
     if has_finder(st) {
         let box = card(root)
-        ui.item(box, "SmartThings-Find-Daten verwalten\nZeigt und verwaltet die auf den Ohrhörern gespeicherten Daten für SmartThings Find", .Navigate(.Finder))
-        ui.item(box, "Website von SmartThings Find öffnen\nOrtet deine Ohrhörer online. Benötigt ein Samsung-Konto und die eingerichtete App SmartThings Find", .Tools(2))
+        ui.item(box, "Manage SmartThings Find data\nView and manage your SmartThings Find data stored on your earbuds", .Navigate(.Finder))
+        ui.item(box, "Open SmartThings Find website\nTrack your earbuds online. Requires a Samsung account and the official SmartThings Find app to be set-up.", .Tools(2))
     }
 }
 
 fn Ui.finder(mut ui: Ui, root: u64, s: Session) needs { Linux } {
     let f = s.finder
     if !s.find_text.is_empty() { Linux.label(card(root), s.find_text, "", 1) }
-    if f.known && !f.linked { Linux.hint(root, "Hinweis", "Deine Ohrhörer sind nicht mit dem Netzwerk von Samsung SmartThings Find verknüpft.") }
+    if f.known && !f.linked { Linux.hint(root, "Hint", "Your earbuds are not linked to the Samsung SmartThings Find network.") }
     let box = card(root)
-    detail(box, "Initialisierungsvektor (IV)", f.iv)
-    detail(box, "Geheimer Schlüssel", f.secret)
-    detail(box, "SmartThings-Find-Token", f.token)
+    detail(box, "Initialization vector (IV)", f.iv)
+    detail(box, "Secret key", f.secret)
+    detail(box, "SmartThings Find token", f.token)
     detail(box, "Region", f.area)
     let box = card(root)
-    let text = "Konfiguration von SmartThings Find löschen\nEntfernt die Daten des Samsung-Kontos von deinen Ohrhörern"
+    let text = "Delete SmartThings Find configuration\nRemove Samsung Account related data from your earbuds"
     if !s.confirm_clear { ui.item_if(box, text, s.finding_revision <= 4, .ConfirmClear); return }
-    Linux.label(box, "Die Ortungsdaten beider Ohrhörer werden gelöscht. Danach muss SmartThings Find neu eingerichtet werden.", "warn", 1)
+    Linux.label(box, "The location data on both earbuds will be erased. SmartThings Find must then be set up again.", "warn", 1)
     let line = row(box)
-    ui.button(line, "Abbrechen", "", .CancelClear, 1)
-    ui.button(line, "Endgültig löschen", "danger", .ClearFind, 1)
+    ui.button(line, "Cancel", "", .CancelClear, 1)
+    ui.button(line, "Delete permanently", "danger", .ClearFind, 1)
 }
 
 // A row that only shows a value.
 fn detail(box: u64, label: str, value: str) needs { Linux } {
-    let _ = Linux.row(box, "$label\n${if value.is_empty() { "Nicht verfügbar" } else { value.clone() }}", 1)
+    let _ = Linux.row(box, "$label\n${if value.is_empty() { "Not available" } else { value.clone() }}", 1)
 }
 
 fn Ui.system(mut ui: Ui, root: u64, s: Session) needs { Linux } {
     let m = s.status.model
     let live = s.link == .Live
     let box = card(root)
-    if s.testing != 0 { Linux.row(box, "Selbsttest\nWarte auf Antwort …", 1) }
+    if s.testing != 0 { Linux.row(box, "Self test\nWaiting for response …", 1) }
     else {
-        let info = if s.info.test_result.is_empty() { "Verifiziere, ob alle Module der Ohrhörer ordnungsgemäß funktionieren" } else { s.info.test_result.clone() }
-        ui.item(box, "Selbsttest starten\n$info", .SelfTest)
+        let info = if s.info.test_result.is_empty() { "Verify if all modules of your earbuds are functioning properly" } else { s.info.test_result.clone() }
+        ui.item(box, "Run self test\n$info", .SelfTest)
     }
     if s.confirm_reset {
-        Linux.label(box, "Alle Daten und Einstellungen der Ohrhörer werden gelöscht. Danach musst du sie neu koppeln. Beide Ohrhörer müssen eingeschaltet sein.", "warn", 1)
+        Linux.label(box, "Are you sure you want to reset your earbuds to factory settings? This will remove all data and settings from your earbuds. Make sure both earbuds are turned on before continuing.", "warn", 1)
         let line = row(box)
-        ui.button(line, "Abbrechen", "", .CancelReset, 1)
-        ui.button(line, "Jetzt zurücksetzen", "danger", .Reset, 1)
-    } else { ui.item(box, "Zurücksetzen\nSetze die Ohrhörer auf ihre Werkseinstellungen zurück", .ConfirmReset) }
-    if can_pair(m) { ui.item(box, "Kopplungsmodus\nTrennt die Ohrhörer von diesem Gerät und macht sie für andere Geräte sichtbar", .Pair) }
-    if s.status.spatial <= 1 { ui.item(box, "Test des Raumsensors\nLiest die Kopfbewegungsdaten für 3D-Audio", .Navigate(.Spatial)) }
-    if m != .Buds { ui.item_if(box, "Trace- und Coredumps downloaden\nErhalte rohe Entwicklungsdaten von den Ohrhörern", live, .Maintenance(3)) }
+        ui.button(line, "Cancel", "", .CancelReset, 1)
+        ui.button(line, "Reset now", "danger", .Reset, 1)
+    } else { ui.item(box, "Factory reset\nRestore your earbuds to their factory settings and disconnect", .ConfirmReset) }
+    if can_pair(m) { ui.item(box, "Pairing mode\nDisconnect your earbuds from this PC and make it visible to other devices", .Pair) }
+    if s.status.spatial <= 1 { ui.item(box, "Spatial sensor test\nRead spatial head-tracking data used for 3D audio", .Navigate(.Spatial)) }
+    if m != .Buds { ui.item_if(box, "Download trace and coredumps\nRetrieve raw debugging data from your earbuds", live, .Maintenance(3)) }
     let box = card(root)
-    if m != .On { ui.item(box, "Nutzungsberichte\nZeigt die von den Ohrhörern erfassten Berichte", .Navigate(.Usage)) }
+    if m != .On { ui.item(box, "Usage & metering reports\nView usage reports provided by the earbuds", .Navigate(.Usage)) }
     ui.statistics(box)
     let box = card(root)
-    if hidden_mode(m) { ui.item(box, "Versteckte Systemeinstellungen\nBearbeitet versteckte Einstellungen wie Seriennummern und den UART-Status", .Navigate(.Hidden)) }
-    if !(m is .Buds | .On) { ui.item(box, "Firmware-Updates installieren\nAktualisiert die Firmware, stuft sie zurück oder installiert eine eigene Datei", .Navigate(.Firmware)) }
-    ui.item(box, "Systeminformationen anzeigen\nZeigt detaillierte Informationen über deine Ohrhörer an", .Navigate(.Details))
+    if hidden_mode(m) { ui.item(box, "Hidden system settings\nEdit hidden settings such as serial numbers and UART state", .Navigate(.Hidden)) }
+    if !(m is .Buds | .On) { ui.item(box, "Install firmware updates\nUpgrade, downgrade, or flash custom firmware binaries", .Navigate(.Firmware)) }
+    ui.item(box, "View system information\nDisplay detailed information about your earbuds", .Navigate(.Details))
 }
 
 fn Ui.statistics(mut ui: Ui, box: u64) needs { Linux } {
-    ui.item(box, "Akkustatistik\nSammelt und zeigt den Akkuverbrauch", .Navigate(.History))
+    ui.item(box, "Battery statistics\nCollect & view battery usage statistics", .Navigate(.History))
 }
 
 fn details(root: u64, s: Session) needs { Linux } {
     let m = s.status.model
     let i = s.info
     let box = card(root)
-    detail(box, "Hardwareversion", i.hardware)
-    detail(box, "Softwareversion", i.build)
-    detail(box, "Touchfirmwareversion", i.touch_version)
-    detail(box, "Protokollrevision", "rev${s.status.revision}")
+    detail(box, "Hardware version", i.hardware)
+    detail(box, "Software version", i.build)
+    detail(box, "Touch firmware version", i.touch_version)
+    detail(box, "Protocol revision", "rev${s.status.revision}")
     if m is .TwoPro | .ThreePro | .FourPro {
         let box = card(root)
-        detail(box, "Softwareversion des Ladeetuis", i.case_version)
-        detail(box, "Seriennummer des Ladeetuis", i.case_serial)
+        detail(box, "Case software version", i.case_version)
+        detail(box, "Case serial number", i.case_serial)
     }
     let box = card(root)
-    detail(box, "Bluetoothadressen", i.address)
-    detail(box, "Seriennummern", i.serial)
-    if m is .Buds | .Plus | .Live | .Pro { detail(box, "Buildinfo", i.build_text) }
-    if !(m is .Buds | .Plus) { detail(box, "SKU der Ohrhörer", if i.sku_right.is_empty() { i.sku.clone() } else { "Links: {0}, Rechts: {1}\t${i.sku}\t${i.sku_right}" }) }
-    if m == .Buds { detail(box, "Batterietyp", i.battery_type) }
+    detail(box, "Bluetooth addresses", i.address)
+    detail(box, "Serial numbers", i.serial)
+    if m is .Buds | .Plus | .Live | .Pro { detail(box, "Build string", i.build_text) }
+    if !(m is .Buds | .Plus) { detail(box, "Device SKUs", if i.sku_right.is_empty() { i.sku.clone() } else { "Left: {0}, Right: {1}\t${i.sku}\t${i.sku_right}" }) }
+    if m == .Buds { detail(box, "Battery type", i.battery_type) }
 }
 
 fn usage_page(root: u64, s: Session) needs { Linux } {
-    Linux.hint(root, "Hinweis", "Diese Berichte erfassen die Ohrhörer selbst. Die Daten erscheinen unverändert und können ungenau sein. Die offizielle App setzt die meisten Zähler regelmäßig zurück, Ladezyklen ausgenommen.")
+    Linux.hint(root, "Hint", "These reports are recorded by the earbuds themselves. The data is shown unchanged and may be inaccurate. The official app resets most counters regularly, except charging cycles.")
     for part in 0..2 {
         let list = if part == 0 { s.metering } else { s.usage }
-        Linux.label(root, if part == 0 { "Messbericht" } else { "Nutzungsbericht" }, "section", 1)
+        Linux.label(root, if part == 0 { "Metering report" } else { "Usage report" }, "section", 1)
         let box = Linux.box(root, 0, 0, "panel", 1, 0)
-        if list.is_empty() { Linux.label(box, "Nicht verfügbar", "muted", 1) }
+        if list.is_empty() { Linux.label(box, "Not available", "muted", 1) }
         for item in list { Linux.row(box, "${item.0}\n${item.1}", 1) }
     }
 }
@@ -432,75 +432,80 @@ fn Ui.spatial_page(mut ui: Ui, root: u64, s: Session) needs { Linux, Settings } 
     Linux.readout(top, if on { 1 } else { 0 })
     let line = Linux.box(top, 1, 12, "", 1, 1)
     ui.actions.push(.Center)
-    Linux.button(line, "Ausrichtung zentrieren", "", if on { ui.actions.len().to_i32() } else { 0 }, 1)
-    ui.button(line, if Linux.play_demo(-1) == 1 { "360°-Demo stoppen" } else { "360°-Demo abspielen" }, "", .PlayDemo, 1)
-    ui.switch_row(card(root), "Head-Tracking einschalten\nAktiviert die Bewegungssensoren, um die Kopfhaltung zu erfassen", on, true, .Track)
+    Linux.button(line, "Recenter Heading", "", if on { ui.actions.len().to_i32() } else { 0 }, 1)
+    ui.button(line, if Linux.play_demo(-1) == 1 { "Stop 360 Audio Demo" } else { "Play 360 Audio Demo" }, "", .PlayDemo, 1)
+    ui.switch_row(card(root), "Enable Head Tracking\nActivates internal motion sensors to track head orientation", SwitchState { on: on, enabled: true }, .Track)
     room_settings(card(root))
     tracking_settings(card(root), if on { 1 } else { 0 })
     let box = card(root)
     if s.status.spatial <= 1 && !on {
-        ui.toggle(box, "360-Audio der Ohrhörer\nRäumlicher Klang, den die Ohrhörer selbst berechnen", s.status.spatial == 1, spatial_packet(s.status, inverted(s.status.spatial), 0))
+        ui.toggle(box, "360 audio of the earbuds\nSpatial sound computed by the earbuds themselves", s.status.spatial == 1, spatial_packet(s.status, inverted(s.status.spatial), 0))
     }
-    ui.switch_row(box, "Systemweites 360-Audio\nWendet das Head-Tracking auf die laufende Wiedergabe an (Musik, Filme, Spiele)", s.routed, on && s.link == .Live, .Route)
-    Linux.hint(root, "360-Audio", "Die Demo spielt einen räumlichen Klang, der sich um dich bewegt, wenn du den Kopf drehst.")
+    ui.switch_row(box, "System-Wide 360 Audio\nApplies 360 head tracking to all system sound (Spotify, YouTube, movies, games)", SwitchState { on: s.routed, enabled: on && s.link == .Live }, .Route)
+    Linux.hint(root, "360 Audio", "Plays an interactive spatial chime that moves in 3D around you as you turn your head")
 }
 
 fn Ui.settings(mut ui: Ui, root: u64, s: Session, devices: Vec<Device>) needs { Linux, Settings } {
-    ui.item_if(card(root), "Gekoppelte Geräte verwalten\nGeräte hinzufügen, entfernen oder auswählen", !devices.is_empty(), .Navigate(.Devices))
-    appearance(panel(root, "Darstellung"))
-    let tray = panel(root, "Tray-Symbol und Start")
+    ui.item_if(card(root), "Manage paired devices\nAdd, remove, or select a primary device", !devices.is_empty(), .Navigate(.Devices))
+    appearance(panel(root, "Appearance"))
+    let tray = panel(root, "Tray icon & startup")
     tray_settings(tray)
-    let starts = Linux.autostart(-1) == 1
-    ui.switch_row(tray, "Mit Systemstart starten\nStartet die Anwendung minimiert mit dem Systemstart", starts, starts || Linux.option("closetray") == 1, .Autostart)
-    popup_settings(panel(root, "Verbindungspopup"))
+    let startup = Linux.autostart(-1)
+    let starts = startup == 1
+    ui.switch_row(tray, "Launch on boot\nStart minimized on system boot", SwitchState { on: starts, enabled: startup >= 0 && (starts || Linux.option("closetray") == 1) }, .Autostart)
+    popup_settings(panel(root, "Connection popup"))
     if s.link is .Live | .Demo && has_smep(s.status.model) {
         let box = panel(root, "Multipoint")
         multipoint_settings(box)
-        ui.item_if(box, "Jetzt anwenden\nSchreibt die Kennung erneut. Die Ohrhörer trennen sich kurz und verbinden sich wieder", s.link == .Live, .Tools(15))
+        ui.item_if(box, "Apply now\nWrite the marker again. Your earbuds will briefly disconnect and reconnect.", s.link == .Live, .Tools(15))
     }
-    ui.item(card(root), "Entwickleroptionen\nBluetooth-Paketmonitor und weitere Werkzeuge", .Tools(3))
+    ui.item(card(root), "Developer options\nBluetooth traffic inspector and other developer tools", .Tools(3))
 }
 
 fn Ui.device_list(mut ui: Ui, root: u64, s: Session, devices: Vec<Device>, current: str) needs { Linux } {
     let bar = Linux.box(root, 1, 8, "", 1, 0)
-    ui.button(bar, "Neu", "", .Tools(12), 0)
+    ui.button(bar, "New", "", .Tools(12), 0)
     let box = card(root)
     for i in 0..devices.len() {
         let d = devices[i]
         let line = Linux.row(box, "${d.name}\n${d.address}", 1)
         let active = d.address == current && s.link != .Demo
         if s.asking == i + 1 {
-            ui.button(line, "Abbrechen", "", .AskRemove(0), 0)
-            ui.button(line, "Wirklich entfernen", "danger", .Remove(i), 0)
+            ui.button(line, "Cancel", "", .AskRemove(0), 0)
+            ui.button(line, "Really remove", "danger", .Remove(i), 0)
             continue
         }
         ui.actions.push(.Select(i))
-        Linux.button(line, if active { "Ausgewählt" } else { "Auswählen" }, "", if active { 0 } else { ui.actions.len().to_i32() }, 0)
-        ui.button(line, "Löschen", "", .AskRemove(i + 1), 0)
+        Linux.button(line, if active { "Selected" } else { "Select" }, "", if active { 0 } else { ui.actions.len().to_i32() }, 0)
+        ui.button(line, "Delete", "", .AskRemove(i + 1), 0)
     }
-    if devices.is_empty() { Linux.label(box, "Keine unterstützten Geräte gefunden", "muted", 1) }
+    if devices.is_empty() { Linux.label(box, "No paired devices found", "muted", 1) }
 }
 
 fn Ui.welcome(mut ui: Ui, root: u64, s: Session) needs { Linux, Settings } {
     if !s.warning.is_empty() { Linux.label(root, s.warning, "warn", 1) }
-    Linux.hint(root, "Hinweis", "Dieser Galaxy Buds Manager ist inoffiziell und steht in keiner Verbindung zu Samsung. Einige Funktionen wie der Spielmodus wirken nur mit Samsung-Handys.")
+    Linux.hint(root, "Hint", "This Galaxy Buds Manager is unofficial and not affiliated with Samsung in any way. This program is designed to provide much more functionality over the official Samsung Wearable app. Some features such as 'Game Mode' only work on Samsung phones and cannot be enabled on PCs.")
     theme_settings(card(root))
-    ui.item(card(root), "Ohrhörer einrichten\nWähle deine gekoppelten Galaxy Buds aus und registriere sie", .Tools(12))
+    ui.item(card(root), "Set-up your earbuds\nChoose and register your pair of Galaxy Buds", .Tools(12))
 }
 
 // Stands in for pages that need a connection.
 fn Ui.offline(mut ui: Ui, root: u64, s: Session, devices: Vec<Device>, current: str) needs { Linux } {
-    let chosen: u64 = 0
-    for i in 0..devices.len() { if devices[i].address == current || (current.is_empty() && Linux.preferred(devices[i].address) == 1) { chosen = i } }
+    let choice = if current.is_empty() { preferred_index(devices) } else { device_index(devices, current) }
+    let .Some(chosen) = choice else {
+        if !s.warning.is_empty() { Linux.label(root, s.warning, "warn", 1) }
+        ui.item(card(root), page_title(.Devices), .Navigate(.Devices))
+        return
+    }
     Linux.product(product_id(devices[chosen].model), 0)
     let busy = s.link != .Idle
-    let text = if s.link == .Connecting { "Verbindung wird hergestellt …" } else if busy { "Warte auf Gerätestatus …" }
-        else if s.warning.is_empty() { "Nicht verbunden" } else { s.warning.clone() }
-    ui.control(root, "", "", "", if busy { "Abbrechen" } else { "Verbinden" }, if busy { "" } else { "active" }, true, if busy { .Disconnect } else { .Connect(chosen) })
+    let text = if s.link == .Connecting { "Connecting …" } else if busy { "Waiting for response …" }
+        else if s.warning.is_empty() { "Not connected" } else { s.warning.clone() }
+    ui.control(root, ("", ""), "", if busy { "Cancel" } else { "Connect" }, if busy { "" } else { "active" }, true, if busy { .Disconnect } else { .Connect(chosen) })
     let box = card(root)
     Linux.row(box, "${devices[chosen].name}\n$text", 1)
     if !busy && !s.warning.is_empty() {
-        Linux.hint(root, "Verbindungsprobleme beheben", "Öffne das Ladeetui oder setze die Ohrhörer ein. Schließe andere Apps, die auf die Ohrhörer zugreifen, vor allem Samsungs Wearable-App auf dem Handy.")
+        Linux.hint(root, "How to troubleshoot connection issues", "Open the case or put on the earbuds. Close other apps using them, including Galaxy Wearable on your phone.")
     }
 }
 
@@ -515,12 +520,12 @@ fn parent_page(page: Page) -> Page {
 
 fn page_title(page: Page) -> str {
     match page {
-        .Home => "Startseite", .Sound => "Geräuschverhalten", .Eq => "Equalizer", .Find => "Meine Buds finden",
-        .Touch => "Touchpad", .More => "Erweiterte Einstellungen", .Info => "System", .Devices => "Gekoppelte Geräte",
-        .Settings => "Einstellungen", .Ambient => "Einstellungen für Umgebungsgeräusche", .Finder => "SmartThings",
-        .Bixby => "Bixby-Aktivierung neu belegen", .FitTest => "Passtest für Ohrhörer", .Rename => "Ohrhörer umbenennen",
-        .Hotkeys => "Tastaturabkürzungen", .Details => "Systeminformation", .Usage => "Nutzungsberichte",
-        .History => "Akkustatistik", .Hidden => "Versteckte Systemeinstellungen", .Firmware => "Firmware-Updates", .Spatial => "360-Audio"
+        .Home => "Home", .Sound => "Noise control", .Eq => "Equalizer", .Find => "Find my earbuds",
+        .Touch => "Touchpad", .More => "Advanced settings", .Info => "System", .Devices => "Paired devices",
+        .Settings => "Settings", .Ambient => "Ambient sound settings", .Finder => "SmartThings",
+        .Bixby => "Remap Bixby wakeup", .FitTest => "Earbud fit test", .Rename => "Rename earbuds",
+        .Hotkeys => "Keyboard hotkeys", .Details => "System information", .Usage => "Usage & metering reports",
+        .History => "Battery statistics", .Hidden => "Hidden system settings", .Firmware => "Firmware updates", .Spatial => "360 Audio"
     }
 }
 
@@ -543,9 +548,9 @@ fn render(s: Session, devices: Vec<Device>, current: str, reset: bool) -> Ui nee
         Linux.nav(0, i.to_i32(), page_title(main[i]), id, if top == main[i] { 1 } else { 0 })
     }
     if page != top { ui.button(root, "‹  ${page_title(top)}", "back", .Navigate(top), 0) }
-    else if bare && page != .Home { ui.button(root, "‹  Startseite", "back", .Navigate(.Home), 0) }
+    else if bare && page != .Home { ui.button(root, "‹  Home", "back", .Navigate(.Home), 0) }
     let name = if s.device_name.is_empty() { model_name(s.status.model) } else { s.device_name.clone() }
-    Linux.label(root, if page != .Home { page_title(page) } else if ready { name.clone() } else if known { "Galaxy Buds Manager" } else { "Willkommen!" }, "title", 1)
+    Linux.label(root, if page != .Home { page_title(page) } else if ready { name.clone() } else if known { "Galaxy Buds Manager" } else { "Welcome!" }, "title", 1)
     if ready && !s.warning.is_empty() { Linux.label(root, s.warning, "warn", 1) }
     if !ready && !detached(page) {
         if devices.is_empty() { ui.welcome(root, s) } else {
@@ -576,8 +581,8 @@ fn render(s: Session, devices: Vec<Device>, current: str, reset: bool) -> Ui nee
             .FitTest => {
                 let both = s.status.battery.placement == 17
                 let on = s.fitting != 0
-                ui.control(root, s.info.fit_left, s.info.fit_right, if both { "" } else { "Bitte trage beide Ohrhörer." },
-                    if on { "Abbrechen" } else { "Passtest starten" }, if on { "" } else { "active" }, on || both || s.link == .Demo, if on { .CancelFit } else { .Fit })
+                ui.control(root, (s.info.fit_left.clone(), s.info.fit_right.clone()), if both { "" } else { "Please wear both earbuds." },
+                    if on { "Cancel" } else { "Earbud fit test" }, if on { "" } else { "active" }, on || both || s.link == .Demo, if on { .CancelFit } else { .Fit })
             },
             .Rename => Linux.embed(root, 14, name),
             .Hotkeys => Linux.embed(root, 1, ""),

@@ -16,26 +16,76 @@ Download and extract the [Linux x86-64 release](https://github.com/Daniel-Nikoul
 
 Open the case and pair your Buds in Linux Bluetooth settings. In the app, select your Buds under **Paired devices**. If the connection fails, close other Buds apps and try again. Your desktop controls audio output.
 
-The app needs GTK 4.10+, GLib, JSON-GLib, Lua 5.5, libpipewire, libbluetooth and gtk4-layer-shell. Start the BlueZ service to connect to your Buds.
+The app needs GTK 4.10+, GLib, JSON-GLib, Lua 5.5, libpipewire, libbluetooth, OpenSSL 3 or newer (libcrypto) and gtk4-layer-shell. Start the BlueZ service to connect to your Buds.
+
+See [Linux packages](packaging/README.md) for Arch Linux, AppImage and Flatpak installation, build instructions and sandbox limitations. Local builds may be newer than the published release.
 
 ## Build and test
 
-The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.25 and Clang 23 on CachyOS x86-64. On other distributions, check the GLib and Graphene include paths in `package.blood`.
+The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.25 and Clang 23 on CachyOS x86-64. Install Python 3, pkg-config and development headers for the libraries above. Make generates a local Blood manifest under `.build/blood/` from pkg-config. Set `LUA=lua5.5` if your distribution uses that module name. The signature tests also need the OpenSSL CLI.
 
 ```sh
 make
 make check
 make desktop-test  # Requires Xvfb, Python, PyGObject and dbus-run-session
 make install       # Optional, installs under ~/.local
+make uninstall     # Remove installed files and keep user data
+make package-test  # Build and test all formats on Arch with packaging dependencies
+make clean         # Remove local build output, dist/ and the release archive
 ```
 
+## Automation
+
+### Lua scripts
+
+Try the included [example](packaging/example.lua) with `./buds --script packaging/example.lua --demo`. To load a script whenever the desktop app starts, save it as a `.lua` file in `$XDG_CONFIG_HOME/galaxy-buds-blood/scripts/` (default `~/.config/galaxy-buds-blood/scripts/`) and restart the app. Up to 16 scripts can run. Remove the file and restart to disable it.
+
+```lua
+function on_status(s)
+    if s.left and s.left < 20 then print("Left battery", s.left) end
+    if s.simulated and s.noise == "anc" then command("ambient") end
+end
+```
+
+- `on_status(s)` receives changed status fields such as `model`, `left`, `right`, `cradle`, `noise` and `equalizer`. Missing values are nil.
+- `on_raw(direction, bytes)` receives binary chunks. `on_packet(direction, id, payload)` receives decoded packets. Direction is `"in"` or `"out"`. Only load trusted scripts because device data can be private.
+- `command(name)` queues one action for the desktop app. It returns false when another command is pending. Unknown names raise an error. Use `off`, `anc`, `ambient`, `adaptive`, `ambient-up`, `ambient-down`, `normal`, `bass`, `soft`, `dynamic`, `clear`, `treble`, `noise`, `eq`, `touch`, `edge`, `conversation` or `find`. Remove both earbuds before using `find`.
+
+### D-Bus
+
+Start the desktop app first. Run these commands in another terminal in the same login session. After installation, replace `packaging/buds-control` with `buds-control`.
+
+```sh
+packaging/buds-control status
+packaging/buds-control noise
+packaging/buds-control monitor
+```
+
+The session bus service and interface are both `io.github.blood.GalaxyBuds`. The object path is `/StatusNotifierItem`. `Status()` returns a JSON string, `Action(string)` requests an action and `Changed(string)` signals updated JSON. Check status after sending a request to confirm the change.
+
+```sh
+gdbus call --session --dest io.github.blood.GalaxyBuds \
+  --object-path /StatusNotifierItem --method io.github.blood.GalaxyBuds.Action eq
+```
+
+### Keyboard shortcuts
+
+Open **Advanced settings → Keyboard hotkeys**, choose an action, enter a combination such as `SUPER + SHIFT + N` and apply it. Keep the app running. Approve the desktop portal prompt if shown. If your desktop lacks global shortcut support, bind `buds-control noise` in your desktop settings. Hyprland users can also use [the configuration example](packaging/hyprland.conf) or [the Lua example](packaging/hyprland.lua). Avoid assigning the same combination twice.
+
+## Firmware
+
+**Flashing is experimental and untested on hardware.** An incompatible image or interrupted update can permanently disable the earbuds. Keep both earbuds out of your ears, connected and charged to at least 50%.
+
+Both the desktop app and CLI require a detached Ed25519 signature from a signer you trust. No Samsung key or signatures are bundled. Verification establishes that the configured signer approved the exact file. It cannot establish Samsung provenance on its own. Unsigned catalog downloads are blocked too.
+
+1. Obtain the signer's public key through an independently trusted channel. Save it as `trusted.pem` in `$XDG_CONFIG_HOME/galaxy-buds-blood/firmware/` (default `~/.config/galaxy-buds-blood/firmware/`).
+2. Run `sha256sum firmware.bin`. Save the signer's raw 64-byte Ed25519 signature over the entire file as `<lowercase-sha256>.sig` in the same directory as the key. The digest only identifies the signature file.
+3. Run `./buds --firmware firmware.bin` to check the file offline. A missing or invalid signature blocks installation. The app verifies the bytes again before flashing. If the signer cannot supply a trusted key and signature, use the manufacturer's updater.
+
 ## Limitations and safety
-- Available controls depend on your model and firmware. Tests use simulated devices and recordings from eight models. Hardware testing is limited.
+- Available controls depend on your model and firmware. Eight models have recorded status frames. Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds On have synthetic status tests only. These tests do not establish hardware compatibility.
 - **Remove both earbuds before playing the loud find tone.** If Bluetooth disconnects, the app may fail to stop the tone.
-- **Firmware updates are experimental and untested on hardware.** The app cannot verify authenticity. The wrong firmware or an interrupted update can permanently disable your Buds.
-- **Firmware flashing is experimental and untested on hardware.** File checks cannot verify authenticity. An incorrect or interrupted update can permanently disable your Buds.
 - The app keeps battery and wear history in `$XDG_STATE_HOME/galaxy-buds-blood/` until you delete it. The default path is `~/.local/state/galaxy-buds-blood/`.
-- Battery and wear history stays in `$XDG_STATE_HOME/galaxy-buds-blood/` (default `~/.local/state/galaxy-buds-blood/`) until you delete it.
 
 ## Credits and license
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+prefix="${APPDIR:-$(dirname "$(readlink -f "$0")")}/usr"
+export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$prefix/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+exec "$prefix/bin/galaxy-buds-blood" "$@"

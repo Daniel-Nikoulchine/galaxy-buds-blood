@@ -31,7 +31,7 @@ fn rename_payload(name: str, epoch: u64) -> Vec<u8> {
 
 fn rename_device(d: Device, name: str) -> u8 needs { Linux, Transport, std.sys.Stdio } {
     if identify(name) is .Some(other) && other != d.model {
-        std.sys.Stdio.eprintln("Der Name entspricht einem anderen Buds-Modell.")
+        std.sys.Stdio.eprintln("The name belongs to another Buds model.")
         return 2
     }
     if name.is_empty() || name.len() > 253 { return 2 }
@@ -58,12 +58,12 @@ fn rename_device(d: Device, name: str) -> u8 needs { Linux, Transport, std.sys.S
             if frame.id != 1 || frame.fragment { continue }
             let p = frame.data.view_of()
             if sent && p.len() >= 2 && p[0] == 66 && p[1] == 196 {
-                std.sys.Stdio.eprintln("Name bestätigt.")
+                std.sys.Stdio.eprintln("Name confirmed.")
                 return 0
             }
             let limit = name_limit(p)
             if !sent && limit > 0 {
-                if name.len() >= limit { std.sys.Stdio.eprintln("Name muss kürzer als $limit UTF-8-Bytes sein."); return 2 }
+                if name.len() >= limit { std.sys.Stdio.eprintln("The name must be shorter than $limit UTF-8 bytes."); return 2 }
                 let buf = std.bytes.Bytes.zeroed(64)
                 if Linux.model(d.address, model_name(d.model), mut buf.slice_mut(0,64)) < 0 { return 1 }
                 if Transport.send(rename_payload(name, Linux.epoch())) == 0 { return 1 }
@@ -71,7 +71,7 @@ fn rename_device(d: Device, name: str) -> u8 needs { Linux, Transport, std.sys.S
             }
         }
     }
-    std.sys.Stdio.eprintln("Keine Bestätigung über den SMEP-Kanal.")
+    std.sys.Stdio.eprintln("No confirmation through the SMEP channel.")
     1
 }
 

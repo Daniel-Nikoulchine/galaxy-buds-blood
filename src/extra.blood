@@ -137,10 +137,10 @@ fn counter_key(key: str) -> str {
 
 fn counter_detail(id: str, detail: str) -> str {
     match "$id$detail" {
-        "9001a" => "Wiedergabe", "9001b" => "Pause", "9002a" => "Nächster Titel",
-        "9011a" => "Links", "9011b" => "Rechts", "9011c" => "Beide",
-        "9004a" | "9005a" => "Sprachassistent", "9004b" | "9005b" => "Geräuschverhalten",
-        "9004c" | "9005c" => "Lautstärke", "9004d" | "9005d" => "ANC",
+        "9001a" => "Play media", "9001b" => "Pause", "9002a" => "Play next track",
+        "9011a" => "Left", "9011b" => "Right", "9011c" => "Both",
+        "9004a" | "9005a" => "Voice assistant", "9004b" | "9005b" => "Noise control",
+        "9004c" | "9005c" => "Volume", "9004d" | "9005d" => "ANC",
         _ => detail.clone()
     }
 }
@@ -220,9 +220,9 @@ fn base64(data: [u8], mask: u8) -> str {
 fn both_sides(left: Option<str>, right: Option<str>) -> str {
     let l = left ?? ""
     let r = right ?? ""
-    if l.is_empty() && r.is_empty() { return "Keine Daten gespeichert" }
+    if l.is_empty() && r.is_empty() { return "No data stored" }
     if l == r { return l.clone() }
-    "Links: {0}, Rechts: {1}\t${if left.is_none() { "Getrennt" } else if l.is_empty() { "Keine Daten gespeichert" } else { l }}\t${if right.is_none() { "Getrennt" } else if r.is_empty() { "Keine Daten gespeichert" } else { r }}"
+    "Left: {0}, Right: {1}\t${if left.is_none() { "Disconnected" } else if l.is_empty() { "No data stored" } else { l }}\t${if right.is_none() { "Disconnected" } else if r.is_empty() { "No data stored" } else { r }}"
 }
 
 // Offsets in one earbud's part: key 2, region 22, token 23, vector 55.
@@ -257,9 +257,9 @@ fn finding(p: [u8]) -> Option<Finder> {
 test "usage counters are named, merged and bounded" {
     let list: Vec<(str, str)> = []
     assert usage_report(mut list,[1,80,76,65,89,0,1,1,0,0],false)
-    assert list[0].0 == "EARBUDS_SINGLE_TAP" && list[0].1 == "Wiedergabe: 257"
+    assert list[0].0 == "EARBUDS_SINGLE_TAP" && list[0].1 == "Play media: 257"
     assert usage_report(mut list,[1,57,48,48,49,0,0,0,18,6,97,2,1,98,5,0],true)
-    assert list.len() == 1 && list[0].1 == "Wiedergabe: 258, Pause: 5"
+    assert list.len() == 1 && list[0].1 == "Play media: 258, Pause: 5"
     assert !usage_report(mut list,[1,1],true)
 }
 
@@ -268,14 +268,14 @@ test "SmartThings data is decoded per earbud" {
     bytes[0] = 3
     bytes[1] = 16
     let .Some(none) = finding(bytes) else { assert false; return }
-    assert none.known && !none.linked && none.token == "Keine Daten gespeichert"
+    assert none.known && !none.linked && none.token == "No data stored"
     for i in 0..16 { bytes[4+i] = (i + 1).to_u8() ^ 253 }
     bytes[24] = 7
     bytes[25] = 2
     bytes[26] = 65
     bytes[27] = 66
     let .Some(f) = finding(bytes) else { assert false; return }
-    assert f.linked && f.token == "Links: {0}, Rechts: {1}\tAB\tGetrennt"
+    assert f.linked && f.token == "Left: {0}, Right: {1}\tAB\tDisconnected"
     assert f.secret.contains("AQIDBAUGBwgJCgsMDQ4PEA==") && f.area.contains("\t7\t")
     assert finding(bytes[..40]).is_none()
 }
@@ -360,7 +360,7 @@ fn smep_exchange(d: Device, id: u8, data: [u8]) -> u8 needs { Linux, Transport, 
             std.sys.Stdio.write_out("SMEP id=${frame.id} bytes=${frame.data.len()} payload=${frame.data}\n")?
         }
     }
-    if answers == 0 { std.sys.Stdio.eprintln("Keine SMEP-Antwort."); return 1 }
+    if answers == 0 { std.sys.Stdio.eprintln("No SMEP response."); return 1 }
     0
 }
 
@@ -403,9 +403,9 @@ fn meter(m: Model, p: [u8]) -> Vec<(str, str)> {
     let pos: u64 = if p[0] >= 2 { 4 } else { 2 }
     if p.len() < pos { return [] }
     let list: Vec<(str, str)> = []
-    if pos == 4 { list.push(("Akkukapazität insgesamt", "${signed_word(p,2)} mAh")) }
-    let media: Vec<str> = ["Getrennt", "Getrennt"]
-    let calls: Vec<str> = ["Getrennt", "Getrennt"]
+    if pos == 4 { list.push(("Total battery capacity", "${signed_word(p,2)} mAh")) }
+    let media: Vec<str> = ["Disconnected", "Disconnected"]
+    let calls: Vec<str> = ["Disconnected", "Disconnected"]
     for i in 0..2 {
         if (if i == 0 { p[1] >> 4 } else { p[1] & 15 }) != 1 { continue }
         if p.len() < pos+stride { return [] }
@@ -413,8 +413,8 @@ fn meter(m: Model, p: [u8]) -> Vec<(str, str)> {
         calls[i] = clock(word(p,pos+5))
         pos += stride
     }
-    list.push(("Dauer der Musikwiedergabe (A2DP)", "Links: {0}, Rechts: {1}\t${media[0]}\t${media[1]}"))
-    list.push(("Dauer der Anrufe (eSCO)", "Links: {0}, Rechts: {1}\t${calls[0]}\t${calls[1]}"))
+    list.push(("Music playback usage time (A2DP)", "Left: {0}, Right: {1}\t${media[0]}\t${media[1]}"))
+    list.push(("Call usage time (eSCO)", "Left: {0}, Right: {1}\t${calls[0]}\t${calls[1]}"))
     list
 }
 
@@ -426,6 +426,6 @@ test "metering respects revision, side and millisecond units" {
     p[5] = 232
     p[6] = 3
     let list = meter(.Two,p)
-    assert list[0].1 == "60 mAh" && list[1].1 == "Links: {0}, Rechts: {1}\tGetrennt\t00:00:01"
+    assert list[0].1 == "60 mAh" && list[1].1 == "Left: {0}, Right: {1}\tDisconnected\t00:00:01"
     assert meter(.Two,p[..20]).is_empty()
 }

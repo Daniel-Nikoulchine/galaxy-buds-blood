@@ -1,0 +1,4 @@
+provides=("galaxy-buds-blood=$pkgver")
+conflicts=('galaxy-buds-blood')
+source=("galaxy-buds-blood-$pkgver-linux-x86_64.tar.gz::$url/releases/download/v$pkgver/galaxy-buds-blood-linux-x86_64.tar.gz")
+sha256sums=('@SHA256@')

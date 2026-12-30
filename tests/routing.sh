@@ -24,7 +24,7 @@ BLOOD
 cat > "$dir/package.blood" <<'BLOOD'
 Package {
     name: "buds"
-    version: "0.6.0"
+    version: "0.6.1"
     entry: "buds.main"
     caps: [.Process]
 }

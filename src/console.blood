@@ -100,7 +100,7 @@ extern service ConsoleGtk {
 }
 
 extern service ConsoleBuds {
-    fn text(de: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn text(source: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
     fn monitor_line(outgoing: i32, id: i32, data: [u8], mut out: [u8]) -> i32 = "buds_monitor_line"
     fn parse_message(key: [u8], payload: [u8], mut out: [u8]) -> i32 = "buds_parse_message"
     fn developer_settings(box: u64) = "buds_developer_settings"
@@ -418,11 +418,11 @@ fn con_append_text(text: str) needs { ConsoleGtk, ConsoleCb, ConsoleBuds, std.Un
 
 fn con_field_text(i: i32) -> str {
     match i {
-        0 => "Seriennummer ändern",
-        1 => "DID-Nummer und Farbe ändern",
-        2 => "SKU-Code ändern",
-        3 => "Bluetooth-Adresse des Partners ändern",
-        4 => "Eigene Bluetooth-Adresse ändern",
+        0 => "Change serial number",
+        1 => "Change DID number & color",
+        2 => "Change SKU code",
+        3 => "Change peer Bluetooth address",
+        4 => "Change local Bluetooth address",
         _ => ""
     }
 }
@@ -508,7 +508,7 @@ fn con_armed(button: u64, label: str) -> bool needs { ConsoleGtk, ConsoleBuds, C
         ConsoleGtk.g_object_set_data_full(button, c"label", std.ffi.CStr.as_ptr(con_dup_text(label)), ConsoleCb.con_free_data())
         let _ = ConsoleGtk.g_timeout_add(5000u32, ConsoleCb.disarm(), ConsoleGtk.g_object_ref(button))
     }
-    let text = con_translated(if ready { label } else { "Wirklich ausführen" })
+    let text = con_translated(if ready { label } else { "Really do it" })
     con_set_button_text(button, text)
     ready
 }
@@ -617,7 +617,7 @@ pub fn con_saved_callback(source: u64, result: u64, data: u64) {
                 ConsoleGtk.gtk_label_set_text(st.hint, parts.message)
                 ConsoleGtk.g_error_free(error_ptr)
             } else {
-                let c = con_dup_text("Datei konnte nicht geschrieben werden.")
+                let c = con_dup_text("The file could not be written.")
                 ConsoleGtk.gtk_label_set_text(st.hint, std.ffi.CStr.as_ptr(c))
                 con_free_text(c)
             }
@@ -688,7 +688,7 @@ pub fn con_send_message_callback(button: u64, address: u64) {
         let data = std.bytes.Bytes.zeroed(2001)
         let id = ConsoleBuds.parse_message(typed.view_of(), payload.view_of(), mut data.slice_mut(0, 2001))
         if id < 0 {
-            let message = "${con_translated("ID oder Nutzdaten ungültig.")}"
+            let message = "${con_translated("Invalid ID or payload.")}"
             if st.hint != 0 { con_set_label_text(st.hint, message) }
             return
         }
@@ -798,11 +798,11 @@ pub fn con_write_field_callback(button: u64, index: u64) {
         if entry == 0 { return }
         let text = con_cstr_text(ConsoleGtk.gtk_editable_get_text(entry))
         if text.len().to_i32() != con_field_length(i) {
-            let message = "${con_translated("Erforderliche Zeichenzahl:")} ${con_field_length(i)}"
+            let message = "${con_translated("Required number of characters:")} ${con_field_length(i)}"
             if hs.answer != 0 { con_set_label_text(hs.answer, message) }
             return
         }
-        if !con_armed(button, "Schreiben …") { return }
+        if !con_armed(button, "Write …") { return }
         con_submit_text("${con_field_set(i)} ${text}")
     }
 }
@@ -822,7 +822,7 @@ pub fn con_simple_callback(button: u64, command: u64) {
 pub fn con_power_callback(button: u64, index: u64) {
     provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
         let label = match index {
-            0 => "Neu starten", 1 => "Ruhezustand", 2 => "Ausschalten", _ => ""
+            0 => "Reboot", 1 => "Factory sleep mode", 2 => "Shutdown", _ => ""
         }
         let command = match index {
             0 => "9999", 1 => "004A", 2 => "005B", _ => ""
@@ -850,32 +850,32 @@ pub fn con_hidden_closed_callback(widget: u64, data: u64) {
 
 fn con_action_name(index: i32) -> str {
     match index {
-        0 => "Keine",
-        1 => "Geräuschmodus",
+        0 => "None",
+        1 => "Noise control",
         2 => "Equalizer",
-        3 => "Touchsperre",
-        4 => "Wiedergabe oder Pause",
-        5 => "Nächster Titel",
-        6 => "Vorheriger Titel",
-        7 => "Fenster",
-        8 => "Programm starten",
-        9 => "Umgebung lauter",
-        10 => "Umgebung leiser",
-        11 => "Suchton",
-        12 => "Rand-Doppeltipp",
-        13 => "Gesprächserkennung",
-        14 => "Kopplungsmodus",
-        15 => "Akkuanzeige",
-        16 => "Wiedergabe",
+        3 => "Lock touchpad",
+        4 => "Play/pause media",
+        5 => "Play next track",
+        6 => "Play previous track",
+        7 => "Show/hide manager window",
+        8 => "Run external program",
+        9 => "Ambient volume up",
+        10 => "Ambient volume down",
+        11 => "Start/stop find my earbuds",
+        12 => "Toggle double-edge touch feature",
+        13 => "Conversation detection",
+        14 => "Pairing mode",
+        15 => "Display battery popup",
+        16 => "Play media",
         17 => "Pause",
-        18 => "ANC-Stärke",
-        19 => "ANC mit einem Ohrhörer",
-        20 => "Tastenkombination auslösen",
-        21 => "Umgebung umschalten",
-        22 => "ANC umschalten",
-        23 => "Equalizer umschalten",
-        24 => "Verbinden",
-        _ => "Keine"
+        18 => "Noise cancelling strength",
+        19 => "Noise controls with one earbud",
+        20 => "Press hotkey",
+        21 => "Toggle ambient sound",
+        22 => "Toggle noise cancelling",
+        23 => "Toggle equalizer",
+        24 => "Connect",
+        _ => "None"
     }
 }
 
@@ -904,7 +904,7 @@ fn con_choices_action() -> u64 needs { ConsoleGtk, ConsoleBuds, std.Unsafe } {
 }
 
 fn con_recorder(row: u64, entry: u64) -> u64 needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let button = con_ui_button(row, "Aufnehmen", ConsoleCb.record(), 0)
+    let button = con_ui_button(row, "Record", ConsoleCb.record(), 0)
     let controller = ConsoleGtk.gtk_event_controller_key_new()
     ConsoleGtk.gtk_event_controller_set_propagation_phase(controller, 1)
     let _ = ConsoleGtk.g_signal_connect_key(controller, c"key-pressed", ConsoleCb.recorded(), entry, 0, 0)
@@ -923,7 +923,7 @@ fn con_adapt_drop(drop: u64, spec: u64, entry: u64) needs { ConsoleGtk, ConsoleB
     if next != 0 {
         ConsoleGtk.gtk_widget_set_visible(next, if selected == 20 { 1 } else { 0 })
     }
-    let hint = con_translated(if selected == 20 { "z. B. SUPER + SHIFT + N" } else { "Programm und Argumente" })
+    let hint = con_translated(if selected == 20 { "e.g. SUPER + SHIFT + N" } else { "Program and arguments" })
     let c = con_dup_text(hint)
     ConsoleGtk.gtk_entry_set_placeholder_text(entry, std.ffi.CStr.as_ptr(c))
     con_free_text(c)
@@ -985,7 +985,7 @@ pub fn con_cb_record(button: u64, data: u64) {
     let _ = data
     provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
         ConsoleGtk.gtk_widget_add_css_class(button, c"active")
-        let label = con_translated("Taste drücken …")
+        let label = con_translated("Please enter a key-combination (hold down) …")
         con_set_button_text(button, label)
         let _ = ConsoleGtk.gtk_widget_grab_focus(button)
     }
@@ -998,7 +998,7 @@ pub fn con_cb_recorded(controller: u64, key: u32, code: u32, state: u32, entry: 
         if ConsoleGtk.gtk_widget_has_css_class(button, c"active") == 0 { return 0 }
         if key == 0xff1b {
             ConsoleGtk.gtk_widget_remove_css_class(button, c"active")
-            let label = con_translated("Aufnehmen")
+            let label = con_translated("Record")
             con_set_button_text(button, label)
             return 1
         }
@@ -1027,7 +1027,7 @@ pub fn con_cb_recorded(controller: u64, key: u32, code: u32, state: u32, entry: 
         combo.push(upper)
         con_set_entry_text(entry, combo)
         ConsoleGtk.gtk_widget_remove_css_class(button, c"active")
-        let label = con_translated("Aufnehmen")
+        let label = con_translated("Record")
         con_set_button_text(button, label)
         1
     }
@@ -1093,7 +1093,7 @@ pub fn console_open_abi(address: std.ffi.CStr) {
             if root != 0 { ConsoleGtk.gtk_window_present(root) }
             return
         }
-        let box = con_ui_pane("Entwickleroptionen", 820, 760)
+        let box = con_ui_pane("Developer options", 820, 760)
         let st = con_load_console()
         st.capture = ConsoleGtk.g_byte_array_new()
         st.capture_len = 0
@@ -1105,10 +1105,10 @@ pub fn console_open_abi(address: std.ffi.CStr) {
         ConsoleGtk.g_signal_connect(box, c"destroy", ConsoleCb.pane_closed(), 0, 0, 0)
         let row = ConsoleGtk.gtk_box_new(0, 8)
         ConsoleGtk.gtk_box_append(box, row)
-        con_ui_button(row, "Leeren", ConsoleCb.clear(), 0)
-        con_ui_button(row, "Mitschnitt speichern …", ConsoleCb.save(), 0)
-        con_ui_button(row, "Mitschnitt öffnen …", ConsoleCb.open_file(), 0)
-        let scroll_switch = con_toggle(row, "Mitlaufen", true)
+        con_ui_button(row, "Clear", ConsoleCb.clear(), 0)
+        con_ui_button(row, "Save capture …", ConsoleCb.save(), 0)
+        con_ui_button(row, "Open capture …", ConsoleCb.open_file(), 0)
+        let scroll_switch = con_toggle(row, "Follow", true)
         let sc = ConsoleGtk.gtk_scrolled_window_new()
         ConsoleGtk.gtk_widget_set_vexpand(sc, 1)
         ConsoleGtk.gtk_widget_set_size_request(sc, -1, 260)
@@ -1124,10 +1124,10 @@ pub fn console_open_abi(address: std.ffi.CStr) {
         current.monitor = monitor
         current.scroll_switch = scroll_switch
         con_save_console(current)
-        let card = con_ui_card(box, "Nachricht senden")
+        let card = con_ui_card(box, "Send message")
         row = con_ui_line(card, "ID")
         let id_entry = con_field(row, "96, 0x60, STATUS_UPDATED")
-        row = con_ui_line(card, "Nutzdaten")
+        row = con_ui_line(card, "Command parameter (optional)")
         let data_entry = con_field(row, "01 A0 FF")
         let mac = ConsoleGtk.g_strdup(address)
         let mac_ptr = std.ffi.CStr.as_ptr(mac)
@@ -1136,18 +1136,18 @@ pub fn console_open_abi(address: std.ffi.CStr) {
         row = ConsoleGtk.gtk_box_new(0, 10)
         ConsoleGtk.gtk_widget_add_css_class(row, c"line")
         ConsoleGtk.gtk_box_append(card, row)
-        let reply_switch = con_toggle(row, "Als Antwort", false)
-        let smep_switch = con_toggle(row, "SMEP-Kanal", false)
-        con_ui_button(row, "Senden", ConsoleCb.send_message(), mac_ptr)
-        let hint = con_ui_note(box, "Beliebige Nachrichten können Einstellungen löschen oder die Buds beschädigen.")
-        card = con_ui_card(box, "Zusätzliche Optionen")
-        let option_row = con_ui_line(card, "Paketmonitor beim Start öffnen")
+        let reply_switch = con_toggle(row, "As response", false)
+        let smep_switch = con_toggle(row, "SMEP channel", false)
+        con_ui_button(row, "Send", ConsoleCb.send_message(), mac_ptr)
+        let hint = con_ui_note(box, "Arbitrary messages can erase settings or damage the earbuds.")
+        card = con_ui_card(box, "Additional options")
+        let option_row = con_ui_line(card, "Open packet monitor at startup")
         let key = con_dup_text("console")
         let _ = ConsoleBuds.ui_selector(option_row, key, 0)
         con_free_text(key)
         ConsoleBuds.developer_settings(card)
-        con_action_row(card, 3, "Tray · Mittelklick")
-        con_action_row(card, 4, "Tray · Rechtsklick")
+        con_action_row(card, 3, "Tray · Middle click")
+        con_action_row(card, 4, "Tray · Right click")
         let done = con_load_console()
         done.id_entry = id_entry
         done.data_entry = data_entry
@@ -1170,24 +1170,24 @@ pub fn console_hidden_open_abi() {
             ConsoleGtk.gtk_window_present(ConsoleGtk.gtk_widget_get_root(existing.hidden_box))
             return
         }
-        let box = con_ui_pane("Versteckte Systemeinstellungen", 680, 700)
+        let box = con_ui_pane("Hidden system settings", 680, 700)
         ConsoleGtk.g_signal_connect(box, c"destroy", ConsoleCb.hidden_closed(), 0, 0, 0)
         let hs = con_load_hidden()
         hs.hidden_box = box
         con_save_hidden(hs)
-        con_ui_hint(box, "Vorsicht",
-            "Einige Änderungen auf dieser Seite lassen sich auch durch Zurücksetzen nicht rückgängig machen. Notiere die alten Werte, bevor du etwas schreibst.")
-        con_ui_hint(box, "Zielgerät",
-            "Befehle gelten nur für den gerade verbundenen Ohrhörer. Lege den anderen ins Ladeetui und schließe es, um einen bestimmten zu ändern.")
+        con_ui_hint(box, "Proceed with caution",
+            "Some changes made on this page cannot be restored by a factory reset. Not all models support these settings.")
+        con_ui_hint(box, "Target device",
+            "Commands affect only the currently connected earbud. To change a specific one, put the other in the case and close it.")
         let card = con_group(box)
-        let row = con_ui_line(card, "UART-Port\nSchaltet zur Fehlersuche vorübergehend den physischen UART-Port auf der Platine ein")
+        let row = con_ui_line(card, "Enable UART port\nTemporarily enables the physical UART port on the PCB of the current target device for debugging purposes")
         con_ui_button(row, "Status", ConsoleCb.simple(), 0)
-        con_ui_button(row, "Ein", ConsoleCb.simple(), 1)
-        con_ui_button(row, "Aus", ConsoleCb.simple(), 2)
-        let power_row = con_ui_line(card, "Energiemenü\nDen aktuellen Ohrhörer ausschalten, neu starten oder in den Ruhezustand versetzen")
-        con_ui_button(power_row, "Neu starten", ConsoleCb.power(), 0)
-        con_ui_button(power_row, "Ruhezustand", ConsoleCb.power(), 1)
-        con_ui_button(power_row, "Ausschalten", ConsoleCb.power(), 2)
+        con_ui_button(row, "On", ConsoleCb.simple(), 1)
+        con_ui_button(row, "Off", ConsoleCb.simple(), 2)
+        let power_row = con_ui_line(card, "Power menu\nShutdown, reboot or put the current target device to sleep")
+        con_ui_button(power_row, "Reboot", ConsoleCb.power(), 0)
+        con_ui_button(power_row, "Factory sleep mode", ConsoleCb.power(), 1)
+        con_ui_button(power_row, "Shutdown", ConsoleCb.power(), 2)
         card = con_group(box)
         let values: [u64; 5] = [0, 0, 0, 0, 0]
         let writes: [u64; 5] = [0, 0, 0, 0, 0]
@@ -1197,17 +1197,17 @@ pub fn console_hidden_open_abi() {
             let value_entry = con_field(field_row, "")
             ConsoleGtk.gtk_entry_set_max_length(value_entry, con_field_length(index))
             values[i] = value_entry
-            con_ui_button(field_row, "Lesen", ConsoleCb.read_field(), i)
-            let write_button = con_ui_button(field_row, "Schreiben …", ConsoleCb.write_field(), i)
+            con_ui_button(field_row, "Read", ConsoleCb.read_field(), i)
+            let write_button = con_ui_button(field_row, "Write …", ConsoleCb.write_field(), i)
             ConsoleGtk.gtk_widget_set_sensitive(write_button, 0)
             writes[i] = write_button
         }
         card = con_group(box)
-        let terminal_row = con_ui_line(card, "Terminal für versteckte Befehle\nSendet eigene AT-Befehle an den aktuellen Ohrhörer")
+        let terminal_row = con_ui_line(card, "Hidden command terminal\nSend custom AT commands to the current target device")
         let command_entry = con_field(terminal_row, "F012")
         ConsoleGtk.g_signal_connect(command_entry, c"activate", ConsoleCb.send_command(), 0, 0, 0)
-        con_ui_button(terminal_row, "Senden", ConsoleCb.send_command(), 0)
-        let answer = con_ui_note(card, "Noch keine Antwort")
+        con_ui_button(terminal_row, "Send", ConsoleCb.send_command(), 0)
+        let answer = con_ui_note(card, "No response yet")
         ConsoleGtk.gtk_label_set_selectable(answer, 1)
         let done = con_load_hidden()
         done.hidden_box = box

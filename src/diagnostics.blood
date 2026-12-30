@@ -1,25 +1,25 @@
 namespace buds
 
 fn fit_result(value: u8) -> str {
-    match value { 0 => "Schlechter Sitz", 1 => "Guter Sitz", _ => "Test fehlgeschlagen" }
+    match value { 0 => "Bad fit", 1 => "Good fit", _ => "Test failed" }
 }
 
 fn self_test(data: [u8]) -> str {
-    if data.len() < 4 { return "Unvollständige Antwort" }
+    if data.len() < 4 { return "Incomplete response" }
     let checks: Vec<str> = [
-        "Hardware", "Software", "Touch-Firmware", "Seriennummer L", "Seriennummer R",
-        "Bluetooth L", "Bluetooth R", "Beschleunigung L/X", "Beschleunigung L/Y",
-        "Beschleunigung L/Z", "Beschleunigung R/X", "Beschleunigung R/Y", "Beschleunigung R/Z",
-        "Näherung L", "Näherung R", "Temperatur L", "Temperatur R", "Ladung L", "Spannung L",
-        "Strom L", "Ladung R", "Spannung R", "Strom R", "Hall-Sensor L", "Hall-Sensor R"
+        "Hardware", "Software", "Touch firmware", "Serial number L", "Serial number R",
+        "Bluetooth L", "Bluetooth R", "Acceleration L/X", "Acceleration L/Y",
+        "Acceleration L/Z", "Acceleration R/X", "Acceleration R/Y", "Acceleration R/Z",
+        "Proximity L", "Proximity R", "Temperature L", "Temperature R", "Charge L", "Voltage L",
+        "Current L", "Charge R", "Voltage R", "Current R", "Hall sensor L", "Hall sensor R"
     ]
     let errors: Vec<str> = []
     for i in 0..checks.len() {
         if ((data[i / 8].to_u64() >> (i % 8)) & 1) != 0 { errors.push(checks[i].clone()) }
     }
-    if errors.is_empty() { return "Keine Probleme erkannt" }
+    if errors.is_empty() { return "All checks have passed" }
     let list = std.text.join(errors, ", ")
-    "Fehler bei $list"
+    "Failed checks: $list"
 }
 
 fn ascii(data: [u8]) -> str {
@@ -53,7 +53,7 @@ fn sensor(data: [u8], base: u64, right: bool) -> str {
     let temp = decimal(reading, 10)
     let offset = base + (if right { 45 } else { 39 })
     if signed_word(data, offset + 2) == 0 && signed_word(data, offset + 4) == 0 {
-        if reading == 0 { return "Keine Messwerte" }
+        if reading == 0 { return "No readings" }
         return "$temp °C"
     }
     let volts = decimal(signed_word(data, offset + 2), 100)
@@ -98,15 +98,15 @@ fn Info.decode(mut info: Info, m: Model, id: u8, data: [u8]) {
             info.sku = ascii(data[..14])
             if data.len() >= 28 { info.sku_right = ascii(data[14..28]) }
         },
-        41 if data.len() >= 22 => info.serial = "Links: {0}, Rechts: {1}\t${ascii(data[..11])}\t${ascii(data[11..22])}",
+        41 if data.len() >= 22 => info.serial = "Left: {0}, Right: {1}\t${ascii(data[..11])}\t${ascii(data[11..22])}",
         205 if data.len() >= 20 => { info.case_serial = ascii(data[9..20]); info.case_version = ascii(data[..9]) },
-        148 if data.len() >= 4 => info.battery_type = "Links: {0}, Rechts: {1}\t${ascii(data[..2])}\t${ascii(data[2..4])}",
+        148 if data.len() >= 4 => info.battery_type = "Left: {0}, Right: {1}\t${ascii(data[..2])}\t${ascii(data[2..4])}",
         40 => info.build_text = ascii(data),
         38 if data.len() >= 2 => {
             let value = if m == .Buds { data[0] } else { data[1] }
             info.hardware = "rev${value >> 4}.${value & 15}"
             let at: u64 = if m == .Buds { 5 } else if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On { 23 } else { 6 }
-            if data.len() >= at + 12 { info.address = "Lokale Adresse: {0}, Partneradresse: {1}\t${mac(data[at..at+6])}\t${mac(data[at+6..at+12])}" }
+            if data.len() >= at + 12 { info.address = "Local address: {0}, Peer address: {1}\t${mac(data[at..at+6])}\t${mac(data[at+6..at+12])}" }
             if m == .Buds { if data.len() > 4 { info.touch_version = hex_byte(data[4]) }; return }
             let length: u64 = if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On { 20 } else { 3 }
             if data.len() > length + 2 { info.touch_version = hex_byte(data[length+2]) }
@@ -124,10 +124,10 @@ fn Info.decode(mut info: Info, m: Model, id: u8, data: [u8]) {
 }
 
 test "diagnostics handle signed sensor readings and report individual failures" {
-    assert self_test([0, 0, 0, 0]) == "Keine Probleme erkannt"
-    assert self_test([1, 0, 0, 1]) == "Fehler bei Hardware, Hall-Sensor R"
+    assert self_test([0, 0, 0, 0]) == "All checks have passed"
+    assert self_test([1, 0, 0, 1]) == "Failed checks: Hardware, Hall sensor R"
     let bytes = Vec.filled<u8>(54, 0)
-    assert sensor(bytes, 3, true) == "Keine Messwerte"
+    assert sensor(bytes, 3, true) == "No readings"
     bytes[38] = 241
     assert sensor(bytes, 3, false) == "24,1 °C"
     bytes[44] = 149

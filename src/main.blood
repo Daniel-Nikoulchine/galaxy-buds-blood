@@ -9,9 +9,25 @@ fn address_of(devices: Vec<Device>, target: Option<u64>) -> str {
     if target is .Some(i) && i < devices.len() { devices[i].address.clone() } else { "" }
 }
 
-fn preferred_index(devices: Vec<Device>) -> u64 needs { Linux } {
-    for i in 0..devices.len() { if Linux.preferred(devices[i].address) == 1 { return i } }
-    0
+fn device_index(devices: Vec<Device>, address: str) -> Option<u64> {
+    for i in 0..devices.len() {
+        if devices[i].address == address { return .Some(i) }
+    }
+    .None
+}
+
+fn preferred_index(devices: Vec<Device>) -> Option<u64> needs { Linux } {
+    if devices.len() == 1 { return .Some(0) }
+    for i in 0..devices.len() {
+        if Linux.preferred(devices[i].address) == 1 { return .Some(i) }
+    }
+    .None
+}
+
+fn remap_target(devices: Vec<Device>, address: str, mut retry: u64) -> Option<u64> {
+    let target = device_index(devices, address)
+    if target.is_none() { retry = 0 }
+    target
 }
 
 fn load_curves(mut s: Session) needs { Linux } {
@@ -39,7 +55,7 @@ fn curve_active() -> bool needs { Linux } {
 
 fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Transport, std.sys.Process, std.sys.Stdio } {
     if Linux.init(theme()) == 0 {
-        std.sys.Stdio.eprintln("Kein grafischer Desktop verfügbar.")
+        std.sys.Stdio.eprintln("No graphical desktop available.")
         return 1
     }
     let devices: Vec<Device> = if session.link == .Demo { [] } else { scan(mut session) }
@@ -52,8 +68,7 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
     let target: Option<u64> = .None
     let retry: u64 = 0
     load_curves(mut session)
-    if session.link != .Demo && !devices.is_empty() {
-        let chosen = preferred_index(devices)
+    if session.link != .Demo && preferred_index(devices) is .Some(chosen) {
         session.apply(.Connect(chosen), devices, Linux.now())
         target = .Some(chosen)
     }
@@ -98,7 +113,11 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
         } else if event == -2 { Linux.hide(0) }
         else if event == -28 { Linux.hide(if Linux.visible() == 1 && Linux.tray() == 1 { 1 } else { 0 }) }
         else if event == -9 && Linux.tray() == 1 { Linux.hide(1) }
-        else if event == -6 && !devices.is_empty() && session.link == .Idle { selected = .Some(.Connect(target ?? preferred_index(devices))) }
+        else if event == -6 && !devices.is_empty() && session.link == .Idle {
+            if target is .Some(i) { selected = .Some(.Connect(i)) }
+            else if preferred_index(devices) is .Some(i) { selected = .Some(.Connect(i)) }
+            else { selected = .Some(.Navigate(.Devices)); Linux.hide(0) }
+        }
         else if event == -20 {
             let buf = std.bytes.Bytes.zeroed(2200)
             let count = Linux.terminal(mut buf.slice_mut(0, 2200))
@@ -114,7 +133,7 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
         else if event == -11 { selected = .Some(.Scan) }
         else if event == -50 || event == -51 {
             if session.link == .Live { selected = .Some(.Maintenance(if event == -50 { 0 } else { 1 })) }
-            else { session.warning = "Dafür müssen echte Ohrhörer verbunden sein." }
+            else { session.warning = "This needs real earbuds to be connected." }
         }
         else if event < 0 { selected = shortcut(session, event) }
         else if queued != 0 && session.pending == 0 && now >= last_script + 500 {
@@ -156,7 +175,7 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
                 else {
                     routes = route_audio(address_of(devices, target))
                     session.routed = !routes.is_empty()
-                    session.warning = if session.routed { "" } else { "Keine passende Stereo-Wiedergabe gefunden." }
+                    session.warning = if session.routed { "" } else { "No matching stereo playback found." }
                 }
             }
             if action is .Maintenance(kind) && session.link == .Live && target is .Some(i) {
@@ -169,18 +188,18 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             if action is .Hide { Linux.hide(1) }
             if action is .Autostart {
                 let wanted: i32 = if Linux.autostart(-1) == 1 { 0 } else { 1 }
-                if Linux.autostart(wanted) < 0 { session.warning = "Autostart konnte nicht geändert werden." }
+                if Linux.autostart(wanted) < 0 { session.warning = "Autostart could not be changed." }
             }
             if action is .Center && session.orientation is .Some(q) { Linux.pose(q[0],q[1],q[2],q[3],1) }
             session.apply(action, devices, now)
             if action is .Slot(_) | .Band { .. } { store_curves(session, true) }
             if action is .Send(cmd) && cmd.id == 134 { Linux.keep("curve", "0") }
+            let had_target = target.is_some() || !resume.is_empty()
             if action is .Scan | .Disconnect | .Remove(_) | .Navigate(.Devices) {
                 let current = address_of(devices, target)
                 devices = scan(mut session)
                 rebuild = true
-                target = .None
-                for i in 0..devices.len() { if devices[i].address == current { target = .Some(i) } }
+                target = remap_target(devices, current, mut retry)
             }
             if action is .Scan && !resume.is_empty() {
                 for i in 0..devices.len() {
@@ -190,16 +209,14 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
                 }
                 resume = ""
             }
-            // The first device that shows up is connected right away.
-            if action is .Scan && session.link == .Idle && target.is_none() && !devices.is_empty() {
-                let first = preferred_index(devices)
+            if action is .Scan && session.link == .Idle && !had_target && preferred_index(devices) is .Some(first) {
                 target = .Some(first)
                 session.apply(.Connect(first), devices, now)
             }
         }
         if session.link == .Idle && target.is_some() && (before is .Live | .Connecting) {
             retry = now + 15000
-            session.warning.push(" Neuer Versuch in 15 Sekunden.")
+            session.warning.push(" Retrying in 15 seconds.")
         }
         let address = address_of(devices, target)
         if before == .Live && session.link != .Live && !known.is_empty() { record_end(known) }
@@ -207,13 +224,13 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
         if session.keepalive == 0 { session.routed = false; restore_routes(mut routes); Linux.spatial(0); Linux.unpose() }
         else {
             let filter = Linux.spatial(1)
-            if filter == 0 { session.warning = "PipeWire-Filter nicht verfügbar." }
+            if filter == 0 { session.warning = "PipeWire filter unavailable." }
             if lost || filter == 2 {
                 // The old links are gone together with the old filter.
                 routes.clear()
                 if session.routed {
                     session.routed = false
-                    session.warning = "PipeWire wurde neu gestartet. Schalte das systemweite 360-Audio wieder ein."
+                    session.warning = "PipeWire was restarted. Turn system-wide 360 audio on again."
                 }
             }
         }
@@ -227,7 +244,7 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             Linux.tools(7,address)
             if custom_eq(session.status.model) && curve_active() { session.apply(.Slot(session.slot), devices, now) }
             if console { console = false; Linux.tools(3,address) }
-            Linux.notify("${model_name(session.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Etui ${charge(b.cradle)}")
+            Linux.notify("${model_name(session.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Case ${charge(b.cradle)}")
         }
         publish(mut session, address)
         // A dragged slider or an open list keeps its page until it is released.
@@ -253,14 +270,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if args.is_empty() { return run(idle(), false) }
         if args.len() == 1 && args[0] == "--demo" { return run(demo(), false) }
         if args.len() == 3 && (args[0] == "--decode" || args[0] == "--replay") {
-            let .Some(model) = identify(args[1]) else { std.sys.Stdio.eprintln("Unbekanntes Modell."); return 2 }
+            let .Some(model) = identify(args[1]) else { std.sys.Stdio.eprintln("Unknown model."); return 2 }
             let bytes = std.sys.Fs.read(args[2])?
             let s = Session { status: Status { model } }
             let frames = s.stream.feed(model == .Buds, bytes)
             Linux.on_data(0,0,bytes)
             for frame in frames { Transport.notice(false,frame); s.ingest(frame, 0) }
             Linux.changed(report(s))
-            if !s.status.ready { std.sys.Stdio.eprintln("Kein vollständiger Gerätestatus gefunden."); return 1 }
+            if !s.status.ready { std.sys.Stdio.eprintln("No complete device status found."); return 1 }
             if args[0] == "--replay" {
                 s.link = .Demo
                 return run(move s, false)
@@ -270,26 +287,34 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         }
         if args.len() == 2 && args[0] == "--inspect" {
             let raw = std.sys.Fs.read(args[1])?
-            let parser = Stream { alternative: !raw.is_empty() && raw[0] == 252 }
-            let frames = parser.feed(!raw.is_empty() && raw[0] == 254, raw)
+            let start = recording_start(raw)
+            let marker = if start < raw.len() { raw[start] } else { 0 }
+            let parser = Stream { alternative: marker == 252 }
+            let frames = parser.feed(marker == 254, raw[start..])
+            if start != 0 { std.sys.Stdio.write_out("skipped=$start\n")? }
             for packet in frames {
                 std.sys.Stdio.write_out("id=${packet.id} fragment=${packet.fragment} bytes=${packet.data.len()} payload=${packet.data}\n")?
             }
-            std.sys.Stdio.write_out("verworfen=${parser.rejected} unvollständig=${parser.pending.len()}\n")?
+            std.sys.Stdio.write_out("rejected=${parser.rejected} incomplete=${parser.pending.len()}\n")?
             if frames.is_empty() || parser.rejected != 0 || !parser.pending.is_empty() { return 1 }
             return 0
         }
         if (args.len() == 2 && args[0] == "--firmware") ||
             (args.len() == 5 && args[0] == "--device" && args[2] == "--flash" && args[4] == "--confirm") {
             let file = std.sys.Fs.read(if args.len() == 2 { args[1] } else { args[3] })?
-            let .Some(image) = parse_image(file) else { std.sys.Stdio.eprintln("Ungültige Firmware oder Segment-CRC."); return 1 }
-            let .Some(model) = image_model(file) else { std.sys.Stdio.eprintln("Modellkennung nicht eindeutig."); return 1 }
-            std.sys.Stdio.write_out("${model_name(model)} · ${image.parts.len()} Segmente · ${file.len()} Bytes\n")?
+            let .Some(image) = parse_image(file) else { std.sys.Stdio.eprintln("Invalid firmware or segment CRC."); return 1 }
+            let .Some(model) = image_model(file,image) else { std.sys.Stdio.eprintln("Model identifier is ambiguous."); return 1 }
+            std.sys.Stdio.write_out("${model_name(model)} · segments=${image.parts.len()} · ${file.len()} bytes\n")?
+            if Linux.verify_firmware(file) != 1 {
+                std.sys.Stdio.eprintln("Firmware blocked. Missing or invalid Ed25519 signature or trusted key. See the firmware section in README.md.")
+                return 1
+            }
+            std.sys.Stdio.write_out("Signature verified against your configured key.\n")?
             if args.len() == 2 { return 0 }
             let .Some(list) = paired() else { return 1 }
             let n = device_number(list,args[1])
             if n == 0 || n > list.len() || list[n-1].model != model {
-                std.sys.Stdio.eprintln("Geräteauswahl passt nicht zur Firmware.")
+                std.sys.Stdio.eprintln("The selected device does not match the firmware.")
                 return 2
             }
             return flash(list[n-1], image, file)
@@ -316,4 +341,20 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         }
         cli(args)?
     }
+}
+
+test "auto-connect needs a unique choice and retry follows the address" {
+    let devices: Vec<Device> = [
+        Device { address: "mock-a", name: "Galaxy Buds2", model: .Two },
+        Device { address: "mock-b", name: "Galaxy Buds2", model: .Two }
+    ]
+    provide { Linux } {
+        assert preferred_index([]).is_none()
+        assert preferred_index(devices).is_none()
+        assert preferred_index(devices.slice(1,2)) == .Some(0)
+    }
+    let retry: u64 = 15000
+    assert remap_target(devices,"mock-b",mut retry) == .Some(1) && retry == 15000
+    assert remap_target(devices.slice(1,2),"mock-b",mut retry) == .Some(0) && retry == 15000
+    assert remap_target(devices.slice(0,1),"mock-b",mut retry).is_none() && retry == 0
 }

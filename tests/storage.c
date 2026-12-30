@@ -68,10 +68,22 @@ static void compat_test(void) {
 int main(void) {
   const char *address = "00:11:22:33:44:55";
   char out[1024] = {0};
+  g_unsetenv("FLATPAK_ID");
   assert(buds_autostart(-1) == 0);
+  g_autofree char *image = g_build_filename(g_get_user_config_dir(), "Test Buds.AppImage", NULL);
+  g_mkdir_with_parents(g_get_user_config_dir(), 0700);
+  assert(g_file_set_contents(image, "", 0, NULL));
+  g_setenv("APPIMAGE", image, TRUE);
   assert(buds_autostart(1) == 1);
   assert(buds_autostart(-1) == 1);
+  g_autofree char *entry = g_build_filename(g_get_user_config_dir(), "autostart", "galaxy-buds-blood.desktop", NULL);
+  g_autofree char *contents = NULL;
+  assert(g_file_get_contents(entry, &contents, NULL, NULL) && strstr(contents, image));
+  g_unsetenv("APPIMAGE");
   assert(buds_autostart(0) == 0);
+  g_setenv("FLATPAK_ID", "test", TRUE);
+  assert(buds_autostart(1) == -1);
+  g_unsetenv("FLATPAK_ID");
   assert(buds_model(address, 17, "Galaxy Buds2", 12, out, sizeof(out)) == 0);
   assert(buds_model(address, 17, "", 0, out, sizeof(out)) == 12);
   assert(!memcmp(out, "Galaxy Buds2", 12));

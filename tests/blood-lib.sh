@@ -16,7 +16,7 @@ fi
 cat > "$1/package.blood" <<'BLOOD'
 Package {
     name: "buds"
-    version: "0.6.0"
+    version: "0.6.1"
     caps: [.Env, .Fs]
     ffi: .Some { value: Ffi { symbols: ["buds_*", "lua_*", "luaL_*", "luaopen_*", "gtk_*", "g_*", "gdk_*", "cairo_*", "json_*", "desktop_event", "media", "pref", "levels", "keys_*", "action_*", "tools_action", "chart_*", "console_*", "hidden_open", "pair_open", "popup_*", "compat_*", "socket", "connect", "send", "recv", "close", "poll", "getsockopt", "sdp_*", "str2ba"] } }
 }

@@ -34,6 +34,7 @@ struct Session {
     restore_spatial: u8 = 0
     orientation: Option<[i64; 4]> = .None
     pending: u8 = 0
+    pending_data: Vec<u8> = []
     warning: str = ""
     confirm_reset: bool = false
     metering: Vec<(str, str)> = []
@@ -82,7 +83,12 @@ fn Session.ingest(mut s: Session, packet: Packet, now: u64) -> bool {
                 if count >= 256 { s.history = s.history.slice(1, count) }
                 s.history.push(Sample { elapsed: (now - s.started) / 1000, battery: b })
             }
-            if packet.id == 97 { s.pending = 0; s.warning = "" }
+            if packet.id == 97 && s.pending != 0 && !s.pending_data.is_empty() {
+                // A full report confirms a change only if applying it again changes nothing.
+                let expected = s.status
+                expected.ack(s.pending, s.pending_data)
+                if expected == s.status { s.pending = 0; s.warning = "" }
+            }
         },
         66 if !p.is_empty() => {
             s.status.ack(p[0], p[1..])
@@ -108,17 +114,17 @@ fn Session.ingest(mut s: Session, packet: Packet, now: u64) -> bool {
         27 | 73 | 100 => s.status.ack(packet.id,p),
         64 | 71 => { let _ = usage_report(mut s.usage, p, packet.id == 71) },
         163 => s.status.ack(162,p),
-        172 if !p.is_empty() => s.find_text = if p[0] == 0 { "Suchdaten gelöscht." } else { "Löschen fehlgeschlagen." },
+        172 if !p.is_empty() => s.find_text = if p[0] == 0 { "Configuration overwritten" } else { "Erasing failed." },
         173 => {
             s.confirm_clear = false
             s.finding_revision = 255
-            let .Some(found) = finding(p) else { s.find_text = "Unvollständige Konfiguration"; return true }
+            let .Some(found) = finding(p) else { s.find_text = "Incomplete configuration"; return true }
             s.find_text = ""
             s.finder = found
             // Only a complete configuration may be overwritten.
             if p[1] == 17 && p[0] <= 4 { s.finding_revision = p[0] }
         },
-        80 if !p.is_empty() => s.warning = "Zurücksetzen · Geräteantwort {0}\t${p[0]}",
+        80 if !p.is_empty() => s.warning = "Reset · device response {0}\t${p[0]}",
         161 => s.ringing = 0,
         34 | 38 | 40 | 41 | 148 | 205 | 158 | 171 => {
             s.info.decode(s.status.model, packet.id, p)
@@ -161,7 +167,7 @@ fn Session.write_as(mut s: Session, cmd: Packet, reply: bool) needs { Transport 
         if s.status.model == .Buds { frame[1] = 1 } else { frame[2] = frame[2] | 16 }
     }
     if frame.is_empty() || Transport.send(frame) == 0 {
-        s.close("Senden fehlgeschlagen. Verbinde die Buds erneut.")
+        s.close("Sending failed. Reconnect the earbuds.")
     }
 }
 
@@ -170,8 +176,8 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
     if s.link == .Connecting {
         let state = Transport.state()
         if state < 0 || now > s.deadline {
-            s.close(if state == -1 { "Bluetooth-Dienst nicht erreichbar. Öffne das Ladeetui und prüfe die Verbindung." }
-                else { "Verbindung fehlgeschlagen. Schließe andere Buds-Apps und versuche es erneut." })
+            s.close(if state == -1 { "Bluetooth service not reachable. Open the case and check the connection." }
+                else { "Connection failed. Close other Buds apps and try again." })
             return true
         }
         if state != 2 { return false }
@@ -185,7 +191,7 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
         let n = Transport.receive(mut buf.slice_mut(0, 4096))
         if n == 0 { break }
         if n < 0 {
-            s.close("Bluetooth-Verbindung getrennt.")
+            s.close("Connection lost")
             return true
         }
         let frames = s.stream.feed(s.status.model == .Buds, buf.view_range(0, n.to_u64()))
@@ -201,7 +207,7 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
         }
     }
     if !s.status.ready && now > s.deadline {
-        s.close("Die Buds haben keinen Gerätestatus gesendet. Öffne das Etui und verbinde sie erneut.")
+        s.close("The earbuds did not send a status. Open the case and connect again.")
         return true
     }
     if s.keepalive != 0 && now >= s.keepalive {
@@ -211,8 +217,7 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
     }
     if s.hidden_at != 0 && now >= s.hidden_at {
         s.hidden_at = 0
-        let queue = s.hidden_queue.clone()
-        s.hidden_queue = []
+        let queue = std.mem.take(mut s.hidden_queue)
         for data in queue {
             s.write(Packet { id: 19, data: data.clone() })
             if s.link == .Idle { return true }
@@ -224,7 +229,7 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
         if s.link == .Idle { return true }
     }
     if s.pending != 0 && now > s.deadline {
-        s.warning = "Keine Bestätigung erhalten. Prüfe die Einstellung an den Buds."
+        s.warning = "No confirmation received. Check the setting on the earbuds."
         s.pending = 0
         dirty = true
     }
@@ -236,13 +241,13 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
     if s.fitting != 0 && now > s.fitting {
         s.write(setting(157, 0))
         s.fitting = 0
-        s.info.fit_left = "Keine Antwort"
-        s.info.fit_right = "Keine Antwort"
+        s.info.fit_left = "No response from earbuds"
+        s.info.fit_right = "No response from earbuds"
         dirty = true
     }
     if s.testing != 0 && now > s.testing {
         s.testing = 0
-        s.info.test_result = "Keine Antwort"
+        s.info.test_result = "No response from earbuds"
         dirty = true
     }
     dirty
@@ -251,10 +256,18 @@ fn Session.receive(mut s: Session, now: u64) -> bool needs { Transport } {
 fn Session.send_curve(mut s: Session, now: u64) needs { Transport } {
     s.write(curve_command(s.curves.slice(s.slot * 9, s.slot * 9 + 9)))
     if s.link == .Idle { return }
-    s.pending = 134
+    s.send_setting(setting(134, if s.status.model == .On { 6 } else { 7 }), now)
+}
+
+fn Session.send_setting(mut s: Session, cmd: Packet, now: u64) needs { Transport } {
+    s.pending = cmd.id
+    // Unknown commands and no-op writes need an explicit reply.
+    let expected = s.status
+    expected.ack(cmd.id, cmd.data)
+    s.pending_data = if expected != s.status { cmd.data.clone() } else { [] }
     s.deadline = now + 3000
     s.warning = ""
-    s.write(setting(134, if s.status.model == .On { 6 } else { 7 }))
+    s.write(cmd)
 }
 
 fn can_pair(m: Model) -> bool { m is .Buds | .Plus | .Live | .Pro | .Two | .Three | .Four }
@@ -295,12 +308,7 @@ fn Session.apply(mut s: Session, action: Action, devices: Vec<Device>, now: u64)
             }
             if page == .Details && s.status.ready { s.apply(.ReadInfo, devices, now) }
         },
-        .Send(cmd) => {
-            s.pending = cmd.id
-            s.deadline = now + 3000
-            s.warning = ""
-            s.write(cmd)
-        },
+        .Send(cmd) => s.send_setting(cmd, now),
         .AskRemove(index) => s.asking = index,
         .Remove(_) => s.asking = 0,
         .Band { index, value } => {
@@ -329,7 +337,7 @@ fn Session.apply(mut s: Session, action: Action, devices: Vec<Device>, now: u64)
             s.confirm_clear = false
             s.write(clear_finding(s.finding_revision))
             s.finding_revision = 255
-            s.find_text = "Löschung angefordert …"
+            s.find_text = "Erase requested …"
         },
         .ConfirmReset => s.confirm_reset = true,
         .CancelReset => s.confirm_reset = false,
@@ -338,7 +346,7 @@ fn Session.apply(mut s: Session, action: Action, devices: Vec<Device>, now: u64)
             s.confirm_reset = false
             s.write(Packet { id: 80 })
             // A failed write closes the session and explains why.
-            if s.link != .Idle { s.warning = "Werkseinstellungen angefordert." }
+            if s.link != .Idle { s.warning = "Factory reset requested." }
         },
         .Ring => {
             if can_ring(s.status.battery) {

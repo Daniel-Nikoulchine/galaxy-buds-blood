@@ -1,0 +1,15 @@
+makedepends=('clang' 'pkgconf' 'python')
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver-source.tar.gz"
+        'https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz')
+sha256sums=('@SHA256@'
+            '0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84')
+
+build() {
+    cd "$srcdir/$pkgname"
+    PATH="$srcdir:$PATH" make
+}
+
+check() {
+    cd "$srcdir/$pkgname"
+    PATH="$srcdir:$PATH" make check
+}

@@ -32,47 +32,47 @@ pub fn defaults() needs { Settings } {
     default_setting(c"angle", 30)
     default_setting(c"popuppos", 5)
     default_setting(c"ambience", 12)
-    default_setting(c"language", Settings.get("english"))
+    default_setting(c"language", if Settings.has(c"english") != 0 { Settings.get("english") } else { 1 })
     default_setting(c"context", 7)
     default_setting(c"accent", 3)
 }
 
 fn appearance(box: u64) needs { Settings } {
     theme_rows(box, true)
-    Settings.colors(box, c"Farbe der Ohrhörer überschreiben\nDie angezeigte Farbe der Ohrhörer in der App ändern", if Settings.get("lineart") == 0 { 1 } else { 0 })
-    Settings.setting(box, c"!lineart", c"Realistische Bilder der Ohrhörer verwenden\nZeigt realistische Bilder in der Farbe deiner Ohrhörer, sofern unterstützt", c"", 1)
-    Settings.setting(box, c"!norail", c"Navigationsleiste\nDie Navigation am linken Rand ein- oder ausblenden", c"", 1)
+    Settings.colors(box, c"Earbud color override\nChange the displayed color of your earbuds in the app", if Settings.get("lineart") == 0 { 1 } else { 0 })
+    Settings.setting(box, c"!lineart", c"Use realistic earbud images\nDisplay realistic & color-aware images of your earbuds, if they support it", c"", 1)
+    Settings.setting(box, c"!norail", c"Navigation sidebar\nShow or collapse the navigation buttons on the left hand side", c"", 1)
 }
 
 fn tray_settings(box: u64) needs { Settings } {
-    Settings.setting(box, c"closetray", c"In Taskleiste minimieren\nIn den Hintergrund versetzen statt die App zu beenden", c"", 1)
-    Settings.setting(box, c"battery", c"Dynamisches Tray-Symbol\nDen Akkustand im Tray-Symbol anzeigen", c"Aus\nNiedrigsten Akkustand anzeigen\nDurchschnittlichen Akkustand anzeigen", Settings.get("closetray"))
+    Settings.setting(box, c"closetray", c"Minimize to tray\nKeep in background instead of terminating the app", c"", 1)
+    Settings.setting(box, c"battery", c"Dynamic tray icon\nDisplay the battery status in the tray icon", c"Off\nShow lowest battery level\nShow average battery level", Settings.get("closetray"))
 }
 
 fn playback_settings(box: u64) needs { Settings } {
-    Settings.setting(box, c"resume", c"Setze die Wiedergabe fort, wenn die Buds getragen werden\nSendet ein Wiedergabesignal, wenn mindestens einer der Näherungssensoren bedeckt ist", c"", 1)
-    Settings.setting(box, c"pause", c"Pausiere die Wiedergabe, wenn die Buds abgenommen werden\nSendet ein Pausesignal, wenn beide Näherungssensoren frei sind", c"", 1)
+    Settings.setting(box, c"resume", c"Resume playback if the earbuds are worn\nSends a global play/pause state change event when at least one of the proximity sensors is covered (Desktop only)", c"", 1)
+    Settings.setting(box, c"pause", c"Pause playback if earbuds are taken off\nSends a global play/pause state change event when both of the proximity sensors are uncovered (Desktop only)", c"", 1)
 }
 
 fn room_settings(box: u64) needs { Settings } {
-    Settings.scale(box, c"angle", c"Breite der virtuellen Bühne\nWinkel der virtuellen vorderen Lautsprecher in Grad", 15, 75, 1)
-    Settings.scale(box, c"ambience", c"Raumklang\nSimuliert Reflexionen eines Studios, damit der Klang außerhalb des Kopfes entsteht", 0, 40, 1)
+    Settings.scale(box, c"angle", c"Virtual Soundstage Width\nAdjusts the stereo angle of the virtual front speakers", 15, 75, 1)
+    Settings.scale(box, c"ambience", c"Room Ambience\nSimulates studio acoustic reflections to externalize sound", 0, 40, 1)
 }
 
 fn tracking_settings(box: u64, enabled: i32) needs { Settings } {
-    Settings.setting(box, c"osc", c"Über OSC senden (DAWs / Plugins)\nSendet Gier-, Nick- und Rollwinkel sowie das Quaternion an localhost:9000", c"", enabled)
-    Settings.setting(box, c"opentrack", c"An Spiele senden (OpenTrack)\nSendet FreeTrack- und OpenTrack-UDP-Pakete an localhost:4242", c"", enabled)
+    Settings.setting(box, c"osc", c"Broadcast via OSC (DAWs / Plugins)\nSends real-time yaw, pitch, roll and quaternion to localhost:9000", c"", enabled)
+    Settings.setting(box, c"opentrack", c"Broadcast to Games (OpenTrack)\nSends FreeTrack / OpenTrack UDP packets to localhost:4242 for flight/driving sims", c"", enabled)
 }
 
 fn popup_settings(box: u64) needs { Settings } {
-    Settings.popup(box, c"Popup bei Verbindung anzeigen\nPopupbenachrichtigung mit Batteriestand anzeigen, wenn die Ohrhörer verbunden werden")
-    Settings.setting(box, c"popupcompact", c"Kompakter Modus\nTitel des Popups verstecken, um Platz zu sparen", c"", 1)
-    Settings.setting(box, c"popuppos", c"Position\nDie Position des Verbindungspopups wählen", c"Oben links\nOben mittig\nOben rechts\nUnten links\nUnten mittig\nUnten rechts", 1)
-    Settings.preview(box, c"Demo-Popup anzeigen")
+    Settings.popup(box, c"Enable popup on connection\nDisplay a small notification popup informing about battery levels when the Buds are connected")
+    Settings.setting(box, c"popupcompact", c"Compact mode\nHide the header of the popup to save space", c"", 1)
+    Settings.setting(box, c"popuppos", c"Position\nSelect the position of the connection popup", c"Top left\nTop center\nTop right\nBottom left\nBottom center\nBottom right", 1)
+    Settings.preview(box, c"Show demo popup")
 }
 
 fn multipoint_settings(box: u64) needs { Settings } {
-    Settings.setting(box, c"multi", c"Multipoint ohne Samsung-Konto freischalten\nNormalerweise trennen die Ohrhörer das Handy, sobald sich ein fremdes Gerät verbindet. Diese Option schreibt bei jeder Verbindung die fehlende Versionskennung, damit beide Geräte verbunden bleiben. Im Ladeetui geht die Kennung verloren.", c"", 1)
+    Settings.setting(box, c"multi", c"Unlock multipoint without a Samsung account\nYour earbuds normally drop your phone as soon as a non-Samsung device connects, unless the Galaxy Wearable app is signed in. Enabling this writes the missing version marker to your earbuds every time they connect, which lets both devices stay connected. The earbuds keep the marker only until they power down, so putting them back in the case clears it.", c"", 1)
 }
 
 fn theme_settings(box: u64) needs { Settings } {
@@ -81,18 +81,18 @@ fn theme_settings(box: u64) needs { Settings } {
 
 @export("buds_developer_settings")
 pub fn developer_settings(box: u64) needs { Settings } {
-    Settings.setting(box, c"compact", c"Kompaktes Layout\nWeniger Abstand zwischen den Zeilen", c"", 1)
-    Settings.setting(box, c"compat", c"D-Bus-Schnittstelle des Originals\nFür vorhandene Widgets und Skripte. Das Original startet dann nicht gleichzeitig", c"", 1)
-    Settings.setting(box, c"popup", c"Anzeige beim Verbinden", c"Aus\nBenachrichtigung\nPopup", 1)
+    Settings.setting(box, c"compact", c"Compact layout\nLess space between rows", c"", 1)
+    Settings.setting(box, c"compat", c"D-Bus interface of the original\nFor existing widgets and scripts. The original app then cannot run at the same time", c"", 1)
+    Settings.setting(box, c"popup", c"Display on connection", c"Off\nNotification\nPopup", 1)
 }
 
 fn theme_rows(box: u64, full: bool) needs { Settings } {
-    Settings.setting(box, c"theme", c"Dark-Mode\nVerwende ein dunkleres Farbschema", c"Aus\nAn\nAn, mit Blur-Effekt\nSystemeinstellung verwenden", 1)
+    Settings.setting(box, c"theme", c"Dark mode\nUse a darker color scheme", c"Off\nOn\nOn, with blur effect\nUse system setting", 1)
     if full {
-        Settings.scale(box, c"blur", c"Stärke der Fensterunschärfe\nNur im dunklen Design. Die Unschärfe selbst übernimmt der Compositor", 0, 255, if Settings.get("theme") == 2 { 1 } else { 0 })
+        Settings.scale(box, c"blur", c"Window blur strength\nDark theme only. The blur itself is done by the compositor", 0, 255, if Settings.get("theme") == 2 { 1 } else { 0 })
         Settings.accent(box)
     }
-    Settings.language(box, c"Sprache\nDie Sprache der App ändern")
+    Settings.language(box, c"Language\nChange the app language")
 }
 
 fn palette(bright: bool) -> str {

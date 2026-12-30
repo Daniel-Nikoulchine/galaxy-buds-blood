@@ -19,23 +19,23 @@ const INK: [[f64; 3]; 3] = [
 ]
 const HOURS: [i32; 7] = [1, 6, 12, 24, 72, 168, 0]
 const SPANS: [str; 7] = [
-    "Letzte Stunde", "Letzte 6 Stunden", "Letzte 12 Stunden",
-    "Letzte 24 Stunden", "Letzte 3 Tage", "Letzte 7 Tage", "Gesamt"
+    "Last hour", "Last 6 hours", "Last 12 hours",
+    "Last 24 hours", "Last 3 days", "Last 7 days", "All"
 ]
 const OVERLAYS: [str; 4] = [
-    "Keine Einblendung", "Geräuschsteuerung", "Tragestatus",
-    "Verbundener Ohrhörer"
+    "No overlay", "Noise controls", "Wear state",
+    "Host device"
 ]
 const TOOLS: [str; 3] = [
-    "Verschieben und zoomen", "Zeit messen", "Ladung messen"
+    "Pan & zoom", "Measure time", "Measure level"
 ]
 const TOPICS: [[str; 2]; 3] = [
-    ["Maussteuerung",
-     "Ziehen verschiebt das Diagramm. Das Mausrad zoomt die Zeit, mit Umschalt die Ladung."],
-    ["Werkzeuge",
-     "Verschieben und zoomen: Standard. Zeit messen: waagerecht ziehen, um die Dauer zu messen. Ladung messen: senkrecht ziehen, um den Unterschied des Akkustands zu messen."],
-    ["Einblendungen",
-     "Geräuschsteuerung zeigt den aktiven Modus, Tragestatus die getragenen Ohrhörer und Verbundener Ohrhörer, welcher die Bluetooth-Verbindung hält."]
+    ["Mouse controls",
+     "Drag to move the plot. The wheel zooms time, with Shift the level."],
+    ["Tools",
+     "Pan and zoom: default. Measure time: drag horizontally to measure a duration. Measure level: drag vertically to measure the difference in battery level."],
+    ["Overlays",
+     "Noise controls shows the active mode, Wear state the worn earbuds, and Host earbud which one holds the Bluetooth connection."]
 ]
 
 @repr(C) @derive(Copy)
@@ -285,18 +285,18 @@ fn v_of(chart: Chart, y: f64) -> f64 {
 fn state_name(overlay: i32, row: HistoryRow) -> (i32, str) {
     if overlay == 1 && row.noise >= 0 && row.noise <= 3 {
         let name = match row.noise {
-            0 => "Aus", 1 => "ANC", 2 => "Umgebung", 3 => "Adaptiv", _ => ""
+            0 => "Off", 1 => "ANC", 2 => "Ambient sound", 3 => "Adaptive", _ => ""
         }
         return (row.noise, name)
     }
     if overlay == 2 && row.worn >= 1 && row.worn <= 3 {
         let name = match row.worn {
-            1 => "Links", 2 => "Rechts", 3 => "Beide", _ => ""
+            1 => "Left", 2 => "Right", 3 => "Both", _ => ""
         }
         return (row.worn, name)
     }
     if overlay == 3 && row.host >= 0 && row.host <= 1 {
-        return (row.host, if row.host != 0 { "Links" } else { "Rechts" })
+        return (row.host, if row.host != 0 { "Left" } else { "Right" })
     }
     (-1, "")
 }
@@ -533,7 +533,7 @@ fn graph(area: u64, cr: u64, width: i32, height: i32, data: u64) needs { ChartNa
     while step < 7 {
         let j = 6 - step
         let name = if j < 3 {
-            match j { 0 => "Links", 1 => "Rechts", _ => "Ladeetui" }
+            match j { 0 => "Left", 1 => "Right", _ => "Case" }
         } else {
             legend[(j - 3).to_u64()].clone()
         }
@@ -545,7 +545,7 @@ fn graph(area: u64, cr: u64, width: i32, height: i32, data: u64) needs { ChartNa
             ChartNative.cairo_set_source_rgba(cr, text_color.red.to_f64(), text_color.green.to_f64(), text_color.blue.to_f64(), 0.85)
             let label = ""
             if j >= 3 && overlay > 1 {
-                let prefix = chart_tr(if overlay == 2 { "Tragestatus" } else { "Verbundener Ohrhörer" })
+                let prefix = chart_tr(if overlay == 2 { "Wear state" } else { "Host device" })
                 label.push("$prefix: ")
             }
             let translated = chart_tr(name)
@@ -578,9 +578,9 @@ fn ranged_impl(data: u64) needs { ChartNative, std.mem.Arena, std.Unsafe } {
         i += 1
     }
     let text = chart_tr(if visible > 2 {
-        "Mit der Maus über einen Messpunkt fahren"
+        "Hover over a data point"
     } else {
-        "Nicht genug Daten. Wähle einen anderen Zeitraum oder versuche es später noch einmal."
+        "Not enough data. Choose another period or try again later."
     })
     ChartNative.gtk_label_set_text(updated.detail, chart_cstr(text))
     redraw(updated)
@@ -617,7 +617,7 @@ fn hover_impl(data: u64, x: f64) needs { ChartNative, std.mem.Arena, std.Unsafe 
     if !found { return }
     let stamp = moment_label(near.time.to_f64())
     let text = stamp
-    let names = ["Links", "Rechts", "Ladeetui"]
+    let names = ["Left", "Right", "Case"]
     let j: u64 = 0
     while j < 3 {
         let level = near.level[j]
@@ -695,7 +695,7 @@ fn dragged_impl(gesture: u64, dx: f64, dy: f64, data: u64) needs { ChartNative, 
         let updated = Chart { to: to, ..chart }
         pointer.write(updated)
         let seconds = std.f64.abs(to - chart.from).to_i32()
-        let label = chart_tr("Zeitspanne")
+        let label = chart_tr("Time span")
         let text = if seconds >= 86400 {
             let days = seconds / 86400
             let hh = pad2(seconds / 3600 % 24)
@@ -714,7 +714,7 @@ fn dragged_impl(gesture: u64, dx: f64, dy: f64, data: u64) needs { ChartNative, 
         let to = v_of(chart, y + dy)
         let updated = Chart { to: to, ..chart }
         pointer.write(updated)
-        let label = chart_tr("Differenz")
+        let label = chart_tr("Difference")
         let value = std.text.fmt_f64_fixed(std.f64.abs(to - chart.from), 0)
         let text = "$label: $value %"
         ChartNative.gtk_label_set_text(updated.detail, chart_cstr(text))
@@ -742,7 +742,7 @@ fn help_button() -> u64 needs { ChartNative, std.mem.Arena, std.Unsafe } {
     let button = ChartNative.gtk_menu_button_new()
     let popover = ChartNative.gtk_popover_new()
     let box = ChartNative.gtk_box_new(1, 10)
-    ChartNative.gtk_menu_button_set_label(button, ChartNative.buds_text(c"Hilfe"))
+    ChartNative.gtk_menu_button_set_label(button, ChartNative.buds_text(c"Help"))
     for topic in TOPICS {
         let text = "${topic[0]}\n${topic[1]}"
         let caption = ui_caption(text)
@@ -771,9 +771,9 @@ fn chart_open_impl(id: std.ffi.CStr) needs { ChartNative, std.mem.Arena, std.Uns
     pointer.write(initial)
     read_rows(pointer)
     let data = pointer.raw()
-    let box = ui_pane("Akkustatistik", 760, 560)
-    ui_hint(box, "Hinweis",
-        "Die App sammelt Akkustände und einfache Nutzungsdaten, damit du den Verbrauch auswerten kannst. Das geht nur, solange sie im Hintergrund läuft und die Ohrhörer mit diesem Gerät verbunden sind.")
+    let box = ui_pane("Battery statistics", 760, 560)
+    ui_hint(box, "Hint",
+        "The app collects battery levels and basic usage data so you can analyse consumption. This works only while it runs in the background and the earbuds are connected to this device.")
     let row = ChartNative.gtk_box_new(0, 8)
     ChartNative.gtk_box_append(box, row)
     let tool = drop(row, TOOLS, data, ChartNative.changed_sym().raw())
@@ -781,14 +781,14 @@ fn chart_open_impl(id: std.ffi.CStr) needs { ChartNative, std.mem.Arena, std.Uns
     let row2 = ChartNative.gtk_box_new(0, 8)
     ChartNative.gtk_box_append(box, row2)
     let span = drop(row2, SPANS, data, ChartNative.ranged_sym().raw())
-    let _ = ui_button(row2, "Aktualisieren", ChartNative.reload_sym().raw(), data)
+    let _ = ui_button(row2, "Refresh", ChartNative.reload_sym().raw(), data)
     ChartNative.gtk_box_append(row2, help_button())
     let area = ChartNative.gtk_drawing_area_new()
     ChartNative.gtk_widget_set_size_request(area, 460, 300)
     ChartNative.gtk_widget_set_vexpand(area, 1)
     ChartNative.gtk_box_append(box, area)
     let detail = ui_note(box, "")
-    let legend = ChartNative.gtk_check_button_new_with_label(ChartNative.buds_text(c"Legende anzeigen"))
+    let legend = ChartNative.gtk_check_button_new_with_label(ChartNative.buds_text(c"Show legend"))
     ChartNative.gtk_check_button_set_active(legend, 1)
     chart_connect_raw(legend, c"notify::active", ChartNative.changed_sym().raw(), data)
     ChartNative.gtk_box_append(box, legend)

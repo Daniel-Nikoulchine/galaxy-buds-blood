@@ -802,7 +802,7 @@ fn tool_slider_impl(box: u64, text: str, key: u64, low: i32, high: i32, enabled:
 }
 
 fn tool_accent_row(box: u64) needs { ToolsNative, Settings } {
-    let row = tool_ui_line(box, "Akzentfarbe\nEine eigene Akzentfarbe wählen")
+    let row = tool_ui_line(box, "Accent color\nChoose a custom accent color")
     let dialog = ToolsNative.gtk_color_dialog_new()
     ToolsNative.gtk_color_dialog_set_with_alpha(dialog, 0)
     let button = ToolsNative.gtk_color_dialog_button_new(dialog)
@@ -980,7 +980,7 @@ fn tool_fill_catalog(box: u64) needs { ToolsNative, std.Unsafe } {
             let line = ToolsNative.gtk_box_new(0, 8)
             ToolsNative.gtk_widget_add_css_class(line, c"line")
             ToolsNative.gtk_box_append(line, tool_ui_caption(label))
-            let button = tool_ui_button(line, "Installieren", tool_cb_addr_install_row(), box)
+            let button = tool_ui_button(line, "Install", tool_cb_addr_install_row(), box)
             ToolsNative.g_object_set_data_full(button, c"build", tool_dup(v), tool_cb_addr_free())
             ToolsNative.g_object_set_data_full(row, c"build", tool_dup(v), tool_cb_addr_free())
             ToolsNative.gtk_list_box_row_set_child(row, line)
@@ -988,7 +988,7 @@ fn tool_fill_catalog(box: u64) needs { ToolsNative, std.Unsafe } {
             count += 1
         }
     }
-    ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"Keine Updates gefunden"))
+    ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"No updates found"))
     ToolsNative.gtk_widget_set_visible(state, if count == 0 { 1 } else { 0 })
     ToolsNative.gtk_widget_set_visible(list, if count > 0 { 1 } else { 0 })
 }
@@ -1047,7 +1047,7 @@ fn tool_download_impl(box: u64, build: str) needs { ToolsNative, std.Unsafe } {
     let state = ToolsNative.g_object_get_data(box, c"catalog_state")
     if state == 0 { return }
     if tool_state_get(c"buds_tools_download") != 0 {
-        tool_note(state, c"Download läuft …")
+        tool_note(state, c"Downloading …")
         return
     }
     let url = "https://fw.timschneeberger.me/v3/firmware/download/${build}"
@@ -1056,7 +1056,7 @@ fn tool_download_impl(box: u64, build: str) needs { ToolsNative, std.Unsafe } {
     let dir_ptr = tool_dup(dir)
     if ToolsNative.g_mkdir_with_parents(dir_ptr, 448) != 0 {
         ToolsNative.g_free(dir_ptr)
-        tool_note(state, c"Datei konnte nicht geschrieben werden.")
+        tool_note(state, c"The file could not be written.")
         return
     }
     ToolsNative.g_free(dir_ptr)
@@ -1065,7 +1065,7 @@ fn tool_download_impl(box: u64, build: str) needs { ToolsNative, std.Unsafe } {
     let fd = ToolsNative.g_mkstemp(template)
     if fd < 0 {
         ToolsNative.g_free(template)
-        tool_note(state, c"Datei konnte nicht geschrieben werden.")
+        tool_note(state, c"The file could not be written.")
         return
     }
     let launcher = ToolsNative.g_subprocess_launcher_new(0)
@@ -1079,11 +1079,11 @@ fn tool_download_impl(box: u64, build: str) needs { ToolsNative, std.Unsafe } {
     if process == 0 {
         ToolsNative.g_remove(template)
         ToolsNative.g_free(template)
-        tool_note(state, c"curl fehlt.")
+        tool_note(state, c"curl is missing.")
         return
     }
     tool_state_set(c"buds_tools_download", 1)
-    tool_note(state, c"Download läuft …")
+    tool_note(state, c"Downloading …")
     ToolsNative.g_object_set_data_full(process, c"file", template, tool_cb_addr_free())
     ToolsNative.g_subprocess_wait_check_async(process, 0, tool_cb_addr_downloaded(), ToolsNative.g_object_ref(state))
     ToolsNative.g_object_unref(process)
@@ -1099,12 +1099,12 @@ fn tool_downloaded_impl(source: u64, result: u64, state: u64) needs { ToolsNativ
     if ok == 0 {
         ToolsNative.g_remove(path)
         if error != 0 { ToolsNative.g_error_free(error) }
-        tool_note(state, c"Download fehlgeschlagen.")
+        tool_note(state, c"Download failed.")
         ToolsNative.g_object_unref(state)
         return
     }
     if error != 0 { ToolsNative.g_error_free(error) }
-    let prefix = ToolsNative.buds_text(c"Gespeichert unter").to_str() ?? ""
+    let prefix = ToolsNative.buds_text(c"Saved to").to_str() ?? ""
     let path_text = tool_str_from_raw(path)
     let message = "${prefix} ${path_text}"
     provide { std.mem.Arena } {
@@ -1152,7 +1152,7 @@ fn tool_catalog_loaded_impl(source: u64, result: u64, box: u64) needs { ToolsNat
     } else {
         if out_ptr != 0 { ToolsNative.g_free(out_ptr) }
         let fallback = if message.is_empty() {
-            ToolsNative.buds_text(c"Firmware-Katalog nicht erreichbar.").to_str() ?? ""
+            ToolsNative.buds_text(c"Firmware catalog not reachable.").to_str() ?? ""
         } else { message }
         if state != 0 {
             provide { std.mem.Arena } {
@@ -1172,7 +1172,7 @@ fn tool_refresh_impl(button: u64, box: u64) needs { ToolsNative, std.Unsafe } {
     let _ = button
     let state = ToolsNative.g_object_get_data(box, c"catalog_state")
     if state != 0 {
-        ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"Katalog wird abgerufen …"))
+        ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"Loading catalog …"))
         ToolsNative.gtk_widget_set_visible(state, 1)
     }
     let model = tool_str_from_raw(ToolsNative.g_object_get_data(box, c"catalog_model"))
@@ -1186,7 +1186,7 @@ fn tool_refresh_impl(button: u64, box: u64) needs { ToolsNative, std.Unsafe } {
         ToolsNative.g_subprocess_communicate_utf8_async(process, 0, 0, tool_cb_addr_catalog_loaded(), ToolsNative.g_object_ref(box))
         ToolsNative.g_object_unref(process)
     } else if state != 0 {
-        ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"curl fehlt."))
+        ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"curl is missing."))
     }
 }
 
@@ -1269,18 +1269,18 @@ fn tool_firmware_open(arg: str) needs { ToolsNative, std.Unsafe } {
     let at = arg.find("\t") ?? arg.len()
     let model = arg[0..at]
     let build = if at < arg.len() { arg[at + 1..arg.len()] } else { "" }
-    let box = tool_ui_pane("Firmware-Updates", 580, 480)
+    let box = tool_ui_pane("Firmware updates", 580, 480)
     ToolsNative.g_object_set_data_full(box, c"catalog_model", tool_dup(model), tool_cb_addr_free())
     ToolsNative.g_object_set_data_full(box, c"catalog_build", tool_dup(build), tool_cb_addr_free())
     let row = ToolsNative.gtk_box_new(0, 8)
     ToolsNative.gtk_box_append(box, row)
-    let install = tool_ui_button(row, "Installieren", tool_cb_addr_install_selected(), box)
+    let install = tool_ui_button(row, "Install", tool_cb_addr_install_selected(), box)
     let install_cell = ToolsNative.g_malloc0(8)
     tool_write_ptr(install_cell, 0, install)
     ToolsNative.g_object_add_weak_pointer(install, install_cell)
     ToolsNative.g_object_set_data(box, c"catalog_install_cell", install_cell)
-    let _ = tool_ui_button(row, "Aktualisieren", tool_cb_addr_refresh(), box)
-    let _ = tool_ui_button(row, "Öffnen …", tool_cb_addr_sideload(), 0)
+    let _ = tool_ui_button(row, "Refresh", tool_cb_addr_refresh(), box)
+    let _ = tool_ui_button(row, "Open …", tool_cb_addr_sideload(), 0)
     let card = ToolsNative.gtk_box_new(1, 0)
     ToolsNative.gtk_widget_add_css_class(card, c"panel")
     ToolsNative.gtk_box_append(box, card)
@@ -1289,7 +1289,7 @@ fn tool_firmware_open(arg: str) needs { ToolsNative, std.Unsafe } {
     let _ = ToolsNative.g_signal_connect_data(list, c"row-selected", tool_cb_addr_row_selected(), box, 0, 0)
     ToolsNative.gtk_box_append(card, list)
     ToolsNative.g_object_set_data(box, c"catalog_list", list)
-    let state = tool_ui_note(card, "Katalog wird abgerufen …")
+    let state = tool_ui_note(card, "Loading catalog …")
     ToolsNative.gtk_label_set_selectable(state, 1)
     ToolsNative.g_object_set_data(box, c"catalog_state", state)
     let card2 = ToolsNative.gtk_box_new(1, 0)
@@ -1299,7 +1299,7 @@ fn tool_firmware_open(arg: str) needs { ToolsNative, std.Unsafe } {
     ToolsNative.gtk_switch_set_active(widget, tool_pref_cstr(c"downgrade"))
     ToolsNative.gtk_widget_set_valign(widget, 3)
     let _ = ToolsNative.g_signal_connect_data(widget, c"notify::active", tool_cb_addr_downgrade_changed(), box, 0, 0)
-    let line = tool_ui_line(card2, "Firmware-Downgrade erlauben\nSchaltet die Versionsprüfung ab und zeigt ältere Versionen in der Liste. Nur für erfahrene Nutzer, da unerwartete Probleme auftreten können")
+    let line = tool_ui_line(card2, "Allow firmware downgrading\nDisable version checks and show older firmwares in list (may cause unexpected issues; advanced users only)")
     ToolsNative.gtk_box_append(line, widget)
     ToolsNative.gtk_widget_set_sensitive(install, 0)
     tool_refresh_impl(0, box)
@@ -1540,7 +1540,7 @@ pub fn export_preferred(address: [u8]) -> i32 needs { ToolsNative } {
 pub fn export_notify(text: [u8]) {
     provide { ToolsNative, std.Unsafe } {
         if tool_pref_cstr(c"popup") == 1 {
-            let title = ToolsNative.buds_text(c"Verbunden").to_str() ?? ""
+            let title = ToolsNative.buds_text(c"Connected").to_str() ?? ""
             let body = std.text.from_utf8_lossy(text)
             tool_dbus_notify(title, body)
         }
@@ -1553,7 +1553,7 @@ pub fn export_notify(text: [u8]) {
 @export("buds_refused")
 pub fn export_refused() {
     provide { ToolsNative, std.Unsafe } {
-        tool_dbus_notify("Galaxy Buds", ToolsNative.buds_text(c"Während der Wartung nicht möglich.").to_str() ?? "")
+        tool_dbus_notify("Galaxy Buds", ToolsNative.buds_text(c"Not possible during maintenance.").to_str() ?? "")
     }
 }
 

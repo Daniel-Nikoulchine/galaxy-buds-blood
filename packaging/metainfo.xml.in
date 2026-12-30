@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Daniel_Nikoulchine.GalaxyBudsBlood</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.daniel-nikoulchine"><name>Galaxy Buds Blood contributors</name></developer>
+  <content_rating type="oars-1.1"/>
+  <name>Galaxy Buds Blood</name>
+  <summary>Control Samsung Galaxy Buds on Linux</summary>
+  <description>
+    <p>Check earbud and case battery levels, adjust the equalizer and change
+    noise controls. Available settings depend on your model and firmware.</p>
+    <p>Pair your earbuds in Bluetooth settings before connecting. You can also
+    explore the app with simulated Galaxy Buds2 using the --demo option.</p>
+    <p>This community project is independent of Samsung.</p>
+  </description>
+  <launchable type="desktop-id">@DESKTOP@.desktop</launchable>
+  <url type="homepage">https://github.com/Daniel-Nikoulchine/galaxy-buds-blood</url>
+  <url type="bugtracker">https://github.com/Daniel-Nikoulchine/galaxy-buds-blood/issues</url>
+  <categories><category>AudioVideo</category><category>Audio</category></categories>
+  <provides><binary>galaxy-buds-blood</binary><binary>buds-control</binary></provides>
+</component>

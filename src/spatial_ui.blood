@@ -174,7 +174,7 @@ fn readout_create(parent: u64, active: i32) needs { SpatialNative, std.mem.Arena
     let pointer = spatial_state()
     let state = pointer.read()
     let status = SpatialNative.gtk_label_new(spatial_cstr(spatial_tr(
-        if active != 0 { "Tracking aktiv" } else { "Tracking angehalten" })))
+        if active != 0 { "Tracking active" } else { "Tracking stopped" })))
     SpatialNative.gtk_widget_add_css_class(status, c"muted")
     SpatialNative.gtk_box_append(parent, status)
 
@@ -189,7 +189,7 @@ fn readout_create(parent: u64, active: i32) needs { SpatialNative, std.mem.Arena
     let row = SpatialNative.gtk_box_new(0, 8)
     SpatialNative.gtk_box_set_homogeneous(row, 1)
     SpatialNative.gtk_box_append(parent, row)
-    let names: [str; 3] = ["Gieren", "Nicken", "Rollen"]
+    let names: [str; 3] = ["Yaw", "Pitch", "Roll"]
     for i in 0..3 {
         let tile = SpatialNative.gtk_box_new(1, 2)
         let name = SpatialNative.gtk_label_new(spatial_cstr(spatial_tr(names[i])))
@@ -202,7 +202,7 @@ fn readout_create(parent: u64, active: i32) needs { SpatialNative, std.mem.Arena
     }
 
     let hint = SpatialNative.gtk_label_new(spatial_cstr(spatial_tr(
-        if active != 0 { "Warte auf Bewegungsdaten …" } else { "" })))
+        if active != 0 { "Waiting for motion data …" } else { "" })))
     SpatialNative.gtk_widget_add_css_class(hint, c"muted")
     SpatialNative.gtk_label_set_wrap(hint, 1)
     SpatialNative.gtk_box_append(parent, hint)
@@ -221,7 +221,7 @@ fn pose_ui(pose: HeadPose) needs { SpatialNative, std.mem.Arena, std.Unsafe } {
     })
     let readout = cell_get(state, 0)
     if readout != 0 {
-        let prefix = spatial_tr("Rohes Quaternion:")
+        let prefix = spatial_tr("Raw quaternion vector")
         let text = "$prefix X=${std.text.fmt_f64_fixed(raw.x, 3)}  Y=${std.text.fmt_f64_fixed(raw.y, 3)}  Z=${std.text.fmt_f64_fixed(raw.z, 3)}  W=${std.text.fmt_f64_fixed(raw.w, 3)}"
         SpatialNative.gtk_label_set_text(readout, spatial_cstr(text))
         show_angles()

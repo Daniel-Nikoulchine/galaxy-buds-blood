@@ -117,12 +117,12 @@ fn publish(mut s: Session, address: str) needs { Linux } {
     Linux.changed(if s.status.ready { report(s) } else { "{}" })
     if !s.status.ready { Linux.publish("{}", "Galaxy Buds"); return }
     let b = s.status.battery
-    Linux.publish(report(s), "${model_name(s.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Etui ${charge(b.cradle)}")
+    Linux.publish(report(s), "${model_name(s.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Case ${charge(b.cradle)}")
     if s.link != .Live || s.saved == .Some((b, s.status.noise, s.status.host)) { return }
     let buf = std.bytes.Bytes.zeroed(4096)
     let line = "${Linux.epoch()},${csv_level(b.left)},${csv_level(b.right)},${csv_level(b.cradle)},${b.placement},${b.charging},${csv_flag(s.status.noise)},${csv_flag(s.status.host)}\n"
     let n = Linux.history(address, line, mut buf.slice_mut(0, 4096))
-    if n < 0 { s.warning = "Akkuverlauf konnte nicht gespeichert werden."; return }
+    if n < 0 { s.warning = "Battery history could not be saved."; return }
     s.saved = .Some((b, s.status.noise, s.status.host))
     s.archive = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64()))
 }

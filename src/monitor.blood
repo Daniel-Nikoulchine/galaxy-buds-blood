@@ -249,7 +249,7 @@ fn packet_line(outgoing: bool, id: i32, data: [u8]) -> str {
     if name.is_empty() { name = "UNKNOWN" }
     let line = "${arrow} ${pad}${id}  ${name}  ${data.len()} B   "
     if id is 172 | 173 | 41 | 205 | 38 | 50 | 53 | 212 | 214 {
-        line.push("[privat]")
+        line.push("[private]")
     } else if id == 19 {
         let n: u64 = 0
         while n < data.len() && n < 2048 && data[n] != 0 { n += 1 }
@@ -274,6 +274,6 @@ test "monitor redacts private packets and accepts symbolic and numeric IDs" {
     assert message_number("0x60") == 96 && message_number("010") == 8
     assert message_number("0x") == -1 && message_number("256") == -1
     assert message_number("unknown") == -1
-    assert packet_line(false, 173, [171,205]).ends_with("[privat]\n")
+    assert packet_line(false, 173, [171,205]).ends_with("[private]\n")
     assert packet_line(true, 160, [18]).ends_with("12 \n")
 }

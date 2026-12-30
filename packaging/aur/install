@@ -1,0 +1,5 @@
+
+package() {
+    cd "$srcdir/galaxy-buds-blood"
+    make install-prebuilt DESTDIR="$pkgdir" PREFIX=/usr
+}

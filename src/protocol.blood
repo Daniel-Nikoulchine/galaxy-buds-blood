@@ -43,6 +43,10 @@ struct Stream {
     rejected: u64 = 0
 }
 
+fn payload_size(legacy: bool, low: u8, flags: u8) -> u64 {
+    if legacy { flags.to_u64() } else { low.to_u64() + ((flags & 3).to_u64() << 8) }
+}
+
 fn Stream.feed(mut stream: Stream, legacy: bool, input: [u8]) -> Vec<Packet> {
     let start: u8 = if stream.alternative { 0xfc } else if legacy { 0xfe } else { 0xfd }
     let end: u8 = if stream.alternative { 0xcc } else if legacy { 0xee } else { 0xdd }
@@ -54,9 +58,7 @@ fn Stream.feed(mut stream: Stream, legacy: bool, input: [u8]) -> Vec<Packet> {
         if buf[i] != start { i += 1; continue }
         if buf.len() - i < 3 { break }
         let flags = buf[i + 2]
-        let size = if legacy { flags.to_u64() } else {
-            buf[i + 1].to_u64() + ((flags & 3).to_u64() << 8)
-        }
+        let size = payload_size(legacy, buf[i + 1], flags)
         if size < 3 {
             stream.rejected += 1
             i += 1
@@ -117,4 +119,42 @@ test "ten bit lengths and fragment flag" {
     let s = Stream {}
     let frames = s.feed(false, raw)
     assert frames[0].data.len() == 1020 && frames[0].fragment
+}
+
+// A recording may start between packets. Check the first complete frame
+// before choosing a wire format, retaining a partial header for diagnostics.
+fn recording_start(raw: [u8]) -> u64 {
+    let first = raw.len()
+    for i in 0..raw.len() {
+        let marker = raw[i]
+        if marker != 252 && marker != 253 && marker != 254 { continue }
+        if first == raw.len() { first = i }
+        if raw.len() - i < 7 { break }
+        let size = payload_size(marker == 254, raw[i+1], raw[i+2])
+        let end = i + size + 4
+        if size < 3 || end > raw.len() { continue }
+        // Keep frames with a bad checksum so the parser counts and reports them.
+        let stop: u8 = if marker == 254 { 238 } else if marker == 252 { 204 } else { 221 }
+        if raw[end-1] == stop { return i }
+    }
+    first
+}
+
+test "recording format detection skips noise and false markers" {
+    for marker in [252u8,253u8,254u8] {
+        let packet = request(marker == 254,97,[1,2,3])
+        if marker == 252 { packet[0] = 252; packet[packet.len()-1] = 204 }
+        let recording = std.bytes.Bytes.new()
+        recording.push_bytes([0,253,255,3])
+        recording.push_bytes(packet)
+        assert recording_start(recording) == 4
+        assert recording_start(packet) == 0
+        packet[4] = 0
+        let damaged = std.bytes.Bytes.new()
+        damaged.push_bytes(packet)
+        damaged.push_bytes(request(false, 97, [1,2,3]))
+        assert recording_start(damaged) == 0
+    }
+    assert recording_start([0,1,2]) == 3
+    assert recording_start([0,254,0]) == 1
 }

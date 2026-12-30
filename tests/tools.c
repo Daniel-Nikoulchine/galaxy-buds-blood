@@ -38,7 +38,7 @@ void firmware_chosen(const char *path) {
   chosen = g_file_test(path, G_FILE_TEST_EXISTS);
 }
 int buds_paired(char *out, size_t cap) {
-  return (int)g_strlcpy(out, "11:22:33:44:55:66\tKopfhörer\n", cap);
+  return (int)g_strlcpy(out, "11:22:33:44:55:66\tHeadphones\n", cap);
 }
 
 static void spin(void) {
@@ -119,39 +119,40 @@ static float network_float(const unsigned char *p) {
 
 static void languages_test(void) {
   pref_set("language", 1);
-  assert(!strcmp(buds_text("Hinweis"), "Hint"));
-  assert(!strcmp(buds_text("vor 3 min"), "3 min ago"));
-  assert(!strcmp(buds_text("Links: {0}, Rechts: {1}\t5\tAus"),
+  assert(!strcmp(buds_text("Hint"), "Hint"));
+  assert(!strcmp(buds_text("3 min ago"), "3 min ago"));
+  assert(!strcmp(buds_text("Left: {0}, Right: {1}\t5\tOff"),
                  "Left: 5, Right: Off"));
-  assert(!strcmp(buds_text("Aus\nEin"), "Off\nOn"));
-  const char *own = "Mein Kopfhörer";
+  assert(!strcmp(buds_text("Off\nOn"), "Off\nOn"));
+  const char *own = "My headphones";
   assert(buds_text(own) == own);
   pref_set("language", 8);
-  assert(!strcmp(buds_text("Links"), "Gauche"));
+  assert(!strcmp(buds_text("Left"), "Gauche"));
   // Not translated by the original, so English remains.
-  assert(!strcmp(buds_text("Paketmonitor"), "Packet monitor"));
+  assert(!strcmp(buds_text("Packet monitor"), "Packet monitor"));
   pref_set("language", 2);
-  buds_text("Links");
+  buds_text("Left");
   assert(gtk_widget_get_default_direction() == GTK_TEXT_DIR_RTL);
   pref_set("language", 0);
-  assert(!strcmp(buds_text("Links"), "Links"));
+  assert(!strcmp(buds_text("Left"), "Links"));
   assert(gtk_widget_get_default_direction() == GTK_TEXT_DIR_LTR);
   g_autofree char *path = g_build_filename(g_get_user_config_dir(),
                                            "galaxy-buds-blood", "language.tsv", NULL);
-  assert(g_file_set_contents(path, "Links\tCustom left\nmalformed\n", -1, NULL));
+  assert(g_file_set_contents(path, "Left\tCustom left\nRechts\tLegacy right\nmalformed\n", -1, NULL));
   pref_set("language", 27);
-  assert(!strcmp(buds_text("Links"), "Custom left"));
-  assert(!strcmp(buds_text("Paketmonitor"), "Packet monitor"));
+  assert(!strcmp(buds_text("Left"), "Custom left"));
+  assert(!strcmp(buds_text("Right"), "Legacy right"));
+  assert(!strcmp(buds_text("Packet monitor"), "Packet monitor"));
   for (int i = 0; languages()[i]; i++) {
     pref_set("language", i);
-    assert(*buds_text("Einstellungen"));
+    assert(*buds_text("Settings"));
   }
   pref_set("language", 1);
 }
 static void console_test(const char *mac) {
   buds_tools(3, mac, 17);
   spin();
-  GtkWidget *w = window(buds_text("Entwickleroptionen"));
+  GtkWidget *w = window(buds_text("Developer options"));
   assert(w);
   buds_monitor(0, 173, (unsigned char[]){0xab, 0xcd}, 2);
   buds_monitor(1, 160, (unsigned char[]){0x12}, 1);
@@ -160,7 +161,7 @@ static void console_test(const char *mac) {
   GtkTextIter a, b;
   gtk_text_buffer_get_bounds(buffer, &a, &b);
   g_autofree char *text = gtk_text_buffer_get_text(buffer, &a, &b, FALSE);
-  assert(strstr(text, "privat") && !strstr(text, "AB CD"));
+  assert(strstr(text, "[private]") && !strstr(text, "AB CD"));
   assert(strstr(text, "FIND_MY_EARBUDS_START") && strstr(text, "12 "));
   type(w, "STATUS_UPDATED", "0x60");
   type(w, "01 A0", "01 a0");
@@ -180,7 +181,7 @@ static void console_test(const char *mac) {
 static void hidden_test(void) {
   buds_tools(13, "", 0);
   spin();
-  GtkWidget *w = window(buds_text("Versteckte Systemeinstellungen"));
+  GtkWidget *w = window(buds_text("Hidden system settings"));
   assert(w);
   GtkWidget *write = find(w, GTK_TYPE_BUTTON, "Write");
   assert(!gtk_widget_get_sensitive(write));
@@ -193,7 +194,7 @@ static void hidden_test(void) {
   assert(!event);
   g_signal_emit_by_name(write, "clicked");
   expect_line("000B RFABCDEFGHJ");
-  click(w, buds_text("Ausschalten"));
+  click(w, buds_text("Shutdown"));
   assert(!event);
   type(w, "F012", "F012");
   click(w, "Send");
@@ -252,24 +253,24 @@ int main(void) {
 
   buds_tools(1, "", 0);
   spin();
-  GtkWidget *w = window(buds_text("Tastaturabkürzungen"));
+  GtkWidget *w = window(buds_text("Keyboard hotkeys"));
   assert(w);
-  click(w, buds_text("Bearbeiten"));
+  click(w, buds_text("Edit"));
   type(w, "SUPER + SHIFT + N", "SUPER + F9");
-  click(w, buds_text("Speichern"));
+  click(w, buds_text("Apply"));
   g_autofree char *path = g_build_filename(
       g_get_user_config_dir(), "galaxy-buds-blood", "keys.lua", NULL);
   g_autofree char *lua = NULL;
   assert(g_file_get_contents(path, &lua, NULL, NULL));
   assert(strstr(lua, "hl.bind(\"SUPER + F9\", "
                      "hl.dsp.exec_cmd(\"buds-control noise\"))"));
-  click(w, buds_text("Bearbeiten"));
+  click(w, buds_text("Edit"));
   type(w, "SUPER + SHIFT + N", "X\") os.exit(\"");
-  click(w, buds_text("Speichern"));
+  click(w, buds_text("Apply"));
   assert(find(w, GTK_TYPE_LABEL, "Invalid keyboard shortcut"));
   // A combination of another own action is refused.
   type(w, "SUPER + SHIFT + N", "SHIFT + SUPER + E");
-  click(w, buds_text("Speichern"));
+  click(w, buds_text("Apply"));
   assert(find(w, GTK_TYPE_LABEL, "Already taken: SHIFT + SUPER + E"));
   g_autofree char *kept = NULL;
   assert(g_file_get_contents(path, &kept, NULL, NULL) && !strcmp(kept, lua));
@@ -291,8 +292,8 @@ int main(void) {
 
   buds_tools(12, "", 0);
   spin();
-  w = window(buds_text("Gerät von Hand zuordnen"));
-  assert(w && find(w, GTK_TYPE_LABEL, "Kopfhörer"));
+  w = window(buds_text("Manual device selection"));
+  assert(w && find(w, GTK_TYPE_LABEL, "Headphones"));
   gtk_window_destroy(GTK_WINDOW(w));
 
   g_autofree char *dir =
@@ -308,19 +309,16 @@ int main(void) {
   assert(g_file_set_contents(data, csv, -1, NULL));
   buds_tools(4, mac, 17);
   spin();
-  w = window(buds_text("Akkustatistik"));
+  w = window(buds_text("Battery statistics"));
   assert(w && find(w, GTK_TYPE_LABEL,
                    buds_text(
-                       "Die App sammelt Akkustände und einfache Nutzungsdaten, "
-                       "damit du den Verbrauch auswerten kannst. Das geht nur, "
-                       "solange sie im Hintergrund läuft und die Ohrhörer mit "
-                       "diesem Gerät verbunden sind.")));
+                       "The app collects battery levels and basic usage data so you can analyse consumption. This works only while it runs in the background and the earbuds are connected to this device.")));
   gtk_window_destroy(GTK_WINDOW(w));
 
   pref_set("downgrade", 1);
   buds_tools(5, "Buds2\tR177XXU0AVDA", 18);
   spin();
-  w = window(buds_text("Firmware-Updates"));
+  w = window(buds_text("Firmware updates"));
   assert(w);
   assert(find(w, GTK_TYPE_LABEL, "R177XXU0AYF1"));
   assert(!find(w, GTK_TYPE_LABEL, "danger"));
@@ -329,7 +327,7 @@ int main(void) {
       GTK_LIST_BOX(find(w, GTK_TYPE_LIST_BOX, NULL)),
       gtk_list_box_get_row_at_index(
           GTK_LIST_BOX(find(w, GTK_TYPE_LIST_BOX, NULL)), 0));
-  click(w, buds_text("Installieren"));
+  click(w, buds_text("Install"));
   spin();
   assert(chosen);
   // A second download replaces the first file, a foreign one stays.
@@ -337,7 +335,7 @@ int main(void) {
       g_build_filename(g_get_user_cache_dir(), "galaxy-buds-blood", NULL);
   g_autofree char *foreign = g_build_filename(cache, "notes.txt", NULL);
   assert(g_file_set_contents(foreign, "x", -1, NULL));
-  click(w, buds_text("Installieren"));
+  click(w, buds_text("Install"));
   spin();
   g_autoptr(GDir) list = g_dir_open(cache, 0, NULL);
   int files = 0;

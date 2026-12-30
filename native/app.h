@@ -39,9 +39,8 @@ void media(const char *method);
 void tools_action(int slot);
 
 
-// Texts are written in German and looked up in the chosen language (i18n.c).
-int buds_english(const char *de, size_t n, char *out, size_t cap);
-const char *buds_text(const char *german);
+// Texts are written in English and looked up in the chosen language (i18n.c).
+const char *buds_text(const char *source);
 const char **languages(void);
 
 typedef struct {

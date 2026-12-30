@@ -86,11 +86,11 @@ fn debug_read(mut s: Session, core: bool, at: str) -> u8 needs { Linux, Transpor
     let old = s.status.model == .Buds
     let terminal = !at.is_empty()
     if terminal && !hidden_mode(s.status.model) {
-        std.sys.Stdio.eprintln("AT-Kommandos gibt es nur bei Galaxy Buds+, Buds Live und Buds Pro.")
+        std.sys.Stdio.eprintln("AT commands exist only on Galaxy Buds+, Buds Live and Buds Pro.")
         return 2
     }
     if !terminal && old {
-        std.sys.Stdio.eprintln("Galaxy Buds (2019) unterstützen keinen Protokollabruf.")
+        std.sys.Stdio.eprintln("Galaxy Buds (2019) do not support log retrieval.")
         return 2
     }
     let open = if terminal { request(old,18,[1]) } else { request(old,58,[]) }
@@ -124,7 +124,7 @@ fn debug_read(mut s: Session, core: bool, at: str) -> u8 needs { Linux, Transpor
                 stage = start
                 if Transport.send(if core { request(old,49,[]) } else { request(old,52,[0]) }) == 0 { return 1 }
             } else if frame.id == start && stage == start {
-                if !dump.start(p) { std.sys.Stdio.eprintln("Kein auslesbares Protokoll."); return 1 }
+                if !dump.start(p) { std.sys.Stdio.eprintln("No readable log."); return 1 }
                 stage = start+1
                 if Transport.send(request(old,stage,dump.next())) == 0 { return 1 }
             } else if frame.id == start+1 && stage == start+1 {
@@ -141,7 +141,7 @@ fn debug_read(mut s: Session, core: bool, at: str) -> u8 needs { Linux, Transpor
             }
         }
     }
-    std.sys.Stdio.eprintln("Keine vollständige Geräteantwort.")
+    std.sys.Stdio.eprintln("No complete device response.")
     1
 }
 

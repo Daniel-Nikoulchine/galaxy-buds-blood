@@ -1,32 +1,32 @@
 namespace buds
 
 fn usage() -> str {
-    r#"Galaxy Buds für Linux
+    r#"Galaxy Buds for Linux
 
-  buds                          Desktop-App öffnen
-  buds --demo                   App mit simulierten Buds2 öffnen
-  buds --list                   Gekoppelte Galaxy Buds anzeigen
-  buds --device 1 --trace        Trace auf stdout ausgeben (binär)
-  buds --device 1 --coredump     Vorhandenen Speicherabzug lesen (binär)
-  buds --device 1 --at ID        AT-Kommando, z. B. F012 oder "0002 WERT"
-  buds --diagnose               Firmware und Sensordaten lesen
-  buds --sensor-test            Kopfbewegung kurz messen und Ausgangszustand wiederherstellen
-  buds --script DATEI [OPTION]  Lua-Hooks laden
-  buds --status                 Gerätestatus als JSON lesen
-  buds --noise MODUS            off, anc, ambient oder adaptive
-  buds --device 1 --smep ID HEX    SMEP-Nachricht senden und Antworten zeigen ("-" ohne Daten)
-  buds --device 1 --multipoint   Multipoint für die laufende Sitzung anfordern
-  buds --device 1 --rename NAME   Bluetooth-Namen ändern
-  buds --inspect DATEI           SPP-Pakete und Nutzdaten auflisten
-  buds --firmware DATEI          Lokale Firmware prüfen
-  buds --device 1 --flash DATEI --confirm   Experimentell, schreibt Firmware auf das Gerät
-  buds --start                    Einzelnes Gerät automatisch verbinden
-  buds --eq PROFIL              normal, bass, soft, dynamic, clear oder treble
-  buds --replay MODELL DATEI    Aufzeichnung in der Demo öffnen
-  buds --decode MODELL DATEI    Aufzeichnung lesen, z. B. "Galaxy Buds2" status.bin
+  buds                                  Open the desktop app
+  buds --demo                           Simulate Galaxy Buds2
+  buds --start                          Connect automatically to a single device
+  buds --list                           List paired Galaxy Buds
+  buds --status                         Print device status as JSON
+  buds --noise MODE                     off, anc, ambient or adaptive
+  buds --eq PROFILE                     normal, bass, soft, dynamic, clear or treble
+  buds --diagnose                       Read firmware and sensor details
+  buds --sensor-test                    Sample head motion and restore tracking
+  buds --script FILE [OPTIONS]          Load Lua hooks
+  buds --device 1 --rename NAME         Change the Bluetooth name
+  buds --device 1 --multipoint          Request multipoint for this session
+  buds --device 1 --trace               Write a binary trace to stdout
+  buds --device 1 --coredump            Write an existing binary dump to stdout
+  buds --device 1 --at ID               Send an AT command, e.g. F012 or "0002 VALUE"
+  buds --device 1 --smep ID HEX         Send SMEP data and show replies (- for no data)
+  buds --inspect FILE                   List SPP packets and payloads
+  buds --firmware FILE                  Check firmware and its signature
+  buds --device 1 --flash FILE --confirm  Flash signed firmware (experimental)
+  buds --replay MODEL FILE              Open a recording in demo mode
+  buds --decode MODEL FILE              Decode a recording, e.g. "Galaxy Buds2" status.bin
 
-Vor --status, --noise und --eq ist --device NUMMER oder --demo möglich.
-Bei mehreren Geräten die Nummer aus --list angeben.
+Use --device NUMBER or --demo before --status, --noise or --eq.
+For multiple devices, choose a number from --list.
 "#
 }
 
@@ -140,12 +140,12 @@ fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { s
     if !simulated {
         let n: u64 = if numbered { device_number(devices, args[1]) } else if devices.len() == 1 { 1 } else { 0 }
         if n == 0 || n > devices.len() {
-            std.sys.Stdio.eprintln("Kein eindeutiges Gerät. Prüfe --list und wähle mit --device NUMMER.")
+            std.sys.Stdio.eprintln("Choose a device from --list with --device NUMBER.")
             return 2
         }
         let model = devices[n - 1].model
         if cmd == "--noise" && !supports_mode(model, value) {
-            std.sys.Stdio.eprintln("Dieser Modus ist auf dem Gerät nicht verfügbar.")
+            std.sys.Stdio.eprintln("This mode is not available on the device.")
             return 2
         }
         s.apply(.Connect(n - 1), devices, Linux.now())
@@ -166,7 +166,7 @@ fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { s
             s.receive(Linux.now())
             if !s.info.hardware.is_empty() && (!s.info.sku.is_empty() || s.status.model is .Buds | .Plus) { break }
         }
-        if s.info.hardware.is_empty() { std.sys.Stdio.eprintln("Keine Diagnoseantwort."); return 1 }
+        if s.info.hardware.is_empty() { std.sys.Stdio.eprintln("No diagnostic response."); return 1 }
         std.sys.Stdio.write_out("${std.json.encode(s.info)}\n")?
         return 0
     }
@@ -184,19 +184,19 @@ fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { s
             Linux.wait(1)
             s.receive(Linux.now())
         }
-        let .Some(q) = result else { std.sys.Stdio.eprintln("Keine Positionsdaten empfangen."); return 1 }
+        let .Some(q) = result else { std.sys.Stdio.eprintln("No position data received."); return 1 }
         std.sys.Stdio.write_out("[${q[0]},${q[1]},${q[2]},${q[3]}]\n")?
         return 0
     }
     if cmd != "--status" {
         let m = s.status.model
-        if cmd == "--noise" && !supports_mode(m, value) { std.sys.Stdio.eprintln("Modus nicht verfügbar."); return 2 }
+        if cmd == "--noise" && !supports_mode(m, value) { std.sys.Stdio.eprintln("Mode not available."); return 2 }
         let packet = if cmd == "--noise" { noise_command(m, value) } else { eq_command(m, value) }
         s.apply(.Send(move packet), devices, Linux.now())
         until_ready(mut s)
         let actual = if cmd == "--noise" { s.status.noise } else { s.status.eq }
         if !s.warning.is_empty() { std.sys.Stdio.eprintln(s.warning); return 1 }
-        if actual != value { std.sys.Stdio.eprintln("Änderung nicht bestätigt."); return 1 }
+        if actual != value { std.sys.Stdio.eprintln("Change not confirmed."); return 1 }
     }
     std.sys.Stdio.write_out("${report(s)}\n")?
     0

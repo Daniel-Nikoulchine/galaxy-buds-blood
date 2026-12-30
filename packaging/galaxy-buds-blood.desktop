@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Galaxy Buds (Blood)
-Comment=Klang, Gesten und Akkustand der Galaxy Buds
+Comment=Control sound and gestures and check Galaxy Buds battery levels
 Exec=galaxy-buds-blood
 Icon=galaxy-buds-blood
 Terminal=false

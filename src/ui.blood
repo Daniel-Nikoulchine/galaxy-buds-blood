@@ -86,19 +86,22 @@ fn panel(parent: u64, title: str) -> u64 needs { Linux } {
 
 fn card(parent: u64) -> u64 needs { Linux } { panel(parent, "") }
 
-fn Ui.switch_row(mut ui: Ui, box: u64, text: str, on: bool, enabled: bool, move action: Action) needs { Linux } {
-    let line = Linux.row(box, text, if enabled { 1 } else { 0 })
+@derive(Copy)
+struct SwitchState { on: bool, enabled: bool }
+
+fn Ui.switch_row(mut ui: Ui, box: u64, text: str, state: SwitchState, move action: Action) needs { Linux } {
+    let line = Linux.row(box, text, if state.enabled { 1 } else { 0 })
     ui.actions.push(move action)
-    Linux.button(line, if on { "Ein" } else { "Aus" }, "switch", if enabled { ui.actions.len().to_i32() } else { 0 }, 0)
+    Linux.button(line, if state.on { "On" } else { "Off" }, "switch", if state.enabled { ui.actions.len().to_i32() } else { 0 }, 0)
 }
 
-fn Ui.toggle_if(mut ui: Ui, box: u64, text: str, on: bool, enabled: bool, move cmd: Packet) needs { Linux } {
-    let line = Linux.row(box, text, if enabled { 1 } else { 0 })
-    ui.button(line, if on { "Ein" } else { "Aus" }, "switch", .Send(move cmd), 0)
+fn Ui.toggle_if(mut ui: Ui, box: u64, text: str, state: SwitchState, move cmd: Packet) needs { Linux } {
+    let line = Linux.row(box, text, if state.enabled { 1 } else { 0 })
+    ui.button(line, if state.on { "On" } else { "Off" }, "switch", .Send(move cmd), 0)
 }
 
 fn Ui.toggle(mut ui: Ui, box: u64, text: str, on: bool, move cmd: Packet) needs { Linux } {
-    ui.toggle_if(box, text, on, true, move cmd)
+    ui.toggle_if(box, text, SwitchState { on, enabled: true }, move cmd)
 }
 
 // A full-width list entry that triggers an action.
@@ -145,7 +148,7 @@ fn Ui.flag(mut ui: Ui, box: u64, text: str, value: u8, id: u8) needs { Linux } {
 fn charge(value: u8) -> str { if battery_level(value).is_some() { "$value %" } else { "–" } }
 
 fn location(state: u8) -> str {
-    match state { 1 => "Im Ohr", 2 => "Abgelegt", 3 | 4 => "Im Etui", _ => "Getrennt" }
+    match state { 1 => "Wearing", 2 => "Idle", 3 | 4 => "Case", _ => "Disconnected" }
 }
 
 fn product_id(m: Model) -> i32 {
@@ -172,7 +175,7 @@ fn Ui.overview(mut ui: Ui, root: u64, s: Session) needs { Linux } {
             Linux.label(details,parts[0],"muted",1)
         }
         let placement = if left { b.placement >> 4 } else { b.placement & 15 }
-        Linux.label(details,if (b.charging & (if left { 16 } else { 4 })) != 0 { "Wird geladen" } else { location(placement) },"muted",1)
+        Linux.label(details,if (b.charging & (if left { 16 } else { 4 })) != 0 { "Charging" } else { location(placement) },"muted",1)
         if left {
             Linux.image(group,0)
             Linux.box(group,0,0,"spacer",0,0)
@@ -180,7 +183,7 @@ fn Ui.overview(mut ui: Ui, root: u64, s: Session) needs { Linux } {
     }
     if s.status.model != .Buds {
         let cradle = Linux.box(box,1,8,"pair",0,0)
-        Linux.label(cradle,"Ladeetui","case",0)
+        Linux.label(cradle,"Case","case",0)
         Linux.label(cradle,charge(b.cradle),"",0)
     }
 }

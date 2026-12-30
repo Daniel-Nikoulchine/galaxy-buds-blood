@@ -137,7 +137,7 @@ pub fn script_command(key: [u8]) -> i32 {
     }
 }
 
-fn unload_all() needs { LuaApi, ScriptHost, std.sys.Stdio, std.Unsafe } {
+fn unload_all() needs { LuaApi, ScriptHost, std.Unsafe } {
     for i in 0..16 {
         let st = load_state()
         let vm = st.vms[i]

@@ -46,16 +46,23 @@ fn parse_image(p: [u8]) -> Option<Image> {
     .Some(Image { parts: move parts, table: table.into_vec() })
 }
 
-fn image_model(p: [u8]) -> Option<Model> {
+fn collect_model(p: [u8], mut found: Option<Model>) -> bool {
     let known: Vec<(Model,str)> = [(.Plus,"SM-R175"),(.Live,"SM-R180"),(.Pro,"SM-R190"),
         (.Two,"SM-R177"),(.TwoPro,"SM-R510"),(.FE,"SM-R400N"),(.Core,"SM-R410"),(.Three,"SM-R530"),
         (.ThreePro,"SM-R630"),(.ThreeFE,"SM-R420"),(.Four,"SM-R540"),(.FourPro,"SM-R640")]
-    let found: Option<Model> = .None
     for pair in known {
         if std.bytes.find(p,0,p.len(),pair.1) < p.len() {
-            if found.is_some() { return .None }
+            if found is .Some(previous) && previous != pair.0 { return false }
             found = .Some(pair.0)
         }
+    }
+    true
+}
+
+fn image_model(file: [u8], image: Image) -> Option<Model> {
+    let found: Option<Model> = .None
+    for part in image.parts {
+        if !collect_model(file[part.pos..part.pos+part.size], mut found) { return .None }
     }
     found
 }
@@ -66,10 +73,31 @@ fn response(id: u8, data: [u8]) -> Vec<u8> {
     raw
 }
 
-@derive(Copy)
 struct Transfer {
     open: bool = false, mtu: u64 = 0, current: Option<Segment> = .None
-    finished: bool = false, sent: bool = false, percent: u8 = 0
+    finished: bool = false, percent: u8 = 0
+    // Half-open file ranges still required, excluding gaps between segments.
+    missing: Vec<(u64,u64)> = []
+}
+
+fn Transfer.cover(mut t: Transfer, start: u64, end: u64) {
+    let i: u64 = 0
+    while i < t.missing.len() {
+        let (lo, hi) = t.missing[i]
+        if start < hi && end > lo {
+            if start > lo {
+                t.missing[i] = (lo, start)
+                if end < hi { t.missing.push((end, hi)) }
+            } else if end < hi {
+                t.missing[i] = (end, hi)
+            } else {
+                t.missing[i] = t.missing[t.missing.len()-1]
+                let _ = t.missing.pop() ?? (0,0)
+                continue
+            }
+        }
+        i += 1
+    }
 }
 
 fn Transfer.reply(mut t: Transfer, packet: Packet, file: [u8], image: Image) -> Option<Vec<Vec<u8>>> {
@@ -79,6 +107,7 @@ fn Transfer.reply(mut t: Transfer, packet: Packet, file: [u8], image: Image) -> 
         187 => {
             if p.is_empty() || p[0] != 0 || t.open { return .None }
             t.open = true
+            for part in image.parts { t.missing.push((part.pos, part.pos + part.size)) }
         },
         188 if t.open && p.len() >= 3 => {
             let value = p[1].to_u64() + p[2].to_u64()*256
@@ -96,6 +125,7 @@ fn Transfer.reply(mut t: Transfer, packet: Packet, file: [u8], image: Image) -> 
             let .Some(part) = t.current else { return .None }
             let offset = word(p,0) & 0x7fffffff
             if offset >= part.size { return .None }
+            let start = offset
             for _ in 0..p[4] {
                 let end = std.num.min(offset+t.mtu,part.size)
                 let chunk = std.bytes.Bytes.new()
@@ -103,19 +133,19 @@ fn Transfer.reply(mut t: Transfer, packet: Packet, file: [u8], image: Image) -> 
                 chunk.push_u32_le(header.to_u32())
                 chunk.push_bytes(file[part.pos+offset..part.pos+end])
                 replies.push(response(189,chunk))
-                t.sent = true
                 offset = end
                 if end == part.size { break }
             }
+            t.cover(part.pos + start, part.pos + offset)
         },
         190 if t.open && p.len() >= 3 => {
             if p[0] == 0 { t.percent = p[1] }
-            else if p[0] == 1 && p[1] == 0 && p[2] == 0 && t.sent {
+            else if p[0] == 1 && p[1] == 0 && p[2] == 0 && t.missing.is_empty() {
                 replies.push(response(190,[1]))
                 t.finished = true
             } else { return .None }
         },
-        185 if t.open && t.sent && p.len() >= 2 && p[0] == 0 => {
+        185 if t.open && t.missing.is_empty() && p.len() >= 2 && p[0] == 0 => {
             replies.push(response(185,[1]))
             t.finished = true
         },
@@ -141,14 +171,15 @@ fn flash(d: Device, image: Image, file: [u8]) -> u8 needs { Linux, Transport, st
         s.receive(Linux.now())
         if (old && !s.info.build_text.is_empty()) || (!old && !s.info.sku.is_empty()) { break }
     }
-    let matches = if old { s.info.build_text.contains("R175") } else { image_model(s.info.sku) == .Some(d.model) }
+    let sku: Option<Model> = .None
+    let matches = if old { s.info.build_text.contains("R175") } else { collect_model(s.info.sku, mut sku) && sku == .Some(d.model) }
     if !matches || s.link != .Live {
-        std.sys.Stdio.eprintln("Die Hardware konnte das Modell nicht bestätigen.")
+        std.sys.Stdio.eprintln("The hardware could not confirm the model.")
         return 1
     }
     let b = s.status.battery
     if !s.status.ready || b.left < 50 || b.left > 100 || b.right < 50 || b.right > 100 || b.placement != 0x22 {
-        std.sys.Stdio.eprintln("Beide Ohrhörer mit mindestens 50 % Akkuladung ablegen und verbinden.")
+        std.sys.Stdio.eprintln("Take off both earbuds, charged to at least 50 %, and connect them.")
         return 1
     }
     if Transport.send(request(false,187,image.table)) == 0 { return 1 }
@@ -163,19 +194,19 @@ fn flash(d: Device, image: Image, file: [u8]) -> u8 needs { Linux, Transport, st
         for frame in frames {
             if !(frame.id is 185 | 187 | 188 | 189 | 190) { continue }
             let .Some(replies) = t.reply(frame,file,image) else {
-                std.sys.Stdio.eprintln("Firmware-Protokollfehler bei Nachricht ${frame.id}.")
+                std.sys.Stdio.eprintln("Firmware protocol error in message ${frame.id}.")
                 return 1
             }
             deadline = Linux.now() + 60000
             for reply in replies { if Transport.send(reply) == 0 { return 1 } }
             if frame.id == 190 { std.sys.Stdio.eprintln("${t.percent} %") }
             if t.finished {
-                std.sys.Stdio.eprintln("Übertragung bestätigt. Installation und Neustart der Buds abwarten.")
+                std.sys.Stdio.eprintln("Transfer confirmed. Wait for the earbuds to install and restart.")
                 return 0
             }
         }
     }
-    std.sys.Stdio.eprintln("Übertragung nicht bestätigt.")
+    std.sys.Stdio.eprintln("Transfer not confirmed.")
     1
 }
 
@@ -193,7 +224,7 @@ test "FOTA segment CRC, negotiation, split offsets, last fragment, invalid index
     bytes.push_u32_le(0)
     let file = bytes.into_vec()
     let .Some(image) = parse_image(file) else { assert false; return }
-    assert image_model(file) == .Some(.Two)
+    assert image_model(file,image) == .Some(.Two)
     let t = Transfer {}
     assert t.reply(setting(187,0),file,image).is_some()
     assert t.reply(Packet { id:188,data:[0,4,0] },file,image).is_some()
@@ -204,4 +235,35 @@ test "FOTA segment CRC, negotiation, split offsets, last fragment, invalid index
     assert t.reply(Packet { id:190,data:[1,0,0] },file,image).is_some() && t.finished
     file[29] = 0
     assert parse_image(file).is_none()
+}
+
+test "firmware identity ignores gaps and rejects contradictory segments" {
+    let file = b"SM-R1771234567SM-R510SM-R177"
+    let image = Image { parts: [Segment { id: 1, pos: 7, size: 7, crc: 0 }], table: [] }
+    assert image_model(file,image).is_none()
+    image.parts.push(Segment { id: 2, pos: 14, size: 7, crc: 0 })
+    assert image_model(file,image) == .Some(.TwoPro)
+    image.parts.push(Segment { id: 3, pos: 21, size: 7, crc: 0 })
+    assert image_model(file,image).is_none()
+}
+
+test "FOTA requires every segment even with repeats, holes and out of order requests" {
+    let file = b"abcdef--gh"
+    let image = Image { parts: [
+        Segment { id: 1, pos: 0, size: 6, crc: 0 },
+        Segment { id: 2, pos: 8, size: 2, crc: 0 }
+    ], table: [] }
+    let t = Transfer {}
+    assert t.reply(setting(187,0),file,image).is_some()
+    assert t.reply(Packet { id:188,data:[0,2,0] },file,image).is_some()
+    assert t.reply(Packet { id:188,data:[1,1,0] },file,image).is_some()
+    for _ in 0..4 {
+        assert t.reply(Packet { id:189,data:[2,0,0,0,1] },file,image).is_some()
+    }
+    assert t.reply(Packet { id:190,data:[1,0,0] },file,image).is_none() && !t.finished
+    assert t.reply(Packet { id:189,data:[0,0,0,0,3] },file,image).is_some()
+    assert t.reply(Packet { id:185,data:[0,0] },file,image).is_none() && !t.finished
+    assert t.reply(Packet { id:188,data:[1,2,0] },file,image).is_some()
+    assert t.reply(Packet { id:189,data:[0,0,0,0,1] },file,image).is_some()
+    assert t.reply(Packet { id:185,data:[0,0] },file,image).is_some() && t.finished
 }
