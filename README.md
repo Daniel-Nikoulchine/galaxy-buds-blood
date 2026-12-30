@@ -1,12 +1,12 @@
 # Galaxy Buds Blood
 
-An unofficial, **Linux-only** rewrite of [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) in [Blood](https://github.com/anomalyco/blood). The GTK 4 desktop app and CLI share the same device and protocol code. Small C bindings handle native integration. No .NET runtime is required.
+Galaxy Buds Blood is an unofficial Linux-only rewrite of [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) in [Blood](https://github.com/anomalyco/blood). The GTK 4 app and command-line tool run without .NET.
 
-Check battery levels and history, adjust noise cancellation and EQ, customize touch controls, or automate actions with keyboard shortcuts, D-Bus and Lua. Supported models also offer head tracking and 360° audio through PipeWire.
+Check battery history, adjust noise cancellation and EQ, or change what a tap does. You can automate controls with keyboard shortcuts, D-Bus or Lua. Some models support head tracking and 360° audio through PipeWire.
 
 ## Quick start
 
-Download and extract the [Linux x86-64 release](https://github.com/Daniel-Nikoulchine/galaxy-buds-blood/releases/latest). Open a terminal in the extracted folder and run one of these commands.
+Download and extract the [Linux x86-64 release](https://github.com/Daniel-Nikoulchine/galaxy-buds-blood/releases/latest). Run these commands from the extracted folder.
 
 ```sh
 ./buds --demo    # Try simulated Buds2 without Bluetooth
@@ -14,13 +14,13 @@ Download and extract the [Linux x86-64 release](https://github.com/Daniel-Nikoul
 ./buds --help    # List CLI commands
 ```
 
-Pair your Buds in Linux Bluetooth settings, open the case and select **Paired devices** in the app. Close other Buds clients if the connection fails. Your desktop still controls audio output.
+Open the case and pair your Buds in Linux Bluetooth settings. In the app, select your Buds under **Paired devices**. If the connection fails, close other Buds apps and try again. Your desktop controls audio output.
 
-**Runtime dependencies** include GTK 4.10+, GLib, JSON-GLib, Lua 5.5, libpipewire, libbluetooth and gtk4-layer-shell. Real devices also require the BlueZ service.
+The app needs GTK 4.10+, GLib, JSON-GLib, Lua 5.5, libpipewire, libbluetooth and gtk4-layer-shell. Start the BlueZ service to connect to your Buds.
 
 ## Build and test
 
-Tested on CachyOS x86-64 with Blood 0.0.25 and Clang 23. Use a C23 compiler with `#embed` support. Outside Arch Linux, you may need to adjust the GLib and Graphene include paths in `package.blood`.
+The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.25 and Clang 23 on CachyOS x86-64. On other distributions, check the GLib and Graphene include paths in `package.blood`.
 
 ```sh
 make
@@ -30,11 +30,11 @@ make install       # Optional, installs under ~/.local
 ```
 
 ## Limitations and safety
-
-- Features vary by model and firmware. Tests cover recordings from eight models and simulated devices. Hardware testing is limited.
-- **Remove both earbuds before playing the loud find tone.** A lost connection can prevent the stop command from reaching them.
+- Available controls depend on your model and firmware. Tests use simulated devices and recordings from eight models. Hardware testing is limited.
+- **Remove both earbuds before playing the loud find tone.** If Bluetooth disconnects, the app may fail to stop the tone.
+- **Firmware updates are experimental and untested on hardware.** The app cannot verify authenticity. The wrong firmware or an interrupted update can permanently disable your Buds.
 - **Firmware flashing is experimental and untested on hardware.** File checks cannot verify authenticity. An incorrect or interrupted update can permanently disable your Buds.
-- Run only trusted Lua scripts. The sandbox does not guarantee isolation.
+- The app keeps battery and wear history in `$XDG_STATE_HOME/galaxy-buds-blood/` until you delete it. The default path is `~/.local/state/galaxy-buds-blood/`.
 - Battery and wear history stays in `$XDG_STATE_HOME/galaxy-buds-blood/` (default `~/.local/state/galaxy-buds-blood/`) until you delete it.
 
 ## Credits and license
