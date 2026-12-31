@@ -1,19 +1,16 @@
 namespace buds
 
-// GTK signal handlers retain keys. Only pass static C strings.
 extern service Settings {
-    fn system_dark() -> i32 = "buds_system_dark"
-    fn style(css: [u8]) = "buds_style"
     fn has(key: std.ffi.CStr) -> i32 = "buds_has_setting"
     fn set(key: std.ffi.CStr, value: i32) = "buds_default"
     fn get(key: [u8]) -> i32 = "buds_option"
-    fn setting(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, choices: std.ffi.CStr, enabled: i32) = "buds_setting"
-    fn scale(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, low: i32, high: i32, enabled: i32) = "buds_scale"
-    fn language(box: u64, title: std.ffi.CStr) = "buds_language_row"
-    fn accent(box: u64) = "buds_accent"
-    fn colors(box: u64, title: std.ffi.CStr, enabled: i32) = "buds_colors"
-    fn popup(box: u64, title: std.ffi.CStr) = "buds_popup_switch"
-    fn preview(box: u64, title: std.ffi.CStr) = "buds_popup_preview"
+    fn setting(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, choices: std.ffi.CStr, enabled: i32) = "buds_page_setting"
+    fn scale(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, low: i32, high: i32, enabled: i32) = "buds_page_scale"
+    fn language(box: u64, title: std.ffi.CStr) = "buds_page_language"
+    fn accent(box: u64) = "buds_page_accent"
+    fn colors(box: u64, title: std.ffi.CStr, enabled: i32) = "buds_page_colors"
+    fn popup(box: u64, title: std.ffi.CStr) = "buds_page_popup"
+    fn preview(box: u64, title: std.ffi.CStr) = "buds_page_preview"
 }
 
 fn default_setting(key: std.ffi.CStr, value: i32) needs { Settings } {
@@ -49,6 +46,10 @@ fn tray_settings(box: u64) needs { Settings } {
     Settings.setting(box, c"battery", c"Dynamic tray icon\nDisplay the battery status in the tray icon", c"Off\nShow lowest battery level\nShow average battery level", Settings.get("closetray"))
 }
 
+fn history_settings(box: u64) needs { Settings } {
+    Settings.setting(box, c"!nohistory", c"Collect battery statistics\nSave battery levels, wear state and noise control mode on this computer for up to 30 days", c"", 1)
+}
+
 fn playback_settings(box: u64) needs { Settings } {
     Settings.setting(box, c"resume", c"Resume playback if the earbuds are worn\nSends a global play/pause state change event when at least one of the proximity sensors is covered (Desktop only)", c"", 1)
     Settings.setting(box, c"pause", c"Pause playback if earbuds are taken off\nSends a global play/pause state change event when both of the proximity sensors are uncovered (Desktop only)", c"", 1)
@@ -79,13 +80,6 @@ fn theme_settings(box: u64) needs { Settings } {
     theme_rows(box, false)
 }
 
-@export("buds_developer_settings")
-pub fn developer_settings(box: u64) needs { Settings } {
-    Settings.setting(box, c"compact", c"Compact layout\nLess space between rows", c"", 1)
-    Settings.setting(box, c"compat", c"D-Bus interface of the original\nFor existing widgets and scripts. The original app then cannot run at the same time", c"", 1)
-    Settings.setting(box, c"popup", c"Display on connection", c"Off\nNotification\nPopup", 1)
-}
-
 fn theme_rows(box: u64, full: bool) needs { Settings } {
     Settings.setting(box, c"theme", c"Dark mode\nUse a darker color scheme", c"Off\nOn\nOn, with blur effect\nUse system setting", 1)
     if full {
@@ -93,74 +87,4 @@ fn theme_rows(box: u64, full: bool) needs { Settings } {
         Settings.accent(box)
     }
     Settings.language(box, c"Language\nChange the app language")
-}
-
-fn palette(bright: bool) -> str {
-    let colors: Vec<(str, str, str)> = [
-        ("bg", "#f4f4f6", "#161618"),
-        ("card", "#ffffff", "#1f1f22"),
-        ("line", "rgba(0,0,0,.07)", "rgba(255,255,255,.055)"),
-        ("control", "#e9e9ed", "#2c2c31"),
-        ("hover", "#dedee4", "#37373d"),
-        ("track", "#ececf0", "#141416"),
-        ("raised", "#c9c9d1", "#3b3b42"),
-        ("text", "#1c1c20", "#ededf0"),
-        ("muted", "#62626c", "#a2a2ab"),
-        ("warn", "#8f4a06", "#f3b77f"),
-        ("danger", "#b93a2a", "#e5705f"),
-        ("on_danger", "#ffffff", "#210704"),
-        ("on_accent", "#ffffff", "#1b1503")
-    ]
-    let css: str = ""
-    for entry in colors {
-        let color = if bright { entry.1.clone() } else { entry.2.clone() }
-        css.push("@define-color gb_${entry.0} ${color};")
-    }
-    css
-}
-
-fn window_alpha(blur: i32) -> str {
-    let thousandths = 1000 - (std.num.clamp(blur, 0, 255) * 10 + 1) / 3
-    if thousandths == 1000 { "1.000" } else { "0.${thousandths}" }
-}
-
-fn bright_theme() -> bool needs { Settings } {
-    let mode = Settings.get("theme")
-    mode == 0 || (mode == 3 && Settings.system_dark() == 0)
-}
-
-fn preset_accent(bright: bool) -> str needs { Settings } {
-    let accents: Vec<str> = if bright { ["#8f5e00", "#16806a", "#b5501c", "#2368a8"] }
-        else { ["#ffc451", "#85e3cd", "#ffbc96", "#9dd7ff"] }
-    let accent = if Settings.has(c"accent") != 0 { Settings.get("accent") } else { 3 }
-    accents[(accent & 3).to_u64()].clone()
-}
-
-@export("buds_apply_style")
-pub fn apply_style(custom: [u8], red: f64, green: f64, blue: f64) needs { Settings } {
-    let mode = Settings.get("theme")
-    let bright = bright_theme()
-    let css = palette(bright)
-    if mode == 2 {
-        let opacity = window_alpha(Settings.get("blur"))
-        css.push("@define-color gb_bg rgba(22,22,24,${opacity});")
-    }
-    if custom.is_empty() {
-        let color = preset_accent(bright)
-        css.push("@define-color gb_accent ${color};")
-    } else {
-        let color = std.text.from_utf8_lossy(custom)
-        let ink = if 0.299*red + 0.587*green + 0.114*blue > 0.55 { "#17171a" } else { "#ffffff" }
-        css.push("@define-color gb_accent ${color};@define-color gb_on_accent ${ink};")
-    }
-    if Settings.get("compact") != 0 {
-        css.push(".page{padding:14px 16px;}.line,button.menuitem,.panel > button.item{min-height:38px;}.overview{padding:14px;}")
-    }
-    Settings.style(css)
-}
-
-test "blur opacity stays in range and uses a CSS decimal point" {
-    assert window_alpha(0) == "1.000"
-    assert window_alpha(80) == "0.733"
-    assert window_alpha(255) == "0.150"
 }

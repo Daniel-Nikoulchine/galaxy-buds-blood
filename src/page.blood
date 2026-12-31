@@ -1,0 +1,64 @@
+namespace buds
+
+// What the tools are drawn with. A tool records its rows here whenever something
+// changed; pane.blood turns them into a frame. Every control carries a command that
+// comes back through `buds_tool_event` together with a value or a text.
+extern service Board {
+    fn box(parent: u64, across: i32, gap: i32, style: [u8], expand: i32, equal: i32) -> u64 = "buds_box"
+    fn label(parent: u64, text: [u8], style: [u8], expand: i32) = "buds_label"
+    fn hint(parent: u64, title: [u8], text: [u8]) = "buds_page_hint"
+    fn row(parent: u64, text: [u8], enabled: i32) -> u64 = "buds_row"
+    fn setting(parent: u64, key: std.ffi.CStr, title: std.ffi.CStr, choices: std.ffi.CStr, enabled: i32) = "buds_page_setting"
+    fn button(parent: u64, text: [u8], style: [u8], command: [u8], enabled: i32) = "buds_tool_button"
+    // The event carries the new state, 0 or 1.
+    fn switch(parent: u64, on: i32, command: [u8]) = "buds_tool_switch"
+    fn choice(parent: u64, text: [u8], options: [u8], selected: i32, command: [u8]) = "buds_tool_choice"
+    // `send` is the command for the enter key, or empty.
+    fn field(parent: u64, hint: [u8], value: [u8], command: [u8], send: [u8]) = "buds_tool_field"
+    // While active, the next key combination arrives as value 2, Escape as 0.
+    fn record(parent: u64, active: i32, command: [u8]) = "buds_tool_record"
+    // Fixed rows in a typewriter font. The wheel arrives as value 1 or -1.
+    fn log(parent: u64, text: [u8], rows: i32, command: [u8]) = "buds_tool_log"
+    // A drawing with its own coordinates; pointer events arrive as "x y shift".
+    fn plot(parent: u64, height: i32, command: [u8]) -> u64 = "buds_tool_plot"
+    fn rect(plot: u64, x: f64, y: f64, w: f64, h: f64, color: u32, alpha: f64, above: i32) = "buds_tool_rect"
+    fn line(plot: u64, x: f64, y: f64, to_x: f64, to_y: f64, color: u32) = "buds_tool_line"
+    fn mark(plot: u64, x: f64, y: f64, text: [u8], alpha: f64, above: i32) = "buds_tool_mark"
+    // Width of the content in points.
+    fn width() -> i32 = "buds_tool_width"
+    // Something outside an event changed: draw again.
+    fn changed() = "buds_tool_changed"
+    fn copy(text: [u8]) = "buds_tool_copy"
+    // The path arrives as an event with value 1.
+    fn file(command: [u8], save: i32, name: [u8]) = "buds_tool_file"
+    fn show(tree: i32, code: i32, arg: [u8]) = "buds_tool_show"
+    fn key_name(letter: u32, mut out: [u8]) -> i32 = "buds_key_name"
+    fn text(source: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
+}
+
+// Places a tool can open in by itself.
+const IN_SHEET: i32 = 2
+const IN_WINDOW: i32 = 3
+
+fn page_tr(text: str) -> str needs { Board } {
+    provide { std.mem.Arena } { Board.text(std.ffi.CStr.from_str(text) ?? c"").to_str() ?? "" }
+}
+
+fn page_card(parent: u64, title: str) -> u64 needs { Board } {
+    if !title.is_empty() { Board.label(parent, title, "section", 0) }
+    Board.box(parent, 0, 0, "panel", 0, 0)
+}
+
+fn page_bar(parent: u64) -> u64 needs { Board } { Board.box(parent, 1, 8, "", 0, 0) }
+
+// One line of a card without a caption.
+fn page_line(card: u64) -> u64 needs { Board } { Board.box(card, 1, 10, "block", 0, 0) }
+
+// Text up to the first zero byte.
+fn page_text(data: [u8]) -> str {
+    let n: u64 = 0
+    while n < data.len() && data[n] != 0 { n += 1 }
+    std.text.from_utf8_lossy(data[0..n])
+}

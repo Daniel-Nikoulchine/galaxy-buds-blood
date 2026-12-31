@@ -17,12 +17,18 @@ for kind in source binary; do
     digest=$(sha256sum "$input" | cut -d' ' -f1)
     cat packaging/aur/{PKGBUILD.in,"$kind",install} |
         sed "s/@VERSION@/$version/g;s/@SHA256@/$digest/g;s/@NAME@/$name/g" > "$dir/PKGBUILD"
-    cp "$input" ".build/aur/$archive"
+    # Only the release input is temporary. Keep the toolchain for offline builds.
+    staged="$root/.build/aur/$archive"
+    cp --reflink=auto "$input" "$staged"
+    trap 'rm -f -- "$staged"' EXIT
     (
         cd "$dir"
         export SRCDEST="$root/.build/aur" PKGDEST="$root/dist" BUILDDIR="$root/.build/arch"
         mkdir -p "$BUILDDIR"
         makepkg --printsrcinfo > .SRCINFO
+        export WGPU_PREBUILT="$root/.build/deps/wgpu"
         makepkg --cleanbuild --clean --force
     )
+    rm -f -- "$staged"
+    trap - EXIT
 done

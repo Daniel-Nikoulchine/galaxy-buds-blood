@@ -1,0 +1,92 @@
+namespace buds
+
+// Custom EQ curves belong to one pair of earbuds. The desktop.ini keys are
+// "curves-<address>" for the gains and "curve-<address>" for the switch.
+service Bank {
+    fn put(key: str, value: str)
+    fn get(key: str) -> str
+}
+
+layer Desktop: Bank needs { Linux } {
+    fn put(key: str, value: str) { Linux.keep(key, value) }
+    fn get(key: str) -> str {
+        let buf = std.bytes.Bytes.zeroed(256)
+        let n = Linux.kept(key, mut buf.slice_mut(0, 256))
+        if n <= 0 { return "" }
+        std.text.from_utf8_lossy(buf.view_range(0, n.to_u64()))
+    }
+}
+
+fn bank_key(name: str, address: str) -> str { "${name}-${address.replace(":", "")}" }
+
+fn keep_active(address: str, active: bool) needs { Bank } {
+    if address.is_empty() { return }
+    Bank.put(bank_key("curve", address), if active { "1" } else { "0" })
+}
+
+fn store_curves(s: Session, address: str, active: bool) needs { Bank } {
+    if address.is_empty() { return }
+    // Gains are stored without a sign, 10 means 0 dB.
+    let parts: Vec<str> = []
+    for gain in s.curves { parts.push("${gain + 10}") }
+    parts.push("${s.slot}")
+    Bank.put(bank_key("curves", address), std.text.join(parts, ","))
+    keep_active(address, active)
+}
+
+// Loads the curves of this pair and tells whether they were in use.
+fn load_curves(mut s: Session, address: str) -> bool needs { Bank } {
+    s.curves = Vec.filled<i32>(27, 0)
+    s.slot = 0
+    if address.is_empty() { return false }
+    let text = Bank.get(bank_key("curves", address))
+    let active = Bank.get(bank_key("curve", address)) == "1"
+    // Up to 0.6.1 all pairs shared one bank. The first pair takes it over.
+    let shared = text.is_empty() && !Bank.get("curves").is_empty()
+    if shared {
+        text = Bank.get("curves")
+        active = Bank.get("curve") == "1"
+    }
+    let parts = text.split(",")
+    if parts.len() != 28 { return false }
+    for i in 0..27 { s.curves[i] = std.num.min(std.num.parse_u64(parts[i]) ?? 10, 20).to_i32() - 10 }
+    s.slot = std.num.min(std.num.parse_u64(parts[27]) ?? 0, 2)
+    if shared {
+        store_curves(s, address, active)
+        Bank.put("curves", "")
+        Bank.put("curve", "0")
+    }
+    active
+}
+
+layer MemoryBank: Bank {
+    let entries: std.sync.Shared<std.sync.Mutex<Map<str, str>>> = std.sync.Shared.new_mutex<Map<str, str>>(Map.new<str, str>())
+    fn put(key: str, value: str) { entries.with_mutex { mut m => m.insert(key.clone(), value.clone()) } }
+    fn get(key: str) -> str { entries.with_mutex { mut m => m.get_cloned(key) ?? "" } }
+}
+
+test "each pair keeps its own curves and the first one adopts the shared bank" {
+    provide { MemoryBank } {
+        let first = "00:11:22:33:44:55"
+        let second = "66:77:88:99:AA:BB"
+        let old: Vec<str> = []
+        for _ in 0..27 { old.push("14") }
+        old.push("2")
+        Bank.put("curves", std.text.join(old, ","))
+        Bank.put("curve", "1")
+        let s = idle()
+        assert load_curves(mut s, first) && s.curves[26] == 4 && s.slot == 2
+        assert !load_curves(mut s, second) && s.curves[26] == 0 && s.slot == 0
+        s.curves[0] = -10
+        s.slot = 1
+        store_curves(s, second, true)
+        assert load_curves(mut s, first) && s.curves[0] == 4 && s.slot == 2
+        assert load_curves(mut s, second) && s.curves[0] == -10 && s.slot == 1
+        keep_active(second, false)
+        assert !load_curves(mut s, second) && s.curves[0] == -10
+        assert load_curves(mut s, first)
+        // The demo has no address and must not leave anything behind.
+        store_curves(s, "", true)
+        assert !load_curves(mut s, "") && s.curves[0] == 0
+    }
+}

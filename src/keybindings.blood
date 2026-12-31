@@ -1,9 +1,8 @@
 namespace buds
 
-// Custom actions, shortcut recording and global shortcut registration. The
-// exported C ABI stays available to the GTK side of the application.
+// Custom actions, shortcut recording and global shortcut registration.
 
-extern service Gtk {
+extern service KeysHost {
     // GLib strings, files and preferences
     fn free(p: u64) = "g_free"
     fn strsplit(@ptr text: [u8], @ptr delimiter: [u8], max: i32) -> u64 = "g_strsplit"
@@ -11,7 +10,6 @@ extern service Gtk {
     fn strdup(@ptr text: [u8]) -> u64 = "g_strdup"
     fn getenv(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_getenv"
     fn user_config_dir() -> std.ffi.CStr = "g_get_user_config_dir"
-    fn user_runtime_dir() -> std.ffi.CStr = "g_get_user_runtime_dir"
     fn mkdir_with_parents(@ptr path: [u8], mode: i32) -> i32 = "g_mkdir_with_parents"
     fn file_set_contents(@ptr path: [u8], @ptr contents: [u8], len: i64, error: u64) -> i32 = "g_file_set_contents"
     fn spawn_command_line_async(@ptr command: [u8], error: u64) -> i32 = "g_spawn_command_line_async"
@@ -22,24 +20,17 @@ extern service Gtk {
     fn dataset_set(location: u64, key: u32, data: u64, destroy: u64) = "g_dataset_id_set_data_full"
     fn dataset_get(location: u64, key: u32) -> u64 = "g_dataset_id_get_data"
     fn object_unref(object: u64) = "g_object_unref"
-    fn signal_connect_void(instance: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64)>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
-    fn signal_connect_notify(instance: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64, u64)>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
-    fn signal_connect_key(instance: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u32, u32, u32, u64) -> i32>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
 
-    // Subprocesses and streams
+    // Subprocesses
     fn subprocess_newv(argv: u64, flags: i32, error: u64) -> u64 = "g_subprocess_newv"
-    fn subprocess_communicate_utf8(process: u64, stdin_data: u64, cancel: u64, @ptr mut out: [u64], err: u64, error: u64) -> i32 = "g_subprocess_communicate_utf8"
-    fn subprocess_get_successful(process: u64) -> i32 = "g_subprocess_get_successful"
-    fn socket_client_new() -> u64 = "g_socket_client_new"
-    fn unix_socket_address_new(@ptr path: [u8]) -> u64 = "g_unix_socket_address_new"
-    fn socket_client_connect(client: u64, address: u64, cancel: u64, error: u64) -> u64 = "g_socket_client_connect"
-    fn io_stream_get_input_stream(stream: u64) -> u64 = "g_io_stream_get_input_stream"
-    fn data_input_stream_new(base: u64) -> u64 = "g_data_input_stream_new"
-    fn data_input_stream_read_line_async(stream: u64, priority: i32, cancel: u64, callback: std.ffi.CFn<fn(u64, u64, u64)>, data: u64) = "g_data_input_stream_read_line_async"
-    fn data_input_stream_read_line_finish(stream: u64, result: u64, length: u64, error: u64) -> u64 = "g_data_input_stream_read_line_finish"
+
+    // Hyprland's sockets (hypr.blood)
+    fn hypr_set(@ptr rows: [u8], reload: i32) = "buds_hypr_set"
+    fn hypr_finish() = "buds_hypr_finish"
+    fn hypr_watch() = "buds_hypr_watch"
 
     // D-Bus and GVariant
-    fn bus_get_sync(kind: i32, cancel: u64, error: u64) -> u64 = "g_bus_get_sync"
+    fn bus_get_sync(kind: i32, cancel: u64, error: u64) -> u64 = "buds_bus_get"
     fn dbus_connection_get_unique_name(connection: u64) -> Option<std.ffi.CStr> = "g_dbus_connection_get_unique_name"
     fn dbus_connection_call(connection: u64, @ptr bus: [u8], @ptr path: [u8], @ptr iface: [u8], @ptr method: [u8], parameters: u64, reply_type: u64, flags: i32, timeout: i32, cancel: u64, callback: u64, data: u64) = "g_dbus_connection_call"
     fn dbus_connection_signal_subscribe(connection: u64, sender: u64, iface: u64, member: u64, object_path: u64, arg0: u64, flags: i32, callback: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64)>, data: u64, destroy: u64) -> u32 = "g_dbus_connection_signal_subscribe"
@@ -60,69 +51,9 @@ extern service Gtk {
     fn variant_builder_end(builder: u64) -> u64 = "g_variant_builder_end"
     fn variant_builder_unref(builder: u64) = "g_variant_builder_unref"
 
-    // GTK widgets
-    fn window_new() -> u64 = "gtk_window_new"
-    fn window_set_title(window: u64, @ptr title: [u8]) = "gtk_window_set_title"
-    fn window_set_transient_for(window: u64, parent: u64) = "gtk_window_set_transient_for"
-    fn window_set_destroy_with_parent(window: u64, value: i32) = "gtk_window_set_destroy_with_parent"
-    fn window_set_default_size(window: u64, width: i32, height: i32) = "gtk_window_set_default_size"
-    fn window_set_child(window: u64, child: u64) = "gtk_window_set_child"
-    fn window_present(window: u64) = "gtk_window_present"
-    fn scrolled_window_new() -> u64 = "gtk_scrolled_window_new"
-    fn scrolled_window_set_child(scrolled: u64, child: u64) = "gtk_scrolled_window_set_child"
-    fn box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
-    fn box_append(box: u64, child: u64) = "gtk_box_append"
-    fn box_remove(box: u64, child: u64) = "gtk_box_remove"
-    fn label_new(@ptr text: [u8]) -> u64 = "gtk_label_new"
-    fn label_set_text(label: u64, @ptr text: [u8]) = "gtk_label_set_text"
-    fn label_set_xalign(label: u64, align: f32) = "gtk_label_set_xalign"
-    fn label_set_wrap(label: u64, wrap: i32) = "gtk_label_set_wrap"
-    fn label_set_wrap_mode(label: u64, mode: i32) = "gtk_label_set_wrap_mode"
-    fn label_set_natural_wrap_mode(label: u64, mode: i32) = "gtk_label_set_natural_wrap_mode"
-    fn button_new_with_label(@ptr text: [u8]) -> u64 = "gtk_button_new_with_label"
-    fn button_set_label(kb_button: u64, @ptr text: [u8]) = "gtk_button_set_label"
-    fn entry_new() -> u64 = "gtk_entry_new"
-    fn entry_set_placeholder_text(entry: u64, @ptr text: [u8]) = "gtk_entry_set_placeholder_text"
-    fn editable_get_text(editable: u64) -> Option<std.ffi.CStr> = "gtk_editable_get_text"
-    fn editable_set_text(editable: u64, @ptr text: [u8]) = "gtk_editable_set_text"
-    fn switch_new() -> u64 = "gtk_switch_new"
-    fn switch_set_active(switch_widget: u64, active: i32) = "gtk_switch_set_active"
-    fn switch_get_active(switch_widget: u64) -> i32 = "gtk_switch_get_active"
-    fn drop_down_new(model: u64, expression: u64) -> u64 = "gtk_drop_down_new"
-    fn drop_down_set_selected(drop: u64, selected: u32) = "gtk_drop_down_set_selected"
-    fn drop_down_get_selected(drop: u64) -> u32 = "gtk_drop_down_get_selected"
-    fn string_list_new(strings: u64) -> u64 = "gtk_string_list_new"
-    fn string_list_append(list: u64, @ptr text: [u8]) = "gtk_string_list_append"
-    fn event_controller_key_new() -> u64 = "gtk_event_controller_key_new"
-    fn event_controller_set_propagation_phase(controller: u64, phase: i32) = "gtk_event_controller_set_propagation_phase"
-    fn event_controller_get_widget(controller: u64) -> u64 = "gtk_event_controller_get_widget"
-    fn widget_add_controller(widget: u64, controller: u64) = "gtk_widget_add_controller"
-    fn widget_get_first_child(widget: u64) -> u64 = "gtk_widget_get_first_child"
-    fn widget_get_last_child(widget: u64) -> u64 = "gtk_widget_get_last_child"
-    fn widget_get_next_sibling(widget: u64) -> u64 = "gtk_widget_get_next_sibling"
-    fn widget_get_parent(widget: u64) -> u64 = "gtk_widget_get_parent"
-    fn widget_get_root(widget: u64) -> u64 = "gtk_widget_get_root"
-    fn widget_get_display(widget: u64) -> u64 = "gtk_widget_get_display"
-    fn widget_set_hexpand(widget: u64, value: i32) = "gtk_widget_set_hexpand"
-    fn widget_set_valign(widget: u64, align: i32) = "gtk_widget_set_valign"
-    fn widget_set_visible(widget: u64, visible: i32) = "gtk_widget_set_visible"
-    fn widget_set_sensitive(widget: u64, sensitive: i32) = "gtk_widget_set_sensitive"
-    fn widget_grab_focus(widget: u64) -> i32 = "gtk_widget_grab_focus"
-    fn widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
-    fn widget_remove_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_remove_css_class"
-    fn widget_has_css_class(widget: u64, name: std.ffi.CStr) -> i32 = "gtk_widget_has_css_class"
-    fn display_get_default() -> u64 = "gdk_display_get_default"
-    fn display_map_keycode(display: u64, code: u32, @ptr mut keys: [u64], @ptr mut values: [u64], @ptr mut count: [i32]) -> i32 = "gdk_display_map_keycode"
-    fn keyval_to_lower(keyval: u32) -> u32 = "gdk_keyval_to_lower"
-    fn keyval_name(keyval: u32) -> Option<std.ffi.CStr> = "gdk_keyval_name"
-
     // Application interfaces from native C and the other Blood modules
     fn text(@ptr source: [u8]) -> Option<std.ffi.CStr> = "buds_text"
     fn dispatch(key: [u8]) -> i32 = "buds_dispatch"
-    fn key_valid_combo(text: [u8]) -> i32 = "buds_valid_combo"
-    fn modifier_mask(text: [u8]) -> i32 = "buds_modifier_mask"
-    fn shortcut(combo: [u8], backend: i32, mut out: [u8]) -> i32 = "buds_shortcut"
-    fn window() -> u64 = "buds_window"
     fn pref_abi(key: std.ffi.CStr) -> i32 = "buds_abi_pref"
     fn pref_set_abi(key: std.ffi.CStr, value: i32) = "buds_abi_pref_set"
     fn pref_text_abi(group: std.ffi.CStr, key: std.ffi.CStr) -> Option<std.ffi.CStr> = "buds_abi_pref_text"
@@ -131,28 +62,6 @@ extern service Gtk {
 }
 
 priv extern service Callbacks {
-    @c_symbol("buds_cb_destroy")
-    fn destroy() -> std.ffi.CFn<fn(u64, u64)>;
-    @c_symbol("buds_cb_record")
-    fn record() -> std.ffi.CFn<fn(u64, u64)>;
-    @c_symbol("buds_cb_recorded")
-    fn recorded() -> std.ffi.CFn<fn(u64, u32, u32, u32, u64) -> i32>;
-    @c_symbol("buds_cb_param_changed")
-    fn param_changed() -> std.ffi.CFn<fn(u64, u64)>;
-    @c_symbol("buds_cb_adapt")
-    fn adapt() -> std.ffi.CFn<fn(u64, u64, u64)>;
-    @c_symbol("buds_cb_global_changed")
-    fn global_changed() -> std.ffi.CFn<fn(u64, u64, u64)>;
-    @c_symbol("buds_cb_edit_key")
-    fn edit_key() -> std.ffi.CFn<fn(u64, u64)>;
-    @c_symbol("buds_cb_delete_key")
-    fn delete_key() -> std.ffi.CFn<fn(u64, u64)>;
-    @c_symbol("buds_cb_store_key")
-    fn store_key() -> std.ffi.CFn<fn(u64, u64)>;
-    @c_symbol("buds_cb_action_changed")
-    fn action_changed() -> std.ffi.CFn<fn(u64, u64, u64)>;
-    @c_symbol("buds_cb_event_line")
-    fn event_line() -> std.ffi.CFn<fn(u64, u64, u64)>;
     @c_symbol("buds_cb_triggered")
     fn triggered() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64)>;
     @c_symbol("buds_cb_opened")
@@ -161,7 +70,7 @@ priv extern service Callbacks {
 
 priv const PROGRAM: i32 = 8
 priv const COMBO: i32 = 20
-priv const N_KEYS: u64 = 18
+const N_KEYS: u64 = 18
 priv const N_ACTIONS: i32 = 25
 
 priv fn slot_key(slot: u64) -> str {
@@ -330,76 +239,76 @@ priv fn read_text(address: u64) -> str needs { std.Unsafe } {
 // GLib only uses the location as a key and never reads from it.
 const STATE_KEY: u64 = 0x62756473
 
-priv fn state_ptr(key: std.ffi.CStr) -> u64 needs { Gtk } {
-    Gtk.dataset_get(STATE_KEY, Gtk.quark(key))
+priv fn state_ptr(key: std.ffi.CStr) -> u64 needs { KeysHost } {
+    KeysHost.dataset_get(STATE_KEY, KeysHost.quark(key))
 }
 
-priv fn set_state_ptr(key: std.ffi.CStr, value: u64) needs { Gtk } {
-    Gtk.dataset_set(STATE_KEY, Gtk.quark(key), value, 0)
+priv fn set_state_ptr(key: std.ffi.CStr, value: u64) needs { KeysHost } {
+    KeysHost.dataset_set(STATE_KEY, KeysHost.quark(key), value, 0)
 }
 
-priv fn state_int(key: std.ffi.CStr) -> i32 needs { Gtk } {
+priv fn state_int(key: std.ffi.CStr) -> i32 needs { KeysHost } {
     state_ptr(key).to_i64().to_i32()
 }
 
-priv fn set_state_int(key: std.ffi.CStr, value: i32) needs { Gtk } {
+priv fn set_state_int(key: std.ffi.CStr, value: i32) needs { KeysHost } {
     set_state_ptr(key, value.to_i64().to_u64())
 }
 
-priv fn state_text(key: std.ffi.CStr) -> str needs { Gtk, std.Unsafe } {
+priv fn state_text(key: std.ffi.CStr) -> str needs { KeysHost, std.Unsafe } {
     read_text(state_ptr(key))
 }
 
-priv fn set_state_text(key: std.ffi.CStr, value: str) needs { Gtk } {
+priv fn set_state_text(key: std.ffi.CStr, value: str) needs { KeysHost } {
     let old = state_ptr(key)
-    if old != 0 { Gtk.free(old) }
+    if old != 0 { KeysHost.free(old) }
     let encoded = cz(value)
-    set_state_ptr(key, Gtk.strdup(encoded.view_of()))
+    set_state_ptr(key, KeysHost.strdup(encoded.view_of()))
 }
 
-priv fn clear_state_text(key: std.ffi.CStr) needs { Gtk } {
+priv fn clear_state_text(key: std.ffi.CStr) needs { KeysHost } {
     let old = state_ptr(key)
-    if old != 0 { Gtk.free(old) }
+    if old != 0 { KeysHost.free(old) }
     set_state_ptr(key, 0)
 }
 
 priv fn kb_keep<T>(_v: T) {}
 
-priv fn translate(text: str) -> str needs { Gtk } {
+priv fn translate(text: str) -> str needs { KeysHost } {
     let encoded = cz(text)
     defer kb_keep(encoded)
-    let result = Gtk.text(encoded.view_of())
+    let result = KeysHost.text(encoded.view_of())
     if result is .Some(value) { return value.to_str() ?? text.clone() }
     text.clone()
 }
 
-priv fn config_dir() -> str needs { Gtk } {
-    let base = Gtk.user_config_dir().to_str() ?? ""
+priv fn config_dir() -> str needs { KeysHost } {
+    let base = KeysHost.user_config_dir().to_str() ?? ""
     "${base}/galaxy-buds-blood"
 }
 
-priv fn pref_int(key: str) -> i32 needs { Gtk } {
+priv fn pref_int(key: str) -> i32 needs { KeysHost } {
     provide { std.mem.Arena } {
         let name = std.ffi.CStr.from_str(key) ?? c""
-        Gtk.pref_abi(name)
+        KeysHost.pref_abi(name)
     }
 }
 
-priv fn pref_set_int(key: str, value: i32) needs { Gtk } {
+priv fn pref_set_int(key: str, value: i32) needs { KeysHost } {
     provide { std.mem.Arena } {
         let name = std.ffi.CStr.from_str(key) ?? c""
-        Gtk.pref_set_abi(name, value)
+        KeysHost.pref_set_abi(name, value)
     }
 }
 
-priv fn pref_text(group_name: str, key: str) -> Option<str> needs { Gtk } {
+priv fn pref_text(group_name: str, key: str) -> Option<str> needs { KeysHost } {
     provide { std.mem.Arena } {
         let group = std.ffi.CStr.from_str(group_name) ?? c""
         let name = std.ffi.CStr.from_str(key) ?? c""
-        let value = Gtk.pref_text_abi(group, name)
+        let value = KeysHost.pref_text_abi(group, name)
         if value is .Some(text) {
             let owned = text.to_str() ?? ""
-            Gtk.free(std.ffi.CStr.as_ptr(text))
+            KeysHost.free(std.ffi.CStr.as_ptr(text))
             .Some(owned)
         } else {
             .None
@@ -407,26 +316,26 @@ priv fn pref_text(group_name: str, key: str) -> Option<str> needs { Gtk } {
     }
 }
 
-priv fn pref_set_text(group_name: str, key: str, value: str) needs { Gtk } {
+priv fn pref_set_text(group_name: str, key: str, value: str) needs { KeysHost } {
     provide { std.mem.Arena } {
         let group = std.ffi.CStr.from_str(group_name) ?? c""
         let name = std.ffi.CStr.from_str(key) ?? c""
         let text = std.ffi.CStr.from_str(value) ?? c""
-        Gtk.pref_set_text_abi(group, name, text)
+        KeysHost.pref_set_text_abi(group, name, text)
     }
 }
 
-priv fn key_valid_combo(combo: str) -> bool needs { Gtk } {
+priv fn key_valid_combo(combo: str) -> bool needs { KeysHost } {
     if combo.is_empty() { return false }
     let bytes = std.bytes.of_str(combo)
-    Gtk.key_valid_combo(bytes.view_of()) != 0
+    check_combo(bytes.view_of()) != 0
 }
 
-priv fn key_shortcut_text(combo: str, backend: i32) -> Option<str> needs { Gtk } {
+priv fn key_shortcut_text(combo: str, backend: i32) -> Option<str> needs { KeysHost } {
     let cap = 4 * combo.len() + 32
     let out = std.bytes.Bytes.zeroed(cap)
     let bytes = std.bytes.of_str(combo)
-    if Gtk.shortcut(bytes.view_of(), backend, mut out.slice_mut(0, cap)) == 0 {
+    if shortcut_text(bytes.view_of(), backend, mut out.slice_mut(0, cap)) == 0 {
         return .None
     }
     let view = out.view_range(0, cap)
@@ -442,7 +351,7 @@ priv fn key_shortcut_text(combo: str, backend: i32) -> Option<str> needs { Gtk }
     .Some(std.text.from_utf8_slice(view[0..length]) ?? "")
 }
 
-priv fn combo_for(index: u64) -> str needs { Gtk } {
+priv fn combo_for(index: u64) -> str needs { KeysHost } {
     let key = key_key(index)
     if pref_text("Keys", key) is .Some(value) {
         return value
@@ -455,103 +364,76 @@ priv fn combo_for(index: u64) -> str needs { Gtk } {
     key_standard(index)
 }
 
-priv fn hyprland() -> bool needs { Gtk } {
-    Gtk.getenv(c"HYPRLAND_INSTANCE_SIGNATURE") is .Some(_)
+priv fn hyprland() -> bool needs { KeysHost } {
+    KeysHost.getenv(c"HYPRLAND_INSTANCE_SIGNATURE") is .Some(_)
 }
 
-priv fn run_capture(args: Vec<str>) -> Option<str> needs { Gtk, std.Unsafe } {
-    let joined = std.text.join(args, "\n")
-    let encoded = cz(joined)
-    let argv = Gtk.strsplit(encoded.view_of(), b"\n\0", -1)
-    if argv == 0 { return .None }
-    let process = Gtk.subprocess_newv(argv, 12, 0)
-    let out_slot: [u64; 1] = [0u64; 1]
-    let ok: i32 = if process != 0 {
-        let communicated = Gtk.subprocess_communicate_utf8(process, 0, 0, mut out_slot, 0, 0)
-        if communicated != 0 && Gtk.subprocess_get_successful(process) != 0 { 1 } else { 0 }
-    } else { 0 }
-    if process != 0 { Gtk.object_unref(process) }
-    Gtk.strfreev(argv)
-    let address = out_slot[0]
-    if address == 0 {
-        if ok != 0 { return .Some("") } else { return .None }
-    }
-    let text = read_text(address)
-    Gtk.free(address)
-    if ok != 0 { .Some(text) } else { .None }
-}
-
-priv fn run_ok(args: Vec<str>) -> bool needs { Gtk, std.Unsafe } {
-    run_capture(args) is .Some(_)
-}
-
-priv fn notify_desktop(body: str) needs { Gtk } {
-    let bus = Gtk.bus_get_sync(2, 0, 0)
+priv fn notify_desktop(body: str) needs { KeysHost } {
+    let bus = KeysHost.bus_get_sync(2, 0, 0)
     if bus == 0 { return }
-    let builder = Gtk.variant_builder_new(b"(susssasa{sv}i)")
+    let builder = KeysHost.variant_builder_new(b"(susssasa{sv}i)")
     if builder == 0 {
-        Gtk.object_unref(bus)
+        KeysHost.object_unref(bus)
         return
     }
     let title = cz("Galaxy Buds")
     let icon = cz("audio-headphones")
     let text = cz(body)
-    let actions = Gtk.variant_builder_new(b"as")
-    let actions_value = Gtk.variant_builder_end(actions)
-    Gtk.variant_builder_unref(actions)
-    let hints = Gtk.variant_builder_new(b"a{sv}")
-    let hints_value = Gtk.variant_builder_end(hints)
-    Gtk.variant_builder_unref(hints)
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_string(title.view_of()))
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_uint32(0))
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_string(icon.view_of()))
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_string(title.view_of()))
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_string(text.view_of()))
-    Gtk.variant_builder_add_value(builder, actions_value)
-    Gtk.variant_builder_add_value(builder, hints_value)
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_int32(5000))
-    let parameters = Gtk.variant_builder_end(builder)
-    Gtk.variant_builder_unref(builder)
+    let actions = KeysHost.variant_builder_new(b"as")
+    let actions_value = KeysHost.variant_builder_end(actions)
+    KeysHost.variant_builder_unref(actions)
+    let hints = KeysHost.variant_builder_new(b"a{sv}")
+    let hints_value = KeysHost.variant_builder_end(hints)
+    KeysHost.variant_builder_unref(hints)
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_string(title.view_of()))
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_uint32(0))
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_string(icon.view_of()))
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_string(title.view_of()))
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_string(text.view_of()))
+    KeysHost.variant_builder_add_value(builder, actions_value)
+    KeysHost.variant_builder_add_value(builder, hints_value)
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_int32(5000))
+    let parameters = KeysHost.variant_builder_end(builder)
+    KeysHost.variant_builder_unref(builder)
     let dest = cz("org.freedesktop.Notifications")
     let path = cz("/org/freedesktop/Notifications")
     let interface = cz("org.freedesktop.Notifications")
     let method = cz("Notify")
-    Gtk.dbus_connection_call(bus, dest.view_of(), path.view_of(), interface.view_of(), method.view_of(), parameters, 0, 0, 1000, 0, 0, 0)
-    Gtk.object_unref(bus)
+    KeysHost.dbus_connection_call(bus, dest.view_of(), path.view_of(), interface.view_of(), method.view_of(), parameters, 0, 0, 1000, 0, 0, 0)
+    KeysHost.object_unref(bus)
 }
 
-priv fn keys_press_impl(combo: str) needs { Gtk, std.Unsafe } {
-    let display = Gtk.display_get_default()
-    let x11 = display != 0 && Gtk.getenv(c"WAYLAND_DISPLAY") is .None
+priv fn keys_press_impl(combo: str) needs { KeysHost, std.Unsafe } {
+    let x11 = KeysHost.getenv(c"DISPLAY") is .Some(_) && KeysHost.getenv(c"WAYLAND_DISPLAY") is .None
     let command = key_shortcut_text(combo, if x11 { 1 } else { 2 })
     if command is .None { return }
     let encoded = cz(command ?? "")
-    let argv = Gtk.strsplit(encoded.view_of(), b"\n\0", -1)
+    let argv = KeysHost.strsplit(encoded.view_of(), b"\n\0", -1)
     if argv == 0 { return }
-    let process = Gtk.subprocess_newv(argv, 0, 0)
+    let process = KeysHost.subprocess_newv(argv, 0, 0)
     if process != 0 {
-        Gtk.object_unref(process)
+        KeysHost.object_unref(process)
     } else {
         notify_desktop(translate(if x11 { "xdotool is missing." } else { "wtype is missing." }))
     }
-    Gtk.strfreev(argv)
+    KeysHost.strfreev(argv)
 }
 
-priv fn tools_action_impl(slot: i32) needs { Gtk, std.Unsafe } {
+priv fn tools_action_impl(slot: i32) needs { KeysHost, std.Unsafe } {
     if slot < 0 || slot >= 5 { return }
     let key = slot_key(slot.to_u64())
     let selected = pref_int(key)
     if selected <= 0 || selected >= N_ACTIONS { return }
     if action_command(selected.to_u64()) is .Some(command) {
         let bytes = std.bytes.of_str(command)
-        let _ = Gtk.dispatch(bytes.view_of())
+        let _ = KeysHost.dispatch(bytes.view_of())
         return
     }
     let value = pref_text("Programs", key)
     if value is .Some(text) && !text.is_empty() {
         if selected == PROGRAM {
             let encoded = cz(text)
-            let _ = Gtk.spawn_command_line_async(encoded.view_of(), 0)
+            let _ = KeysHost.spawn_command_line_async(encoded.view_of(), 0)
         }
         if selected == COMBO {
             keys_press_impl(text)
@@ -559,55 +441,17 @@ priv fn tools_action_impl(slot: i32) needs { Gtk, std.Unsafe } {
     }
 }
 
-priv fn parse_binds(json: str) -> Vec<(i32, str)> {
-    let pairs: Vec<(i32, str)> = []
-    let doc: std.json.Doc = try {
-        std.json.Doc.parse(json)?
-    } catch {
-        std.json.Bad { .. } => return pairs
-    }
-    let root = doc.root()
-    if !root.is_array() { return pairs }
-    let elements = root.elems()
-    while elements.next(root) is .Some(element) {
-        if !element.is_object() { continue }
-        let mask: i64 = 0
-        if element.get("modmask") is .Some(node) {
-            mask = node.as_i64() ?? 0
-        }
-        let key: str = ""
-        if element.get("key") is .Some(node) {
-            key = node.as_str() ?? ""
-        }
-        pairs.push((mask.to_i32(), key))
-    }
-    pairs
-}
-
-priv fn taken(pairs: Vec<(i32, str)>, combo: str) -> bool needs { Gtk } {
-    let parts = combo.split(" + ")
-    if parts.is_empty() { return false }
-    let last = parts[parts.len() - 1]
-    let bytes = std.bytes.of_str(combo)
-    let mask = Gtk.modifier_mask(bytes.view_of())
-    let lower = std.text.ascii_lower_str(last)
-    for entry in pairs {
-        if entry.0 == mask && std.text.ascii_lower_str(entry.1) == lower { return true }
-    }
-    false
-}
-
-priv fn same_combo(a: str, b: str) -> bool needs { Gtk } {
+priv fn same_combo(a: str, b: str) -> bool needs { KeysHost } {
     if a.is_empty() || b.is_empty() { return false }
     let left = a.split(" + ")
     let right = b.split(" + ")
     let one = std.text.ascii_lower_str(left[left.len() - 1])
     let two = std.text.ascii_lower_str(right[right.len() - 1])
-    one == two && Gtk.modifier_mask(std.bytes.of_str(a).view_of()) == Gtk.modifier_mask(std.bytes.of_str(b).view_of())
+    one == two && modifier_mask(std.bytes.of_str(a).view_of()) == modifier_mask(std.bytes.of_str(b).view_of())
 }
 
 // Another own action that already uses the combination.
-priv fn own_conflict(index: u64, combo: str, skip: i32) -> bool needs { Gtk } {
+priv fn own_conflict(index: u64, combo: str, skip: i32) -> bool needs { KeysHost } {
     for i in 0..N_KEYS {
         if i == index || i.to_i32() == skip { continue }
         if same_combo(combo_for(i), combo) { return true }
@@ -615,133 +459,41 @@ priv fn own_conflict(index: u64, combo: str, skip: i32) -> bool needs { Gtk } {
     false
 }
 
-priv fn unbind_all() needs { Gtk, std.Unsafe } {
-    let pointer = state_ptr(c"bound")
-    if pointer == 0 { return }
-    let stored = read_text(pointer)
-    for combo in stored.lines() {
-        if combo.is_empty() { continue }
-        let code = "hl.unbind(\"${combo}\")"
-        let args: Vec<str> = ["hyprctl", "eval", code]
-        if !run_ok(args) {
-            let parts = combo.split(" + ")
-            if !parts.is_empty() {
-                let key = parts[parts.len() - 1].clone()
-                let modifiers: Vec<str> = []
-                for i in 0..parts.len() - 1 { modifiers.push(parts[i].clone()) }
-                let joined = std.text.join(modifiers, " ")
-                let old = "${joined}, ${key}"
-                let fallback: Vec<str> = ["hyprctl", "keyword", "unbind", old]
-                let _ = run_ok(fallback)
-            }
-        }
-    }
-    clear_state_text(c"bound")
-}
-
-priv fn bind_all() needs { Gtk, std.Unsafe } {
-    unbind_all()
-    let busy: str = ""
-    let bound: str = ""
-    let json = run_capture(["hyprctl", "binds", "-j"])
-    let pairs: Vec<(i32, str)> = if json is .Some(text) { parse_binds(text) } else { [] }
+priv fn bind_all(reload: i32) needs { KeysHost } {
+    let rows = ""
     for i in 0..N_KEYS {
         let combo = combo_for(i)
         if combo.is_empty() || !key_valid_combo(combo) { continue }
-        let repeated = false
-        for j in 0..i { if same_combo(combo_for(j), combo) { repeated = true } }
-        if repeated || taken(pairs, combo) {
-            if !busy.is_empty() { busy.push(", ") }
-            busy.push(combo)
-            continue
-        }
-        let call = "gdbus call --session --dest io.github.blood.GalaxyBuds --object-path /StatusNotifierItem --method io.github.blood.GalaxyBuds.Action ${key_key(i)}"
-        let code = "hl.bind(\"${combo}\", hl.dsp.exec_cmd(\"${call}\"))"
-        let eval_args: Vec<str> = ["hyprctl", "eval", code]
-        let ok: bool = run_ok(eval_args)
-        if !ok {
-            let parts = combo.split(" + ")
-            if !parts.is_empty() {
-                let key = parts[parts.len() - 1].clone()
-                let modifiers: Vec<str> = []
-                for j in 0..parts.len() - 1 { modifiers.push(parts[j].clone()) }
-                let joined = std.text.join(modifiers, " ")
-                let old = "${joined}, ${key}, exec, ${call}"
-                let fallback: Vec<str> = ["hyprctl", "keyword", "bind", old]
-                if run_ok(fallback) {
-                    if !bound.is_empty() { bound.push("\n") }
-                    bound.push(combo)
-                }
-            }
-        } else {
-            if !bound.is_empty() { bound.push("\n") }
-            bound.push(combo)
+        let mask = modifier_mask(std.bytes.of_str(combo).view_of())
+        rows.push("${mask}\t${key_key(i)}\t${combo}\n")
+    }
+    KeysHost.hypr_set(cz(rows).view_of(), reload)
+}
+
+@export("buds_hypr_result")
+pub fn hypr_result(busy: std.ffi.CStr) {
+    provide { Board, KeysHost } {
+        let text = busy.to_str() ?? ""
+        if !text.is_empty() {
+            keys_note("${translate("Already taken:")} ${text}")
+            Board.changed()
         }
     }
-    set_state_text(c"busy", busy)
-    set_state_text(c"bound", bound)
 }
 
-priv fn event_line_impl(source: u64, result: u64, data: u64) needs { Gtk, Callbacks, std.Unsafe } {
-    let _ = data
-    let stream = state_ptr(c"lines")
-    if stream == 0 { return }
-    let line_pointer = Gtk.data_input_stream_read_line_finish(stream, result, 0, 0)
-    if source != stream {
-        if line_pointer != 0 { Gtk.free(line_pointer) }
-        return
-    }
-    if line_pointer == 0 {
-        // The socket is closed. Release it so that the next start connects again.
-        let events = state_ptr(c"events")
-        set_state_ptr(c"lines", 0)
-        set_state_ptr(c"events", 0)
-        Gtk.object_unref(stream)
-        if events != 0 { Gtk.object_unref(events) }
-        return
-    }
-    let kb_line = read_text(line_pointer)
-    Gtk.free(line_pointer)
-    if kb_line.starts_with("configreloaded") && state_ptr(c"bound") != 0 {
-        clear_state_text(c"bound")
-        bind_all()
-    }
-    Gtk.data_input_stream_read_line_async(stream, 0, 0, Callbacks.event_line(), 0)
+priv fn portal_call(connection: u64, bus: [u8], path: [u8], iface: [u8], method: [u8], parameters: u64, timeout: i32) needs { KeysHost } {
+    KeysHost.dbus_connection_call(connection, bus, path, iface, method, parameters, 0, 0, timeout, 0, 0, 0)
 }
 
-priv fn watch_hyprland() needs { Gtk, Callbacks, std.Unsafe } {
-    if state_ptr(c"events") != 0 { return }
-    let runtime = Gtk.user_runtime_dir().to_str() ?? ""
-    let signature = Gtk.getenv(c"HYPRLAND_INSTANCE_SIGNATURE")
-    if signature is .None { return }
-    let path = "${runtime}/hypr/${cstr_opt(signature)}/.socket2.sock"
-    let client = Gtk.socket_client_new()
-    let encoded = cz(path)
-    let address = Gtk.unix_socket_address_new(encoded.view_of())
-    let events = Gtk.socket_client_connect(client, address, 0, 0)
-    if address != 0 { Gtk.object_unref(address) }
-    if client != 0 { Gtk.object_unref(client) }
-    if events == 0 { return }
-    set_state_ptr(c"events", events)
-    let input = Gtk.io_stream_get_input_stream(events)
-    let lines = Gtk.data_input_stream_new(input)
-    set_state_ptr(c"lines", lines)
-    Gtk.data_input_stream_read_line_async(lines, 0, 0, Callbacks.event_line(), 0)
-}
-
-priv fn portal_call(connection: u64, bus: [u8], path: [u8], iface: [u8], method: [u8], parameters: u64, timeout: i32) needs { Gtk } {
-    Gtk.dbus_connection_call(connection, bus, path, iface, method, parameters, 0, 0, timeout, 0, 0, 0)
-}
-
-priv fn portal_close() needs { Gtk, std.Unsafe } {
+priv fn portal_close() needs { KeysHost, std.Unsafe } {
     let bus = state_ptr(c"session_bus")
     if bus == 0 { return }
     let session_pointer = state_ptr(c"session")
     if session_pointer != 0 {
         let session = read_text(session_pointer)
-        let builder = Gtk.variant_builder_new(b"()")
-        let empty = Gtk.variant_builder_end(builder)
-        Gtk.variant_builder_unref(builder)
+        let builder = KeysHost.variant_builder_new(b"()")
+        let empty = KeysHost.variant_builder_end(builder)
+        KeysHost.variant_builder_unref(builder)
         let bus_name = cz("org.freedesktop.portal.Desktop")
         let path = cz(session)
         let iface = cz("org.freedesktop.portal.Session")
@@ -751,107 +503,107 @@ priv fn portal_close() needs { Gtk, std.Unsafe } {
     clear_state_text(c"session")
 }
 
-priv fn triggered_impl(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) needs { Gtk, std.Unsafe } {
+priv fn triggered_impl(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) needs { KeysHost, std.Unsafe } {
     let _ = (sender, path, iface, name, data)
-    let handle_value = Gtk.variant_get_child_value(args, 0)
-    let id_value = Gtk.variant_get_child_value(args, 1)
-    let handle = cstr_opt(Gtk.variant_get_string(handle_value, 0))
-    let id = cstr_opt(Gtk.variant_get_string(id_value, 0))
-    Gtk.variant_unref(handle_value)
-    Gtk.variant_unref(id_value)
+    let handle_value = KeysHost.variant_get_child_value(args, 0)
+    let id_value = KeysHost.variant_get_child_value(args, 1)
+    let handle = cstr_opt(KeysHost.variant_get_string(handle_value, 0))
+    let id = cstr_opt(KeysHost.variant_get_string(id_value, 0))
+    KeysHost.variant_unref(handle_value)
+    KeysHost.variant_unref(id_value)
     let session = state_text(c"session")
     if handle != session { return }
-    let builder = Gtk.variant_builder_new(b"(s)")
+    let builder = KeysHost.variant_builder_new(b"(s)")
     let text = cz(id)
-    Gtk.variant_builder_add_value(builder, Gtk.variant_new_string(text.view_of()))
-    let parameters = Gtk.variant_builder_end(builder)
-    Gtk.variant_builder_unref(builder)
+    KeysHost.variant_builder_add_value(builder, KeysHost.variant_new_string(text.view_of()))
+    let parameters = KeysHost.variant_builder_end(builder)
+    KeysHost.variant_builder_unref(builder)
     let bus_name = cz("io.github.blood.GalaxyBuds")
     let object_path = cz("/StatusNotifierItem")
     let interface = cz("io.github.blood.GalaxyBuds")
     let method = cz("Action")
-    Gtk.dbus_connection_call(connection, bus_name.view_of(), object_path.view_of(), interface.view_of(), method.view_of(), parameters, 0, 0, 1000, 0, 0, 0)
+    KeysHost.dbus_connection_call(connection, bus_name.view_of(), object_path.view_of(), interface.view_of(), method.view_of(), parameters, 0, 0, 1000, 0, 0, 0)
 }
 
-priv fn opened_impl(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) needs { Gtk, std.Unsafe } {
+priv fn opened_impl(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) needs { KeysHost, std.Unsafe } {
     let _ = (sender, path, iface, name, data)
-    let code_value = Gtk.variant_get_child_value(args, 0)
-    let results = Gtk.variant_get_child_value(args, 1)
-    let code = Gtk.variant_get_uint32(code_value)
-    Gtk.variant_unref(code_value)
+    let code_value = KeysHost.variant_get_child_value(args, 0)
+    let results = KeysHost.variant_get_child_value(args, 1)
+    let code = KeysHost.variant_get_uint32(code_value)
+    KeysHost.variant_unref(code_value)
     let response = state_ptr(c"response").to_u32()
-    Gtk.dbus_connection_signal_unsubscribe(connection, response)
+    KeysHost.dbus_connection_signal_unsubscribe(connection, response)
     set_state_int(c"response", 0)
     if code != 0 {
-        Gtk.variant_unref(results)
+        KeysHost.variant_unref(results)
         return
     }
     let key = cz("session_handle")
     let expected = cz("s")
-    let handle_value = Gtk.variant_lookup_value(results, key.view_of(), expected.view_of())
+    let handle_value = KeysHost.variant_lookup_value(results, key.view_of(), expected.view_of())
     if handle_value == 0 {
-        Gtk.variant_unref(results)
+        KeysHost.variant_unref(results)
         return
     }
-    let handle_text = cstr_opt(Gtk.variant_get_string(handle_value, 0))
-    Gtk.variant_unref(handle_value)
-    Gtk.variant_unref(results)
+    let handle_text = cstr_opt(KeysHost.variant_get_string(handle_value, 0))
+    KeysHost.variant_unref(handle_value)
+    KeysHost.variant_unref(results)
     if handle_text.is_empty() { return }
     set_state_text(c"session", handle_text)
 
-    let list_builder = Gtk.variant_builder_new(b"a(sa{sv})")
+    let list_builder = KeysHost.variant_builder_new(b"a(sa{sv})")
     for i in 0..N_KEYS {
         let combo = combo_for(i)
         if combo.is_empty() || !key_valid_combo(combo) { continue }
         let wish = key_shortcut_text(combo, 0)
         if wish is .None { continue }
-        let about = Gtk.variant_builder_new(b"a{sv}")
+        let about = KeysHost.variant_builder_new(b"a{sv}")
         let description_key = cz("description")
         let description_text = cz(translate(key_text(i)))
-        let description = Gtk.variant_new_variant(Gtk.variant_new_string(description_text.view_of()))
-        let description_entry = Gtk.variant_new_dict_entry(Gtk.variant_new_string(description_key.view_of()), description)
-        Gtk.variant_builder_add_value(about, description_entry)
+        let description = KeysHost.variant_new_variant(KeysHost.variant_new_string(description_text.view_of()))
+        let description_entry = KeysHost.variant_new_dict_entry(KeysHost.variant_new_string(description_key.view_of()), description)
+        KeysHost.variant_builder_add_value(about, description_entry)
         let trigger_key = cz("preferred_trigger")
         let trigger_text = cz(wish ?? "")
-        let trigger = Gtk.variant_new_variant(Gtk.variant_new_string(trigger_text.view_of()))
-        let trigger_entry = Gtk.variant_new_dict_entry(Gtk.variant_new_string(trigger_key.view_of()), trigger)
-        Gtk.variant_builder_add_value(about, trigger_entry)
-        let about_value = Gtk.variant_builder_end(about)
-        Gtk.variant_builder_unref(about)
-        let entry_builder = Gtk.variant_builder_new(b"(sa{sv})")
+        let trigger = KeysHost.variant_new_variant(KeysHost.variant_new_string(trigger_text.view_of()))
+        let trigger_entry = KeysHost.variant_new_dict_entry(KeysHost.variant_new_string(trigger_key.view_of()), trigger)
+        KeysHost.variant_builder_add_value(about, trigger_entry)
+        let about_value = KeysHost.variant_builder_end(about)
+        KeysHost.variant_builder_unref(about)
+        let entry_builder = KeysHost.variant_builder_new(b"(sa{sv})")
         let id_text = cz(key_key(i))
-        Gtk.variant_builder_add_value(entry_builder, Gtk.variant_new_string(id_text.view_of()))
-        Gtk.variant_builder_add_value(entry_builder, about_value)
-        let entry_value = Gtk.variant_builder_end(entry_builder)
-        Gtk.variant_builder_unref(entry_builder)
-        Gtk.variant_builder_add_value(list_builder, entry_value)
+        KeysHost.variant_builder_add_value(entry_builder, KeysHost.variant_new_string(id_text.view_of()))
+        KeysHost.variant_builder_add_value(entry_builder, about_value)
+        let entry_value = KeysHost.variant_builder_end(entry_builder)
+        KeysHost.variant_builder_unref(entry_builder)
+        KeysHost.variant_builder_add_value(list_builder, entry_value)
     }
-    let list_value = Gtk.variant_builder_end(list_builder)
-    Gtk.variant_builder_unref(list_builder)
+    let list_value = KeysHost.variant_builder_end(list_builder)
+    KeysHost.variant_builder_unref(list_builder)
 
-    let options = Gtk.variant_builder_new(b"(oa(sa{sv})sa{sv})")
+    let options = KeysHost.variant_builder_new(b"(oa(sa{sv})sa{sv})")
     let session_path = cz(handle_text)
-    Gtk.variant_builder_add_value(options, Gtk.variant_new_object_path(session_path.view_of()))
-    Gtk.variant_builder_add_value(options, list_value)
+    KeysHost.variant_builder_add_value(options, KeysHost.variant_new_object_path(session_path.view_of()))
+    KeysHost.variant_builder_add_value(options, list_value)
     let empty_text = cz("")
-    Gtk.variant_builder_add_value(options, Gtk.variant_new_string(empty_text.view_of()))
-    let empty_hints = Gtk.variant_builder_new(b"a{sv}")
-    let hints_value = Gtk.variant_builder_end(empty_hints)
-    Gtk.variant_builder_unref(empty_hints)
-    Gtk.variant_builder_add_value(options, hints_value)
-    let parameters = Gtk.variant_builder_end(options)
-    Gtk.variant_builder_unref(options)
+    KeysHost.variant_builder_add_value(options, KeysHost.variant_new_string(empty_text.view_of()))
+    let empty_hints = KeysHost.variant_builder_new(b"a{sv}")
+    let hints_value = KeysHost.variant_builder_end(empty_hints)
+    KeysHost.variant_builder_unref(empty_hints)
+    KeysHost.variant_builder_add_value(options, hints_value)
+    let parameters = KeysHost.variant_builder_end(options)
+    KeysHost.variant_builder_unref(options)
     let bus_name = cz("org.freedesktop.portal.Desktop")
     let object_path = cz("/org/freedesktop/portal/desktop")
     let interface = cz("org.freedesktop.portal.GlobalShortcuts")
     let method = cz("BindShortcuts")
-    Gtk.dbus_connection_call(connection, bus_name.view_of(), object_path.view_of(), interface.view_of(), method.view_of(), parameters, 0, 0, -1, 0, 0, 0)
+    KeysHost.dbus_connection_call(connection, bus_name.view_of(), object_path.view_of(), interface.view_of(), method.view_of(), parameters, 0, 0, -1, 0, 0, 0)
 }
 
-priv fn portal_open() needs { Gtk, Callbacks, std.Unsafe } {
+priv fn portal_open() needs { KeysHost, Callbacks, std.Unsafe } {
     let mut_bus = state_ptr(c"session_bus")
     let bus: u64 = if mut_bus != 0 { mut_bus } else {
-        let created = Gtk.bus_get_sync(2, 0, 0)
+        let created = KeysHost.bus_get_sync(2, 0, 0)
         if created != 0 { set_state_ptr(c"session_bus", created) }
         created
     }
@@ -861,218 +613,70 @@ priv fn portal_open() needs { Gtk, Callbacks, std.Unsafe } {
         let sender = std.ffi.CStr.as_ptr(c"org.freedesktop.portal.Desktop")
         let interface = std.ffi.CStr.as_ptr(c"org.freedesktop.portal.GlobalShortcuts")
         let member = std.ffi.CStr.as_ptr(c"Activated")
-        let id = Gtk.dbus_connection_signal_subscribe(bus, sender, interface, member, 0, 0, 0, Callbacks.triggered(), 0, 0)
+        let id = KeysHost.dbus_connection_signal_subscribe(bus, sender, interface, member, 0, 0, 0, Callbacks.triggered(), 0, 0)
         set_state_ptr(c"activated", id.to_u64())
     }
     let count = state_int(c"portal_count") + 1
     set_state_int(c"portal_count", count)
-    let now = Gtk.get_monotonic_time()
+    let now = KeysHost.get_monotonic_time()
     let token_text = "buds${count}_${now}"
     let token = cz(token_text)
 
-    let unique = Gtk.dbus_connection_get_unique_name(bus)
+    let unique = KeysHost.dbus_connection_get_unique_name(bus)
     let unique_text = cstr_opt(unique)
     let trimmed: str = if unique_text.starts_with(":") { unique_text[1..].clone() } else { unique_text.clone() }
     let me = trimmed.replace(".", "_")
     let request_path = "/org/freedesktop/portal/desktop/request/${me}/${token_text}"
 
     let previous = state_ptr(c"response").to_u32()
-    if previous != 0 { Gtk.dbus_connection_signal_unsubscribe(bus, previous) }
+    if previous != 0 { KeysHost.dbus_connection_signal_unsubscribe(bus, previous) }
     let sender = std.ffi.CStr.as_ptr(c"org.freedesktop.portal.Desktop")
     let interface = std.ffi.CStr.as_ptr(c"org.freedesktop.portal.Request")
     let member = std.ffi.CStr.as_ptr(c"Response")
-    let request_pointer = Gtk.strdup(cz(request_path).view_of())
-    let response_id = Gtk.dbus_connection_signal_subscribe(bus, sender, interface, member, request_pointer, 0, 0, Callbacks.opened(), 0, 0)
-    Gtk.free(request_pointer)
+    let request_pointer = KeysHost.strdup(cz(request_path).view_of())
+    let response_id = KeysHost.dbus_connection_signal_subscribe(bus, sender, interface, member, request_pointer, 0, 0, Callbacks.opened(), 0, 0)
+    KeysHost.free(request_pointer)
     set_state_ptr(c"response", response_id.to_u64())
 
-    let tokens = Gtk.variant_builder_new(b"a{sv}")
+    let tokens = KeysHost.variant_builder_new(b"a{sv}")
     let handle_key = cz("handle_token")
-    let handle_value = Gtk.variant_new_variant(Gtk.variant_new_string(token.view_of()))
-    Gtk.variant_builder_add_value(tokens, Gtk.variant_new_dict_entry(Gtk.variant_new_string(handle_key.view_of()), handle_value))
+    let handle_value = KeysHost.variant_new_variant(KeysHost.variant_new_string(token.view_of()))
+    KeysHost.variant_builder_add_value(tokens, KeysHost.variant_new_dict_entry(KeysHost.variant_new_string(handle_key.view_of()), handle_value))
     let session_key = cz("session_handle_token")
-    let session_value = Gtk.variant_new_variant(Gtk.variant_new_string(token.view_of()))
-    Gtk.variant_builder_add_value(tokens, Gtk.variant_new_dict_entry(Gtk.variant_new_string(session_key.view_of()), session_value))
-    let options_value = Gtk.variant_builder_end(tokens)
-    Gtk.variant_builder_unref(tokens)
-    let outer = Gtk.variant_builder_new(b"(a{sv})")
-    Gtk.variant_builder_add_value(outer, options_value)
-    let parameters = Gtk.variant_builder_end(outer)
-    Gtk.variant_builder_unref(outer)
+    let session_value = KeysHost.variant_new_variant(KeysHost.variant_new_string(token.view_of()))
+    KeysHost.variant_builder_add_value(tokens, KeysHost.variant_new_dict_entry(KeysHost.variant_new_string(session_key.view_of()), session_value))
+    let options_value = KeysHost.variant_builder_end(tokens)
+    KeysHost.variant_builder_unref(tokens)
+    let outer = KeysHost.variant_builder_new(b"(a{sv})")
+    KeysHost.variant_builder_add_value(outer, options_value)
+    let parameters = KeysHost.variant_builder_end(outer)
+    KeysHost.variant_builder_unref(outer)
     let bus_name = cz("org.freedesktop.portal.Desktop")
     let object_path = cz("/org/freedesktop/portal/desktop")
     let portal_iface = cz("org.freedesktop.portal.GlobalShortcuts")
     let method = cz("CreateSession")
-    Gtk.dbus_connection_call(bus, bus_name.view_of(), object_path.view_of(), portal_iface.view_of(), method.view_of(), parameters, 0, 0, 3000, 0, 0, 0)
+    KeysHost.dbus_connection_call(bus, bus_name.view_of(), object_path.view_of(), portal_iface.view_of(), method.view_of(), parameters, 0, 0, 3000, 0, 0, 0)
 }
 
-priv fn keys_start_impl() needs { Gtk, Callbacks, std.Unsafe } {
+priv fn keys_start_impl() needs { KeysHost, Callbacks, std.Unsafe } {
     if pref_int("globalkeys") == 0 {
         keys_stop_impl()
         return
     }
     if hyprland() {
-        bind_all()
-        watch_hyprland()
+        bind_all(0)
+        KeysHost.hypr_watch()
     } else {
         portal_open()
     }
 }
 
-priv fn keys_stop_impl() needs { Gtk, std.Unsafe } {
-    unbind_all()
+priv fn keys_stop_impl() needs { KeysHost, std.Unsafe } {
+    KeysHost.hypr_set(cz("").view_of(), 0)
     portal_close()
 }
 
-// Widget helpers mirroring native/tools.c so the page fits the rest of the app.
-priv fn kb_caption(text: str) -> u64 needs { Gtk } {
-    let box = Gtk.box_new(1, 2)
-    Gtk.widget_set_hexpand(box, 1)
-    Gtk.widget_set_valign(box, 3)
-    Gtk.widget_add_css_class(box, c"kb_caption")
-    let split_at = text.find("\n") ?? text.len()
-    let has_second = split_at < text.len()
-    let first: str = if has_second { text[0..split_at].clone() } else { text.clone() }
-    let second: str = if has_second { text[split_at + 1..].clone() } else { "" }
-    let lines: [str; 2] = [first, second]
-    for i in 0..2u64 {
-        if i == 1 && !has_second { continue }
-        let label = Gtk.label_new(cz(translate(lines[i])).view_of())
-        Gtk.label_set_xalign(label, 0.0)
-        Gtk.label_set_wrap(label, 1)
-        Gtk.label_set_wrap_mode(label, 2)
-        Gtk.label_set_natural_wrap_mode(label, 1)
-        if i == 1 { Gtk.widget_add_css_class(label, c"muted") }
-        Gtk.box_append(box, label)
-    }
-    box
-}
-
-priv fn kb_line(box: u64, text: str) -> u64 needs { Gtk } {
-    let row = Gtk.box_new(0, 8)
-    Gtk.widget_add_css_class(row, c"kb_line")
-    Gtk.box_append(box, row)
-    Gtk.box_append(row, kb_caption(text))
-    row
-}
-
-priv fn kb_note(box: u64, text: str) -> u64 needs { Gtk } {
-    let label = Gtk.label_new(cz(translate(text)).view_of())
-    Gtk.label_set_wrap(label, 1)
-    Gtk.label_set_xalign(label, 0.0)
-    Gtk.widget_add_css_class(label, c"muted")
-    Gtk.box_append(box, label)
-    label
-}
-
-priv fn kb_button(row: u64, label: str, callback: std.ffi.CFn<fn(u64, u64)>, data: u64) -> u64 needs { Gtk } {
-    let widget = Gtk.button_new_with_label(cz(translate(label)).view_of())
-    Gtk.widget_set_valign(widget, 3)
-    let _ = Gtk.signal_connect_void(widget, c"clicked", callback, data, 0, 0)
-    Gtk.box_append(row, widget)
-    widget
-}
-
-priv fn kb_card(box: u64, title: str) -> u64 needs { Gtk } {
-    let heading = Gtk.label_new(cz(translate(title)).view_of())
-    Gtk.label_set_xalign(heading, 0.0)
-    Gtk.widget_add_css_class(heading, c"section")
-    let panel = Gtk.box_new(1, 0)
-    Gtk.widget_add_css_class(panel, c"panel")
-    Gtk.box_append(box, heading)
-    Gtk.box_append(box, panel)
-    panel
-}
-
-priv fn kb_choices_action() -> u64 needs { Gtk } {
-    let list = Gtk.string_list_new(0)
-    for i in 0..N_ACTIONS.to_u64() {
-        Gtk.string_list_append(list, cz(translate(action_text(i))).view_of())
-    }
-    let drop = Gtk.drop_down_new(list, 0)
-    Gtk.widget_set_valign(drop, 3)
-    drop
-}
-
-priv fn kb_choices_key() -> u64 needs { Gtk } {
-    let list = Gtk.string_list_new(0)
-    for i in 0..N_KEYS {
-        Gtk.string_list_append(list, cz(translate(key_text(i))).view_of())
-    }
-    let drop = Gtk.drop_down_new(list, 0)
-    Gtk.widget_set_valign(drop, 3)
-    drop
-}
-
-priv fn kb_pane(title: str, width: i32, height: i32) -> u64 needs { Gtk } {
-    let child = Gtk.window_new()
-    Gtk.window_set_title(child, cz(translate(title)).view_of())
-    let parent = Gtk.window()
-    if parent != 0 { Gtk.window_set_transient_for(child, parent) }
-    Gtk.window_set_destroy_with_parent(child, 1)
-    Gtk.window_set_default_size(child, width, height)
-    let scrolled = Gtk.scrolled_window_new()
-    let box = Gtk.box_new(1, 12)
-    Gtk.widget_add_css_class(box, c"page")
-    Gtk.window_set_child(child, scrolled)
-    Gtk.scrolled_window_set_child(scrolled, box)
-    Gtk.window_present(child)
-    box
-}
-
-priv fn kb_recorder(row: u64, entry: u64) -> u64 needs { Gtk, Callbacks } {
-    let widget = kb_button(row, "Record", Callbacks.record(), 0)
-    let controller = Gtk.event_controller_key_new()
-    Gtk.event_controller_set_propagation_phase(controller, 1)
-    let _ = Gtk.signal_connect_key(controller, c"key-pressed", Callbacks.recorded(), entry, 0, 0)
-    Gtk.widget_add_controller(widget, controller)
-    widget
-}
-
-priv fn action_changed_impl(drop: u64, spec: u64, slot: u64) needs { Gtk } {
-    let _ = spec
-    let selected = Gtk.drop_down_get_selected(drop).to_i32()
-    pref_set_int(slot_key(slot), selected)
-    Gtk.desktop_event(-10)
-}
-
-priv fn action_row_impl(box: u64, slot: i32, text: str) needs { Gtk, Callbacks } {
-    if slot < 0 || slot >= 5 { return }
-    let drop = kb_choices_action()
-    let selected = std.num.clamp(pref_int(slot_key(slot.to_u64())), 0, N_ACTIONS - 1).to_u32()
-    Gtk.drop_down_set_selected(drop, selected)
-    let selector_row = kb_line(box, text)
-    let _ = Gtk.signal_connect_notify(drop, c"notify::selected", Callbacks.action_changed(), slot.to_i64().to_u64(), 0, 0)
-    Gtk.box_append(selector_row, drop)
-    let row = kb_line(box, "Parameter")
-    let entry = Gtk.entry_new()
-    if pref_text("Programs", slot_key(slot.to_u64())) is .Some(value) && !value.is_empty() {
-        Gtk.editable_set_text(entry, cz(value).view_of())
-    }
-    let _ = Gtk.signal_connect_void(entry, c"changed", Callbacks.param_changed(), slot.to_i64().to_u64(), 0, 0)
-    Gtk.widget_set_valign(entry, 3)
-    Gtk.box_append(row, entry)
-    let _ = kb_recorder(row, entry)
-    let _ = Gtk.signal_connect_notify(drop, c"notify::selected", Callbacks.adapt(), entry, 0, 0)
-    adapt_impl(drop, 0, entry)
-}
-
-priv fn adapt_impl(drop: u64, spec: u64, entry: u64) needs { Gtk } {
-    let _ = spec
-    let selected = Gtk.drop_down_get_selected(drop).to_i32()
-    let next = Gtk.widget_get_next_sibling(entry)
-    let parent = Gtk.widget_get_parent(entry)
-    if parent != 0 {
-        Gtk.widget_set_visible(parent, if selected == PROGRAM || selected == COMBO { 1 } else { 0 })
-    }
-    if next != 0 {
-        Gtk.widget_set_visible(next, if selected == COMBO { 1 } else { 0 })
-    }
-    let hint = translate(if selected == COMBO { "e.g. SUPER + SHIFT + N" } else { "Program and arguments" })
-    Gtk.entry_set_placeholder_text(entry, cz(hint).view_of())
-}
-
-priv fn save_file() needs { Gtk } {
+priv fn save_file() needs { KeysHost } {
     let output: str = ""
     for i in 0..N_KEYS {
         let combo = combo_for(i)
@@ -1081,248 +685,228 @@ priv fn save_file() needs { Gtk } {
         }
     }
     let dir = cz(config_dir())
-    let _ = Gtk.mkdir_with_parents(dir.view_of(), 448)
+    let _ = KeysHost.mkdir_with_parents(dir.view_of(), 448)
     let path = "${config_dir()}/keys.lua"
     let path_bytes = cz(path)
     let content = std.bytes.of_str(output)
-    let _ = Gtk.file_set_contents(path_bytes.view_of(), content.view_of(), output.len().to_i64(), 0)
+    let _ = KeysHost.file_set_contents(path_bytes.view_of(), content.view_of(), output.len().to_i64(), 0)
 }
 
-priv fn apply_keys(refill: bool) needs { Gtk, Callbacks, std.Unsafe } {
+// The hotkey page. `editing` is the entry being changed, N_KEYS for a new one and -1 for none.
+struct KeysPage {
+    editing: i32 = -1
+    action: i32 = 0
+    combo: str = ""
+    note: str = ""
+    // Control that waits for a key combination: "keys" or the slot of an action.
+    recording: str = ""
+}
+
+fn keys_take() -> KeysPage needs { Board } {
+    let handle = Board.store_get(c"keys-page")
+    if handle == 0 { return KeysPage {} }
+    std.hot.box_take<KeysPage>(handle)
+}
+
+fn keys_put(move page: KeysPage) needs { Board } {
+    let handle = Board.store_get(c"keys-page")
+    if handle == 0 { Board.store_set(c"keys-page", std.hot.box_new<KeysPage>(move page)) }
+    else { std.hot.box_put<KeysPage>(handle, move page) }
+}
+
+fn keys_note(text: str) needs { Board } {
+    let page = keys_take()
+    page.note = text.clone()
+    keys_put(move page)
+}
+
+fn keys_record(who: str) needs { Board } {
+    let page = keys_take()
+    page.recording = who.clone()
+    keys_put(move page)
+}
+
+fn keys_recording(who: str) -> i32 needs { Board } {
+    let page = keys_take()
+    let on = page.recording == who
+    keys_put(move page)
+    if on { 1 } else { 0 }
+}
+
+// "MODIFIERS KEY" as pane.blood reports it: 1 Super, 2 Ctrl, 4 Alt, 8 Shift, and
+// either the name of a key or "#" with the number of the typed letter.
+fn recorded_combo(text: str) -> str needs { Board } {
+    let at = text.find(" ") ?? text.len()
+    if at == text.len() { return "" }
+    let bits = std.num.parse_u64(text[0..at]) ?? 0
+    let name = text[at + 1..text.len()].clone()
+    if name.starts_with("#") {
+        let buf = std.bytes.Bytes.zeroed(64)
+        let letter = std.num.parse_u64(name[1..name.len()]) ?? 0
+        let n = Board.key_name(letter.to_u32(), mut buf.slice_mut(0, 64))
+        if n <= 0 { return "" }
+        name = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64()))
+        if name.len() == 1 { name = std.text.ascii_upper_str(name) }
+    }
+    let combo = ""
+    if bits & 1 != 0 { combo.push("SUPER + ") }
+    if bits & 2 != 0 { combo.push("CTRL + ") }
+    if bits & 4 != 0 { combo.push("ALT + ") }
+    if bits & 8 != 0 { combo.push("SHIFT + ") }
+    combo.push(name)
+    combo
+}
+
+priv fn apply_keys() needs { KeysHost, Callbacks, Board, std.Unsafe } {
     save_file()
     keys_start_impl()
-    if refill { fill_keys_real() }
-    let feedback = state_ptr(c"feedback")
-    if feedback == 0 { return }
     let active = pref_int("globalkeys") != 0
-    let busy = state_text(c"busy")
-    let message = if !busy.is_empty() && active {
-        "${translate("Already taken:")} ${busy}"
-    } else if active {
-        translate("Saved and active.")
-    } else {
-        translate("Saved, but not active globally.")
-    }
-    Gtk.label_set_text(feedback, cz(message).view_of())
+    keys_note(if active { translate("Saved and active.") } else { translate("Saved, but not active globally.") })
 }
 
-priv fn global_changed_impl(switch_widget: u64, spec: u64, data: u64) needs { Gtk, Callbacks, std.Unsafe } {
-    let _ = (spec, data)
-    pref_set_int("globalkeys", if Gtk.switch_get_active(switch_widget) != 0 { 1 } else { 0 })
-    apply_keys(false)
-}
-
-priv fn edit_key_impl(kb_button: u64, data: u64) needs { Gtk, Callbacks, std.Unsafe } {
-    let _ = kb_button
-    set_state_int(c"editing", data.to_i64().to_i32())
-    fill_keys_real()
-}
-
-priv fn delete_key_impl(kb_button: u64, data: u64) needs { Gtk, Callbacks, std.Unsafe } {
-    let _ = kb_button
-    let index = data.to_i64().to_i32()
-    if index >= 0 && index.to_u64() < N_KEYS {
-        pref_set_text("Keys", key_key(index.to_u64()), "")
-    }
-    set_state_int(c"editing", -1)
-    apply_keys(true)
-}
-
-priv fn store_key_impl(kb_button: u64, data: u64) needs { Gtk, Callbacks, std.Unsafe } {
-    let _ = (kb_button, data)
-    let combo_pointer = state_ptr(c"edit_combo")
-    let action_pointer = state_ptr(c"edit_action")
-    if combo_pointer == 0 || action_pointer == 0 { return }
-    let combo = cstr_opt(Gtk.editable_get_text(combo_pointer))
-    let index = Gtk.drop_down_get_selected(action_pointer).to_u64()
-    if combo.is_empty() || !key_valid_combo(combo) || index >= N_KEYS {
-        let feedback = state_ptr(c"feedback")
-        if feedback != 0 {
-            Gtk.label_set_text(feedback, cz(translate("Invalid keyboard shortcut.")).view_of())
-        }
-        return
-    }
-    let editing = state_int(c"editing")
-    if own_conflict(index, combo, editing) {
-        let feedback = state_ptr(c"feedback")
-        if feedback != 0 {
-            Gtk.label_set_text(feedback, cz("${translate("Already taken:")} ${combo}").view_of())
-        }
-        return
-    }
-    if editing >= 0 && editing.to_u64() < N_KEYS && editing.to_u64() != index {
-        pref_set_text("Keys", key_key(editing.to_u64()), "")
-    }
+fn keys_store() needs { KeysHost, Callbacks, Board, std.Unsafe } {
+    let page = keys_take()
+    let combo = page.combo.trim().clone()
+    let editing = page.editing
+    let index = std.num.max(page.action, 0).to_u64()
+    keys_put(move page)
+    if combo.is_empty() || !key_valid_combo(combo) || index >= N_KEYS { keys_note(translate("Invalid keyboard shortcut.")); return }
+    if own_conflict(index, combo, editing) { keys_note("${translate("Already taken:")} ${combo}"); return }
+    if editing >= 0 && editing.to_u64() < N_KEYS && editing.to_u64() != index { pref_set_text("Keys", key_key(editing.to_u64()), "") }
     pref_set_text("Keys", key_key(index), combo)
-    set_state_int(c"editing", -1)
-    apply_keys(true)
+    let done = keys_take()
+    done.editing = -1
+    keys_put(move done)
+    apply_keys()
 }
 
-priv fn param_changed_impl(entry: u64, data: u64) needs { Gtk } {
-    let slot = std.num.clamp(data.to_i64().to_i32(), 0, 4).to_u64()
-    let text = cstr_opt(Gtk.editable_get_text(entry))
-    pref_set_text("Programs", slot_key(slot), text)
-}
-
-priv fn record_impl(kb_button: u64, data: u64) needs { Gtk } {
-    let _ = data
-    Gtk.widget_add_css_class(kb_button, c"active")
-    Gtk.button_set_label(kb_button, cz(translate("Please enter a key-combination (hold down) …")).view_of())
-    let _ = Gtk.widget_grab_focus(kb_button)
-}
-
-priv fn recorded_impl(controller: u64, key: u32, code: u32, state: u32, entry: u64) -> i32 needs { Gtk, std.Unsafe } {
-    let kb_button = Gtk.event_controller_get_widget(controller)
-    if Gtk.widget_has_css_class(kb_button, c"active") == 0 { return 0 }
-    if key == 0xff1b {
-        Gtk.widget_remove_css_class(kb_button, c"active")
-        Gtk.button_set_label(kb_button, cz(translate("Record")).view_of())
-        return 1
+fn keys_edit(index: i32) needs { KeysHost, Board } {
+    let fresh = index >= N_KEYS.to_i32()
+    let action = index
+    if fresh {
+        action = 0
+        for i in 0..N_KEYS { if combo_for(i).is_empty() { action = i.to_i32(); break } }
     }
-    if (key >= 0xffe1 && key <= 0xffee) || key == 0xfe03 { return 1 }
-    let plain: u32 = Gtk.keyval_to_lower(key)
-    let found: [u64; 1] = [0u64; 1]
-    let values: [u64; 1] = [0u64; 1]
-    let count: [i32; 1] = [0i32; 1]
-    let display = Gtk.widget_get_display(kb_button)
-    if display != 0 {
-        let mapped = Gtk.display_map_keycode(display, code, mut found, mut values, mut count)
-        if mapped != 0 && count[0] > 0 && values[0] != 0 {
-            let value_ptr = std.ffi.Ptr<u32>.from_raw(values[0])
-            plain = value_ptr.read()
-        }
-    }
-    if found[0] != 0 { Gtk.free(found[0]) }
-    if values[0] != 0 { Gtk.free(values[0]) }
-    let name = cstr_opt(Gtk.keyval_name(plain))
-    let combo: str = ""
-    if (state & 0x14000000) != 0 { combo.push("SUPER + ") }
-    if (state & 0x00000004) != 0 { combo.push("CTRL + ") }
-    if (state & 0x00000008) != 0 { combo.push("ALT + ") }
-    if (state & 0x00000001) != 0 { combo.push("SHIFT + ") }
-    let upper = if name.len() == 1 { std.text.ascii_upper_str(name) } else { name.clone() }
-    combo.push(upper)
-    Gtk.editable_set_text(entry, cz(combo).view_of())
-    Gtk.widget_remove_css_class(kb_button, c"active")
-    Gtk.button_set_label(kb_button, cz(translate("Record")).view_of())
-    1
+    let combo = if fresh || index < 0 { "" } else { combo_for(index.to_u64()) }
+    let page = keys_take()
+    page.editing = index
+    page.action = std.num.max(action, 0)
+    page.combo = combo
+    page.note = ""
+    page.recording = ""
+    keys_put(move page)
 }
 
-priv fn fill_keys_real() needs { Gtk, Callbacks, std.Unsafe } {
-    let page = state_ptr(c"page")
-    if page == 0 { return }
-    loop {
-        let first = Gtk.widget_get_first_child(page)
-        if first == 0 { break }
-        Gtk.box_remove(page, first)
-    }
-    let row = Gtk.box_new(0, 8)
-    Gtk.box_append(page, row)
-    let _ = kb_button(row, "New", Callbacks.edit_key(), N_KEYS)
+fn keys_visit(open: bool) needs { Board } {
+    let _ = open
+    let _ = keys_take()
+    keys_put(KeysPage {})
+}
 
-    let editing = state_int(c"editing")
+fn keys_event(command: str, value: i32, text: str) needs { KeysHost, Callbacks, Board, std.Unsafe } {
+    if command.starts_with("edit:") { keys_edit((std.num.parse_u64(command[5..command.len()]) ?? 0).to_i32()) }
+    if command.starts_with("delete:") {
+        let index = std.num.parse_u64(command[7..command.len()]) ?? N_KEYS
+        if index < N_KEYS { pref_set_text("Keys", key_key(index), "") }
+        keys_edit(-1)
+        apply_keys()
+    }
+    match command {
+        "cancel" => keys_edit(-1),
+        "store" => keys_store(),
+        "global" => { pref_set_int("globalkeys", value); apply_keys() },
+        "action" => { let page = keys_take(); page.action = value; keys_put(move page) },
+        "combo" => { let page = keys_take(); page.combo = text.clone(); keys_put(move page) },
+        "record" => {
+            if value == 2 {
+                let combo = recorded_combo(text)
+                if combo.is_empty() { return }
+                let page = keys_take()
+                page.combo = combo
+                keys_put(move page)
+            }
+            keys_record(if value == 1 { "keys" } else { "" })
+        },
+        _ => ()
+    }
+}
+
+fn keys_draw(root: u64) needs { KeysHost, Board } {
+    let page = keys_take()
+    let editing = page.editing
+    let action = page.action
+    let combo = page.combo.clone()
+    let note = page.note.clone()
+    keys_put(move page)
+    Board.button(page_bar(root), "New", "", "keys-edit:${N_KEYS}", 1)
     if editing >= 0 {
-        let fresh = editing.to_u64() == N_KEYS
-        let edit_card = kb_card(page, if fresh { "Assign new hotkey" } else { "Edit existing hotkey" })
-        let first_free: i64 = -1
-        for i in 0..N_KEYS {
-            if first_free < 0 && combo_for(i).is_empty() { first_free = i.to_i64() }
-        }
-        let drop = kb_choices_key()
-        let selected = if fresh { std.num.max(first_free, 0).to_u32() } else { std.num.clamp(editing, 0, N_KEYS.to_i32() - 1).to_u32() }
-        Gtk.drop_down_set_selected(drop, selected)
-        set_state_ptr(c"edit_action", drop)
-        let action_line = kb_line(edit_card, "Action")
-        Gtk.box_append(action_line, drop)
-        let key_line = kb_line(edit_card, "Keys")
-        let entry = Gtk.entry_new()
-        Gtk.entry_set_placeholder_text(entry, cz(translate("e.g. SUPER + SHIFT + N")).view_of())
-        Gtk.widget_set_valign(entry, 3)
-        if !fresh {
-            let value = combo_for(editing.to_u64())
-            Gtk.editable_set_text(entry, cz(value).view_of())
-        }
-        Gtk.box_append(key_line, entry)
-        let _ = kb_recorder(key_line, entry)
-        set_state_ptr(c"edit_combo", entry)
-        let buttons = kb_line(edit_card, "")
-        let _ = kb_button(buttons, "Cancel", Callbacks.edit_key(), (-1i32).to_i64().to_u64())
-        let save = kb_button(buttons, "Apply", Callbacks.store_key(), 0)
-        Gtk.widget_add_css_class(save, c"active")
+        let card = page_card(root, if editing.to_u64() == N_KEYS { "Assign new hotkey" } else { "Edit existing hotkey" })
+        let names: Vec<str> = []
+        for i in 0..N_KEYS { names.push(key_text(i)) }
+        Board.choice(card, "Action", std.text.join(names, "\n"), action, "keys-action")
+        let row = Board.row(card, "Keys", 1)
+        Board.field(row, "e.g. SUPER + SHIFT + N", combo, "keys-combo", "keys-store")
+        Board.record(row, keys_recording("keys"), "keys-record")
+        let buttons = page_line(card)
+        Board.button(buttons, "Cancel", "", "keys-cancel", 1)
+        Board.button(buttons, "Apply", "active", "keys-store", 1)
     }
-
-    let list = Gtk.box_new(1, 0)
-    Gtk.widget_add_css_class(list, c"panel")
-    Gtk.box_append(page, list)
+    if !note.is_empty() { Board.label(root, note, "muted", 0) }
+    let list = page_card(root, "")
     let count: u64 = 0
     for i in 0..N_KEYS {
         let value = combo_for(i)
         if value.is_empty() { continue }
-        let text = "${value}\n${key_text(i)}"
-        let item = kb_line(list, text)
-        let _ = kb_button(item, "Edit", Callbacks.edit_key(), i)
-        let _ = kb_button(item, "Delete", Callbacks.delete_key(), i)
-        count = count + 1
+        let row = Board.row(list, "${value}\n${key_text(i)}", 1)
+        Board.button(row, "Edit", "", "keys-edit:$i", 1)
+        Board.button(row, "Delete", "", "keys-delete:$i", 1)
+        count += 1
     }
-    if count == 0 {
-        let _ = kb_note(list, "No hotkeys assigned")
-    }
-    let global_list = Gtk.box_new(1, 0)
-    Gtk.widget_add_css_class(global_list, c"panel")
-    Gtk.box_append(page, global_list)
-    let toggle = Gtk.switch_new()
-    Gtk.switch_set_active(toggle, if pref_int("globalkeys") != 0 { 1 } else { 0 })
-    Gtk.widget_set_valign(toggle, 3)
-    let _ = Gtk.signal_connect_notify(toggle, c"notify::active", Callbacks.global_changed(), 0, 0, 0)
-    let global_line = kb_line(global_list, "Active globally while the app is running\nCombinations already in use are left alone")
-    Gtk.box_append(global_line, toggle)
-    let label = kb_note(page, "")
-    set_state_ptr(c"feedback", label)
+    if count == 0 { Board.label(list, "No hotkeys assigned", "muted", 0) }
+    let row = Board.row(page_card(root, ""), "Active globally while the app is running\nCombinations already in use are left alone", 1)
+    Board.switch(row, if pref_int("globalkeys") != 0 { 1 } else { 0 }, "keys-global")
 }
 
-priv fn destroy_impl(widget: u64, data: u64) needs { Gtk } {
-    let _ = data
-    if state_ptr(c"page") == widget {
-        set_state_ptr(c"page", 0)
-        set_state_ptr(c"feedback", 0)
-        set_state_ptr(c"edit_action", 0)
-        set_state_ptr(c"edit_combo", 0)
-    }
+// Choice of a custom action with its program or key combination.
+fn action_rows(card: u64, slot: i32, title: str) needs { KeysHost, Board } {
+    let key = slot_key(slot.to_u64())
+    let selected = std.num.clamp(pref_int(key), 0, N_ACTIONS - 1)
+    let names: Vec<str> = []
+    for i in 0..N_ACTIONS.to_u64() { names.push(action_text(i)) }
+    Board.choice(card, title, std.text.join(names, "\n"), selected, "action-select:$slot")
+    if selected != PROGRAM && selected != COMBO { return }
+    let row = Board.row(card, "Parameter", 1)
+    Board.field(row, if selected == COMBO { "e.g. SUPER + SHIFT + N" } else { "Program and arguments" }, pref_text("Programs", key) ?? "", "action-param:$slot", "")
+    if selected == COMBO { Board.record(row, keys_recording("$slot"), "action-record:$slot") }
 }
 
-priv fn keys_open_impl() needs { Gtk, Callbacks, std.Unsafe } {
-    let page = state_ptr(c"page")
-    if page != 0 && Gtk.widget_get_root(page) != 0 {
-        Gtk.window_present(Gtk.widget_get_root(page))
-        return
-    }
-    set_state_int(c"editing", -1)
-    let fresh = kb_pane("Keyboard hotkeys", 660, 640)
-    set_state_ptr(c"page", fresh)
-    let _ = Gtk.signal_connect_void(fresh, c"destroy", Callbacks.destroy(), 0, 0, 0)
-    fill_keys_real()
+fn action_draw(root: u64, slot: i32) needs { KeysHost, Board } {
+    Board.label(root, "Define a custom long-press action", "title", 0)
+    action_rows(page_card(root, slot_name(slot.to_u64())), slot, "Custom action")
+    Board.label(root, "Custom actions are only available while this app is active in the background.", "muted", 0)
 }
 
-priv fn action_open_impl(slot: i32) needs { Gtk, Callbacks } {
-    if slot < 0 || slot >= 5 { return }
-    let box = kb_pane("Define a custom long-press action", 560, 300)
-    let panel = kb_card(box, slot_name(slot.to_u64()))
-    action_row_impl(panel, slot, "Custom action")
-    let _ = kb_note(box, "Custom actions are only available while this app is active in the background.")
-}
-
-priv fn action_widget_impl(parent: u64, slot: i32, enabled: i32) needs { Gtk, Callbacks } {
-    let before = Gtk.widget_get_last_child(parent)
-    action_row_impl(parent, slot, "Custom wakeup action\nDefine what should happen when you activate Bixby on this device")
-    let child = if before != 0 { Gtk.widget_get_next_sibling(before) } else { Gtk.widget_get_first_child(parent) }
-    let current = child
-    while current != 0 {
-        Gtk.widget_set_sensitive(current, if enabled != 0 { 1 } else { 0 })
-        current = Gtk.widget_get_next_sibling(current)
+fn picker_event(command: str, value: i32, text: str) needs { KeysHost, Board } {
+    let at = command.find(":") ?? command.len()
+    if at + 2 != command.len() { return }
+    let slot = std.num.parse_u64(command[at + 1..command.len()]) ?? 9
+    if slot > 4 { return }
+    match command[0..at] {
+        "select" => { pref_set_int(slot_key(slot), value); keys_record(""); KeysHost.desktop_event(-10) },
+        "param" => pref_set_text("Programs", slot_key(slot), text),
+        "record" => {
+            if value == 2 {
+                let combo = recorded_combo(text)
+                if combo.is_empty() { return }
+                pref_set_text("Programs", slot_key(slot), combo)
+            }
+            keys_record(if value == 1 { "$slot" } else { "" })
+        },
+        _ => ()
     }
 }
 
-priv fn action_name_impl(slot: i32, mut out: [u8]) -> i32 needs { Gtk } {
+priv fn action_name_impl(slot: i32, mut out: [u8]) -> i32 needs { KeysHost } {
     if slot < 0 || slot >= 5 { return 0 }
     let selected = pref_int(slot_key(slot.to_u64()))
     let index = if selected > 0 && selected < N_ACTIONS { selected.to_u64() } else { 0 }
@@ -1337,100 +921,35 @@ priv fn action_name_impl(slot: i32, mut out: [u8]) -> i32 needs { Gtk } {
     copy.to_i32()
 }
 
-// C callbacks exported for GTK and GLib.
-@c_fn("buds_cb_destroy")
-pub fn cb_destroy(widget: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { destroy_impl(widget, data) }
-}
-
-@c_fn("buds_cb_record")
-pub fn cb_record(kb_button: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { record_impl(kb_button, data) }
-}
-
-@c_fn("buds_cb_recorded")
-pub fn cb_recorded(controller: u64, key: u32, code: u32, state: u32, entry: u64) -> i32 {
-    provide { Gtk, Callbacks, std.Unsafe } { recorded_impl(controller, key, code, state, entry) }
-}
-
-@c_fn("buds_cb_param_changed")
-pub fn cb_param_changed(entry: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { param_changed_impl(entry, data) }
-}
-
-@c_fn("buds_cb_adapt")
-pub fn cb_adapt(drop: u64, spec: u64, entry: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { adapt_impl(drop, spec, entry) }
-}
-
-@c_fn("buds_cb_global_changed")
-pub fn cb_global_changed(switch_widget: u64, spec: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { global_changed_impl(switch_widget, spec, data) }
-}
-
-@c_fn("buds_cb_edit_key")
-pub fn cb_edit_key(kb_button: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { edit_key_impl(kb_button, data) }
-}
-
-@c_fn("buds_cb_delete_key")
-pub fn cb_delete_key(kb_button: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { delete_key_impl(kb_button, data) }
-}
-
-@c_fn("buds_cb_store_key")
-pub fn cb_store_key(kb_button: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { store_key_impl(kb_button, data) }
-}
-
-@c_fn("buds_cb_action_changed")
-pub fn cb_action_changed(drop: u64, spec: u64, slot: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { action_changed_impl(drop, spec, slot) }
-}
-
-@c_fn("buds_cb_event_line")
-pub fn cb_event_line(source: u64, result: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { event_line_impl(source, result, data) }
+// C callbacks exported for GLib.
+@export("buds_hypr_reloaded")
+pub fn hypr_reloaded() {
+    provide { KeysHost } { if pref_int("globalkeys") != 0 { bind_all(1) } }
 }
 
 @c_fn("buds_cb_triggered")
 pub fn cb_triggered(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { triggered_impl(connection, sender, path, iface, name, args, data) }
+    provide { KeysHost, Callbacks, std.Unsafe } { triggered_impl(connection, sender, path, iface, name, args, data) }
 }
 
 @c_fn("buds_cb_opened")
 pub fn cb_opened(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) {
-    provide { Gtk, Callbacks, std.Unsafe } { opened_impl(connection, sender, path, iface, name, args, data) }
+    provide { KeysHost, Callbacks, std.Unsafe } { opened_impl(connection, sender, path, iface, name, args, data) }
 }
 
-@export("tools_action")
+@export("buds_tools_action")
 pub fn tools_action_export(slot: i32) {
-    provide { Gtk, Callbacks, std.Unsafe } { tools_action_impl(slot) }
-}
-
-@export("action_open")
-pub fn action_open_export(slot: i32) {
-    provide { Gtk, Callbacks, std.Unsafe } { action_open_impl(slot) }
-}
-
-@export("buds_action")
-pub fn buds_action_export(parent: u64, slot: i32, enabled: i32) {
-    provide { Gtk, Callbacks, std.Unsafe } { action_widget_impl(parent, slot, enabled) }
+    provide { KeysHost, Callbacks, std.Unsafe } { tools_action_impl(slot) }
 }
 
 @export("buds_action_name")
 pub fn buds_action_name_export(slot: i32, mut out: [u8]) -> i32 {
-    provide { Gtk, Callbacks, std.Unsafe } { action_name_impl(slot, mut out) }
+    provide { KeysHost, Callbacks, std.Unsafe } { action_name_impl(slot, mut out) }
 }
 
 @export("buds_hotkeys")
 pub fn buds_hotkeys_export(enable: i32) {
-    provide { Gtk, Callbacks, std.Unsafe } {
-        if enable != 0 { keys_start_impl() } else { keys_stop_impl() }
+    provide { KeysHost, Callbacks, std.Unsafe } {
+        if enable != 0 { keys_start_impl() } else { keys_stop_impl(); KeysHost.hypr_finish() }
     }
-}
-
-@export("keys_open")
-pub fn keys_open_export() {
-    provide { Gtk, Callbacks, std.Unsafe } { keys_open_impl() }
 }

@@ -13,32 +13,32 @@ extern service LuaApi {
     fn newstate() -> u64 = "buds_lua_new"
     fn close(vm: u64) = "buds_lua_close"
     fn requiref(vm: u64, name: std.ffi.CStr,
-                open: std.ffi.CFn<fn(u64) -> i32>, global: i32) = "luaL_requiref"
+                open: std.ffi.CFn<fn(u64) -> i32>, global: i32) = "buds_lua_requiref"
     fn loadbuffer(vm: u64, data: [u8], name: std.ffi.CStr,
-                  mode: std.ffi.CStr) -> i32 = "luaL_loadbufferx"
+                  mode: std.ffi.CStr) -> i32 = "buds_lua_loadbuffer"
     fn sethook(vm: u64, hook: std.ffi.CFn<fn(u64, u64)>, mask: i32,
-               count: i32) = "lua_sethook"
+               count: i32) = "buds_lua_sethook"
     fn call(vm: u64, count: i32) -> i32 = "buds_lua_call"
     fn tolstring(vm: u64, index: i32,
-                 len: Option<std.ffi.MutPtr<u64>>) -> Option<std.ffi.CStr> = "lua_tolstring"
-    fn getglobal(vm: u64, name: std.ffi.CStr) -> i32 = "lua_getglobal"
-    fn setglobal(vm: u64, name: std.ffi.CStr) = "lua_setglobal"
-    fn settop(vm: u64, index: i32) = "lua_settop"
-    fn pushnil(vm: u64) = "lua_pushnil"
-    fn pushstring(vm: u64, text: std.ffi.CStr) -> u64 = "lua_pushstring"
-    fn pushlstring(vm: u64, data: [u8]) -> u64 = "lua_pushlstring"
-    fn pushinteger(vm: u64, value: i64) = "lua_pushinteger"
-    fn pushcclosure(vm: u64, func: std.ffi.CFn<fn(u64) -> i32>, n: i32) = "lua_pushcclosure"
+                 len: Option<std.ffi.MutPtr<u64>>) -> Option<std.ffi.CStr> = "buds_lua_tolstring"
+    fn getglobal(vm: u64, name: std.ffi.CStr) -> i32 = "buds_lua_getglobal"
+    fn setglobal(vm: u64, name: std.ffi.CStr) = "buds_lua_setglobal"
+    fn settop(vm: u64, index: i32) = "buds_lua_settop"
+    fn pushnil(vm: u64) = "buds_lua_pushnil"
+    fn pushstring(vm: u64, text: std.ffi.CStr) -> u64 = "buds_lua_pushstring"
+    fn pushlstring(vm: u64, data: [u8]) -> u64 = "buds_lua_pushlstring"
+    fn pushinteger(vm: u64, value: i64) = "buds_lua_pushinteger"
+    fn pushcclosure(vm: u64, func: std.ffi.CFn<fn(u64) -> i32>, n: i32) = "buds_lua_pushcclosure"
 
-    @c_symbol("luaopen_base")
+    @c_symbol("buds_lua_open_base")
     fn open_base() -> std.ffi.CFn<fn(u64) -> i32>;
-    @c_symbol("luaopen_string")
+    @c_symbol("buds_lua_open_string")
     fn open_string() -> std.ffi.CFn<fn(u64) -> i32>;
-    @c_symbol("luaopen_table")
+    @c_symbol("buds_lua_open_table")
     fn open_table() -> std.ffi.CFn<fn(u64) -> i32>;
-    @c_symbol("luaopen_utf8")
+    @c_symbol("buds_lua_open_utf8")
     fn open_utf8() -> std.ffi.CFn<fn(u64) -> i32>;
-    @c_symbol("luaopen_math")
+    @c_symbol("buds_lua_open_math")
     fn open_math() -> std.ffi.CFn<fn(u64) -> i32>;
 
     @c_symbol("buds_script_state")
@@ -259,7 +259,9 @@ fn deliver_status(json: [u8]) -> () needs { Lua, LuaApi, ScriptHost, std.sys.Std
 pub fn changed(json: [u8]) {
     provide { Lua, LuaApi, ScriptHost, std.sys.SystemStdio, std.Unsafe } {
         let st = load_state()
-        if matches_last(st, json) { return }
+        let loaded = false
+        for vm in st.vms { if vm != 0 { loaded = true } }
+        if !loaded || matches_last(st, json) { return }
         if st.last != 0 { ScriptHost.free(st.last) }
         let cleared = load_state()
         cleared.last = 0

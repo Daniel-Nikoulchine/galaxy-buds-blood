@@ -1,6 +1,6 @@
 # Galaxy Buds Blood
 
-Galaxy Buds Blood is an unofficial Linux-only rewrite of [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) in [Blood](https://github.com/anomalyco/blood). The GTK 4 app and command-line tool run without .NET.
+Galaxy Buds Blood is an unofficial Linux-only rewrite of [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) in [Blood](https://github.com/anomalyco/blood). The desktop app and command-line tool run without .NET. The interface uses Blood's own `pkg/ui` toolkit.
 
 Check battery history, adjust noise cancellation and EQ, or change what a tap does. You can automate controls with keyboard shortcuts, D-Bus or Lua. Some models support head tracking and 360° audio through PipeWire.
 
@@ -16,20 +16,25 @@ Download and extract the [Linux x86-64 release](https://github.com/Daniel-Nikoul
 
 Open the case and pair your Buds in Linux Bluetooth settings. In the app, select your Buds under **Paired devices**. If the connection fails, close other Buds apps and try again. Your desktop controls audio output.
 
-The app needs GTK 4.10+, GLib, JSON-GLib, Lua 5.5, libpipewire, libbluetooth, OpenSSL 3 or newer (libcrypto) and gtk4-layer-shell. Start the BlueZ service to connect to your Buds.
+The app needs a Vulkan driver, Cairo, Fontconfig, FreeType, HarfBuzz, libxkbcommon, libwayland, libxcb, GLib, JSON-GLib, Lua 5.5, libpipewire, libwebp, libbluetooth, and OpenSSL 3 or newer (libcrypto). Lua, libpipewire and OpenSSL are loaded when they are first used. Keep `lib/libwgpu_native.so` next to the program. Start the BlueZ service to connect to your Buds. File dialogs come from the desktop portal; without one the app asks for a path.
 
 See [Linux packages](packaging/README.md) for Arch Linux, AppImage and Flatpak installation, build instructions and sandbox limitations. Local builds may be newer than the published release.
 
 ## Build and test
 
-The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.25 and Clang 23 on CachyOS x86-64. Install Python 3, pkg-config and development headers for the libraries above. Make generates a local Blood manifest under `.build/blood/` from pkg-config. Set `LUA=lua5.5` if your distribution uses that module name. The signature tests also need the OpenSSL CLI.
+Use `make dev` for a local `buds-dev` binary and `make -j4 check` for parallel checks.
+`make clean` preserves downloaded dependencies. `make distclean` also removes the build cache.
+`make package-xz` produces an xz archive alongside the gzip format supported by the release tools.
+
+The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.28 and Clang 23 with matching LLD on CachyOS x86-64. Install Python 3 with Pillow (WebP support), Git, curl, Rust 1.87 or newer with Cargo, libclang, pkg-config and development headers for the libraries above. Make generates a local Blood manifest under `.build/blood/` from pkg-config. The first build downloads the `pkg/ui` sources of Blood 0.0.28 and checksum-verified wgpu-native 29.0.1.1 sources, then compiles wgpu-native once. This local build reserves graphics memory in small blocks, which lowers use from about 205 to 29 MB on the test machine, and contains only Vulkan. Use `make BLOOD_SOURCE=PATH` for an existing Blood checkout and `WGPU_SOURCES=DIR` for a directory with the two archives named in `tools/pkgui.sh`. Set `LUA=lua5.5` if your distribution uses that module name. The tests also need the OpenSSL CLI and dbus-run-session.
 
 ```sh
 make
 make check
-make desktop-test  # Requires Xvfb, Python, PyGObject and dbus-run-session
+make desktop-test  # Requires Xvfb, libX11, Python, PyGObject and dbus-run-session
 make install       # Optional, installs under ~/.local
 make uninstall     # Remove installed files and keep user data
+make archive-test  # Compare both binary archives to the local installation
 make package-test  # Build and test all formats on Arch with packaging dependencies
 make clean         # Remove local build output, dist/ and the release archive
 ```
@@ -83,9 +88,11 @@ Both the desktop app and CLI require a detached Ed25519 signature from a signer 
 3. Run `./buds --firmware firmware.bin` to check the file offline. A missing or invalid signature blocks installation. The app verifies the bytes again before flashing. If the signer cannot supply a trusted key and signature, use the manufacturer's updater.
 
 ## Limitations and safety
+- The windows are not visible to screen readers and does not support input methods for text on Wayland, because `pkg/ui` 0.0.28 lacks both on Linux. The command-line tool and D-Bus offer the main controls.
+- The windows are always opaque, so the blur setting has no visible effect.
 - Available controls depend on your model and firmware. Eight models have recorded status frames. Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds On have synthetic status tests only. These tests do not establish hardware compatibility.
 - **Remove both earbuds before playing the loud find tone.** If Bluetooth disconnects, the app may fail to stop the tone.
-- The app keeps battery and wear history in `$XDG_STATE_HOME/galaxy-buds-blood/` until you delete it. The default path is `~/.local/state/galaxy-buds-blood/`.
+- The app keeps battery, wear and noise control history in `$XDG_STATE_HOME/galaxy-buds-blood/` (default `~/.local/state/galaxy-buds-blood/`). When that pair connects and a sample is at least 31 days old, the app trims the file to 30 days. **Settings → Battery statistics** stops the recording but keeps existing files. Delete the CSV files to remove them.
 
 ## Credits and license
 

@@ -5,8 +5,6 @@ namespace buds
 // persistent GLib objects whose addresses buds_text returns to C callers.
 
 const I18N_LANGUAGE_COUNT: i32 = 28
-const I18N_TEXT_DIR_LTR: i32 = 1
-const I18N_TEXT_DIR_RTL: i32 = 2
 const I18N_CODES: [str; 28] = [
     "de", "en", "ar", "br", "cn", "cz", "es", "fa", "fr", "gr", "hu", "il",
     "in", "it", "ja", "ko", "nl", "pl", "pt", "ro", "ru", "sk", "sv", "tr",
@@ -30,8 +28,9 @@ struct I18nState {
 }
 
 extern service I18nNative {
-    fn pref(key: std.ffi.CStr) -> i32 = "pref"
-    fn gtk_widget_set_default_direction(direction: i32) = "gtk_widget_set_default_direction"
+    fn separator(text: std.ffi.CStr, byte: i32) -> u64 = "buds_text_separator"
+    fn language() -> i32 = "buds_current_language"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
 
     fn g_hash_table_new_full(hash: std.ffi.CFn<fn(u64) -> u32>, equal: std.ffi.CFn<fn(u64, u64) -> i32>, key_destroy: std.ffi.CFn<fn(u64)>, value_destroy: std.ffi.CFn<fn(u64)>) -> std.ffi.Ptr<u8> = "g_hash_table_new_full"
     fn g_hash_table_unref(table: std.ffi.Ptr<u8>) = "g_hash_table_unref"
@@ -59,8 +58,7 @@ extern service I18nNative {
     fn g_file_get_contents(filename: std.ffi.CStr, mut contents: u64, mut length: u64, error: u64) -> i32 = "g_file_get_contents"
 
     fn state() -> std.ffi.MutPtr<I18nState> = "buds_i18n_state"
-    fn table() -> std.ffi.Ptr<u8> = "buds_i18n_table"
-    fn table_size() -> u64 = "buds_i18n_table_size"
+    fn load(code: std.ffi.CStr, mut size: u64) -> u64 = "buds_i18n_load"
     fn cstr(pointer: std.ffi.Ptr<u8>) -> std.ffi.CStr = "buds_i18n_cstr"
 }
 
@@ -105,7 +103,7 @@ fn i18n_load(language: i32) needs { Dictionary, I18nNative, std.mem.Arena, std.U
     i18n_write_state(st)
     let code = I18N_CODES[language.to_u64()]
     let rtl = code == "ar" || code == "fa" || code == "il"
-    I18nNative.gtk_widget_set_default_direction(if rtl { I18N_TEXT_DIR_RTL } else { I18N_TEXT_DIR_LTR })
+    I18nNative.store_set(c"rtl", if rtl { 1 } else { 0 })
     if language == 1 { return }
     let words = I18nNative.g_hash_table_new_full(
         I18nNative.str_hash_cb(), I18nNative.str_equal_cb(),
@@ -134,7 +132,12 @@ fn i18n_load(language: i32) needs { Dictionary, I18nNative, std.mem.Arena, std.U
         let valid = try { std.bytes.validate_utf8(custom.view_of())?; true } catch { std.Malformed { .. } => false }
         if !valid { custom.clear() }
     }
-    let table = i18n_copy_bytes(I18nNative.table(), I18nNative.table_size())
+    let size: u64 = 0
+    let address = I18nNative.load(i18n_to_cstr(code), mut size)
+    if code != "custom" { return }
+    let source = std.ffi.Ptr<u8>.from_raw(address)
+    let table = i18n_copy_bytes(source, size)
+    I18nNative.g_free(source)
     let code_bytes = std.bytes.of_str(code)
     load_language(table.view_of(), code_bytes.view_of(), custom.view_of())
 }
@@ -168,18 +171,17 @@ fn i18n_filled(text: std.ffi.CStr) -> std.ffi.CStr needs { Dictionary, I18nNativ
 }
 
 fn i18n_translate(source: std.ffi.CStr) -> std.ffi.CStr needs { Dictionary, I18nNative, std.mem.Arena, std.Unsafe } {
-    let language = std.num.clamp(I18nNative.pref(c"language"), 0, I18N_LANGUAGE_COUNT - 1)
+    let language = std.num.clamp(I18nNative.language(), 0, I18N_LANGUAGE_COUNT - 1)
     let initial = i18n_read_state()
     if language != initial.current { i18n_load(language) }
-    let text = source.to_str() ?? ""
-    if text.contains("\t") { return i18n_filled(source) }
+    if I18nNative.separator(source, 9) != 0 { return i18n_filled(source) }
     if language == 1 { return source }
     let st = i18n_read_state()
     if st.words != 0 {
         let found = I18nNative.g_hash_table_lookup(std.ffi.Ptr<u8>.from_raw(st.words), source)
         if found is .Some(value) { return value }
     }
-    if text.contains("\n") {
+    if I18nNative.separator(source, 10) != 0 {
         let parts = I18nNative.g_strsplit(source, c"\n", -1)
         let lines_state = i18n_read_state()
         if lines_state.lines == 0 {

@@ -1,0 +1,121 @@
+--- overall2 ---
+--- verified.py: base
+visible idle {'wakeups': 187.4, 'cpu_ms': 9.03, 'presents': 12.5, 'gpu_ms': 3.32, 'mallocs': 2174, 'encoders': 25.0, 'sig': 0}
+visible packet->signal median 39.39 ms, slowest 65.8 ms, 30/30
+hidden idle  {'wakeups': 12.5, 'cpu_ms': 0.35, 'presents': 0.0, 'gpu_ms': 0.0, 'mallocs': 50, 'encoders': 0.0, 'sig': 0}
+hidden packet->signal  median 43.84 ms, slowest 59.8 ms, 30/30
+--- verified.py: release
+visible idle {'wakeups': 3.5, 'cpu_ms': 0.04, 'presents': 0.0, 'gpu_ms': 0.0, 'mallocs': 9, 'encoders': 0.0, 'sig': 0}
+visible packet->signal median 0.36 ms, slowest 0.4 ms, 30/30
+hidden idle  {'wakeups': 0.0, 'cpu_ms': 0.0, 'presents': 0.0, 'gpu_ms': 0.0, 'mallocs': 0, 'encoders': 0.0, 'sig': 0}
+hidden packet->signal  median 0.26 ms, slowest 0.3 ms, 30/30
+
+--- ab.channel.py.batch ---
+sent once 1
+second key goes out after the 3 s limit 2 3.0 s
+lost link shown after 0.3 ms, new connection after 15.02 s
+alive True
+SDP 2 connections 2
+
+--- ab.channel.py.last ---
+sent once 1
+second key goes out after the 3 s limit 2 3.01 s
+lost link shown after 0.4 ms, new connection after 15.08 s
+alive True
+SDP 1 connections 2
+
+--- ab.cli_live.py.more ---
+--eq bass 1 4 b'BlueZ is not reachable. Check the Bluetooth service.\n' -
+--noise off 1 4 b'BlueZ is not reachable. Check the Bluetooth service.\n' -
+--eq dynamic 1 4 b'BlueZ is not reachable. Check the Bluetooth service.\n' -
+--noise anc 1 4 b'BlueZ is not reachable. Check the Bluetooth service.\n' -
+links 1
+
+--- ab.cli_live.py.last ---
+--eq bass 0 7 b'' bass
+--noise off 0 5 b'' off
+--eq dynamic 0 6 b'' dynamic
+--noise anc 0 6 b'' anc
+links 1
+
+--- ab.s_gpu.py.oldgpu ---
+oldgpu first frame 45.1 ms | CPU 1.5 s 44.6 ms | 4 pipelines | textures 0.04 MB | anon 19.3 MB | vram 24.6 MB | frames 2 | font lookups 7
+
+--- ab.s_gpu.py.more ---
+more first frame 43.2 ms | CPU 1.5 s 42.9 ms | 4 pipelines | textures 0.04 MB | anon 17.8 MB | vram 20.8 MB | frames 2 | font lookups 7
+
+--- ab.s_gpu.py.eager ---
+eager first frame 42.9 ms | CPU 1.5 s 43.0 ms | 4 pipelines | textures 0.04 MB | anon 17.8 MB | vram 20.8 MB | frames 2 | font lookups 7
+
+--- ab.s_gpu.py.final ---
+final first frame 39.9 ms | CPU 1.5 s 39.6 ms | 4 pipelines | textures 0.04 MB | anon 17.2 MB | vram 20.8 MB | frames 2 | font lookups 7
+
+--- plotno26.log ---
+no26 packet 0.41 ms CPU, 232k instr, 0.00 frames | hover 1.74 ms CPU, 6294k instr, 1.00 frames
+
+--- plotfinal.log ---
+final packet 0.42 ms CPU, 232k instr, 0.00 frames | hover 1.44 ms CPU, 4832k instr, 1.00 frames
+
+--- ab.s_same.py.no67 ---
+no67 60 clicks: 0 frames 43.9 ms CPU 0.00 ms GPU 1782k instr/click
+
+--- ab.s_same.py.ref ---
+ref 60 clicks: 0 frames 42.3 ms CPU 0.00 ms GPU 1777k instr/click
+
+--- same68 ---
+--- s_same.py: no68
+no68 60 clicks: 0 frames 49.1 ms CPU 0.00 ms GPU 1782k instr/click
+--- s_same.py: final
+final 60 clicks: 0 frames 48.4 ms CPU 0.00 ms GPU 1783k instr/click
+
+--- same69 ---
+--- s_same.py: no69
+no69 60 clicks: 0 frames 40.6 ms CPU 0.00 ms GPU 1808k instr/click
+--- s_same.py: final
+final 60 clicks: 0 frames 40.7 ms CPU 0.00 ms GPU 1784k instr/click
+
+--- au.test ---
+-rwxr-xr-x 1 daniel daniel 1300464 Dec 31 06:31 /tmp/claude-
+nobody plays:
+rendered blocks/s 0.0, block 0, render 0.00 us/block, process CPU 0.01 ms/s
+    sink suspended None
+    buds-spatial suspended 512/48000
+something plays:
+rendered blocks/s 94.0, block 512, render 6.39 us/block, process CPU 1.23 ms/s
+    sink running None
+    buds-spatial running 512/48000
+stopped again:
+rendered blocks/s 0.0, block 512, render 0.00 us/block, process CPU 0.01 ms/s
+    sink idle None
+    buds-spatial idle 512/48000
+
+--- make check / package-test ---
+.build/bin/appimagetool: OK
+.build/bin/runtime-x86_64: OK
+ok: check
+ok listed=0 picked=85 executed=85 passed=85 failed=0 skipped=0 refused=0
+Signature verified against your configured key.
+ok: check
+ok listed=0 picked=85 executed=85 passed=85 failed=0 skipped=0 refused=0
+Signature verified against your configured key.
+galaxy-buds-blood-0.6.1-source.tar.gz: OK
+galaxy-buds-blood-linux-x86_64.tar.gz: OK
+galaxy-buds-blood-0.6.1-aur.tar.gz: OK
+galaxy-buds-blood-0.6.1-x86_64.AppImage: OK
+galaxy-buds-blood-0.6.1-x86_64.flatpak: OK
+galaxy-buds-blood-0.6.1-1-x86_64.pkg.tar.zst: OK
+galaxy-buds-blood-bin-0.6.1-1-x86_64.pkg.tar.zst: OK
+Testing /tmp/tmp.nvnFcse5b6/galaxy-buds-blood/usr/bin/galaxy-buds-blood
+Testing /tmp/tmp.nvnFcse5b6/galaxy-buds-blood-bin/usr/bin/galaxy-buds-blood
+Testing dist/galaxy-buds-blood-0.6.1-x86_64.AppImage
+Testing flatpak run --user io.github.Daniel_Nikoulchine.GalaxyBudsBlood
+
+--- RAM-Runde ---
+Baseline normal (3 gepaarte Laeufe, letzter Tray-Wert): 21.95 / 21.94 / 21.94 MiB PSS
+Final normal (3 gepaarte Laeufe, letzter Tray-Wert): 9.62 / 9.77 / 9.56 MiB PSS
+Baseline offen nach erneutem Oeffnen: 33.25 / 31.33 / 31.39 MiB
+Final offen nach erneutem Oeffnen: 24.38 / 25.21 / 24.54 MiB
+Baseline direkt im Tray: 8.55 / 8.67 / 8.46 MiB
+Final direkt im Tray: 3.74 / 3.63 / 3.70 MiB
+Dateigroesse: 5589240 -> 5023992 Bytes
+Tests: 85/85, desktop-test, package-test (beide Arch-Pakete, AppImage, Flatpak) bestanden

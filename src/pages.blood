@@ -294,7 +294,7 @@ fn Ui.bixby(mut ui: Ui, root: u64, s: Status) needs { Linux } {
         for i in 0..names.len() { options.push((names[i].clone(), setting(153, i.to_u8()))) }
         ui.choose(box, "Bixby wakeup language\nChange the language used for the activation phrase", options, .Some(s.language.to_u64()), on)
     }
-    Linux.action(box, 2, if on { 1 } else { 0 })
+    ui.item_if(box, "Custom wakeup action\nCustom action: {0}\t${action_name(2)}", on, .Tools(22))
     Linux.hint(root, "Hint", "Say 'Hey Bixby!' to activate. The activation phrase may be different with some language settings. The remap configuration is only active on this device. If you connect your earbuds to a Samsung device, voice wakeup will activate Bixby normally. On other devices than this device and non-Samsung phones, this feature won't trigger any action.")
 }
 
@@ -454,6 +454,7 @@ fn Ui.settings(mut ui: Ui, root: u64, s: Session, devices: Vec<Device>) needs { 
     let starts = startup == 1
     ui.switch_row(tray, "Launch on boot\nStart minimized on system boot", SwitchState { on: starts, enabled: startup >= 0 && (starts || Linux.option("closetray") == 1) }, .Autostart)
     popup_settings(panel(root, "Connection popup"))
+    history_settings(panel(root, "Battery statistics"))
     if s.link is .Live | .Demo && has_smep(s.status.model) {
         let box = panel(root, "Multipoint")
         multipoint_settings(box)

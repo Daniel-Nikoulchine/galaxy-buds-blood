@@ -300,28 +300,20 @@ fn remote_name(m: Model) -> str {
 
 fn multipoint(d: Device) -> u8 needs { Linux, Transport } {
     if d.model is .Buds | .Plus | .Live | .Pro { return 2 }
-    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    let link = smep_open(d, smep([67,4,3,4,0,0,11,2]), 12000, 0)
     defer Transport.disconnect()
-    let deadline = Linux.now() + 12000
-    let stream = Stream { alternative: true }
-    let sent = false
-    let buf = std.bytes.Bytes.zeroed(4096)
-    while Linux.now() < deadline {
-        Linux.wait(1)
-        if Transport.state() < 0 { break }
-        if Transport.state() != 2 { continue }
-        if !sent {
-            if Transport.send(smep([67,4,3,4,0,0,11,2])) == 0 { break }
-            sent = true
-        }
-        let count = Transport.receive(mut buf.slice_mut(0,4096))
-        if count < 0 { break }
-        let frames = stream.feed(false, buf.view_range(0,count.to_u64()))
+    while smep_next(mut link) is .Some(frames) {
         for frame in frames {
             if frame.id == 1 && frame.data.len() >= 2 && frame.data[0] == 66 && frame.data[1] == 196 { return 0 }
         }
     }
     1
+}
+
+test "separate noise cycles need a recent enough revision" {
+    assert dual_cycles(Status { model: .Pro, revision: 8 }) && !dual_cycles(Status { model: .Pro, revision: 7 })
+    assert dual_cycles(Status { model: .Two, revision: 5 }) && !dual_cycles(Status { model: .Two, revision: 4 })
+    assert dual_cycles(Status { model: .FE }) && !dual_cycles(Status { model: .Live, revision: 99 })
 }
 
 test "multipoint version only SMEP frame" {
@@ -331,30 +323,12 @@ test "multipoint version only SMEP frame" {
 // Send one SMEP message and print everything that comes back for three seconds.
 fn smep_exchange(d: Device, id: u8, data: [u8]) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { std.sys.IoError } {
     if d.model is .Buds | .Plus | .Live | .Pro { return 2 }
-    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    let query = smep_frame(id, data)
+    if query.is_empty() { std.sys.Stdio.eprintln("No SMEP response."); return 1 }
+    let link = smep_open(d, move query, 12000, 3000)
     defer Transport.disconnect()
-    let deadline = Linux.now() + 12000
-    let stream = Stream { alternative: true }
-    let sent = false
     let answers: u64 = 0
-    let buf = std.bytes.Bytes.zeroed(4096)
-    while Linux.now() < deadline {
-        Linux.wait(1)
-        if Transport.state() < 0 { break }
-        if Transport.state() != 2 { continue }
-        if !sent {
-            let frame = request(false, id, data)
-            if frame.is_empty() { break }
-            let last = frame.len() - 1
-            frame[0] = 252
-            frame[last] = 204
-            if Transport.send(frame) == 0 { break }
-            sent = true
-            deadline = Linux.now() + 3000
-        }
-        let count = Transport.receive(mut buf.slice_mut(0,4096))
-        if count < 0 { break }
-        let frames = stream.feed(false, buf.view_range(0,count.to_u64()))
+    while smep_next(mut link) is .Some(frames) {
         for frame in frames {
             answers += 1
             std.sys.Stdio.write_out("SMEP id=${frame.id} bytes=${frame.data.len()} payload=${frame.data}\n")?

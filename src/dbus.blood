@@ -1,0 +1,49 @@
+namespace buds
+
+// Calls to other programs on the session bus: the portals and the media players.
+// Nothing here waits for an answer.
+extern service Dbus {
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
+
+    // The shared connection, with a reference of its own, or 0.
+    fn connection(kind: i32, cancel: u64, error: u64) -> u64 = "buds_bus_get"
+    fn unique_name(bus: u64) -> std.ffi.CStr = "g_dbus_connection_get_unique_name"
+    fn call(bus: u64, name: std.ffi.CStr, path: std.ffi.CStr, iface: std.ffi.CStr, method: std.ffi.CStr, args: u64, reply: Option<std.ffi.CStr>, flags: i32, timeout: i32, cancel: u64, callback: u64, data: u64) = "g_dbus_connection_call"
+    fn call_finish(bus: u64, result: u64, error: u64) -> u64 = "g_dbus_connection_call_finish"
+    fn subscribe(bus: u64, sender: std.ffi.CStr, iface: std.ffi.CStr, signal: std.ffi.CStr, path: std.ffi.CStr, first: Option<std.ffi.CStr>, flags: i32, callback: u64, data: u64, free: u64) -> u32 = "g_dbus_connection_signal_subscribe"
+    fn unsubscribe(bus: u64, id: u32) = "g_dbus_connection_signal_unsubscribe"
+    fn unref(object: u64) = "g_object_unref"
+    fn free(pointer: u64) = "g_free"
+    fn idle(callback: u64, data: u64) -> u32 = "g_idle_add"
+
+    fn new_string(text: std.ffi.CStr) -> u64 = "g_variant_new_string"
+    fn new_variant(value: u64) -> u64 = "g_variant_new_variant"
+    fn new_entry(key: u64, value: u64) -> u64 = "g_variant_new_dict_entry"
+    fn new_tuple(@ptr children: [u64], count: u64) -> u64 = "g_variant_new_tuple"
+    fn new_array(kind: std.ffi.CStr, @ptr children: [u64], count: u64) -> u64 = "g_variant_new_array"
+    fn is_type(value: u64, kind: std.ffi.CStr) -> i32 = "g_variant_is_of_type"
+    fn count(value: u64) -> u64 = "g_variant_n_children"
+    fn child(value: u64, index: u64) -> u64 = "g_variant_get_child_value"
+    fn inner(value: u64) -> u64 = "g_variant_get_variant"
+    fn lookup(dict: u64, key: std.ffi.CStr, kind: std.ffi.CStr) -> u64 = "g_variant_lookup_value"
+    fn string(value: u64, length: u64) -> std.ffi.CStr = "g_variant_get_string"
+    fn uint(value: u64) -> u32 = "g_variant_get_uint32"
+    fn drop(value: u64) = "g_variant_unref"
+}
+
+const SESSION_BUS: i32 = 2
+const PORTAL: std.ffi.CStr = c"org.freedesktop.portal.Desktop"
+const PORTAL_PATH: std.ffi.CStr = c"/org/freedesktop/portal/desktop"
+
+fn dbus_strings(one: std.ffi.CStr, two: std.ffi.CStr) -> u64 needs { Dbus } {
+    Dbus.new_tuple([Dbus.new_string(one), Dbus.new_string(two)], 2)
+}
+
+// Text of a child, or empty if it is something else.
+fn dbus_text(value: u64, index: u64) -> str needs { Dbus } {
+    let child = Dbus.child(value, index)
+    let text = if Dbus.is_type(child, c"s") != 0 { Dbus.string(child, 0).to_str() ?? "" } else { "" }
+    Dbus.drop(child)
+    text
+}

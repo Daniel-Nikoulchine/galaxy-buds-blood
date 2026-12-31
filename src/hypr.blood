@@ -1,0 +1,371 @@
+namespace buds
+
+// Global shortcuts through Hyprland's two sockets: one answers requests, the other reports events.
+// Requests may take a while, so a worker thread sends them.
+struct Binding {
+    combo: str
+    action: str
+    mask: i32
+}
+
+// One set of wanted shortcuts. It goes to the worker and comes back with the taken ones.
+struct HyprPlan {
+    wanted: Vec<Binding>
+    reload: bool
+    serial: u64
+    busy: str = ""
+}
+
+// What the compositor has from us. Only the worker touches it while it runs.
+struct HyprInstalled { list: Vec<Binding> = [] }
+
+@derive(Copy)
+struct Hypr {
+    worker: u64 = 0
+    installed: u64 = 0
+    serial: u64 = 0
+    events: i32 = -1
+    // Characters of HYPR_RELOADED read in this line, -1 in any other line.
+    matched: i64 = 0
+}
+
+const HYPR_RELOADED: str = "configreloaded"
+const HYPR_EINTR: i64 = 4
+const HYPR_EAGAIN: i64 = 11
+const HYPR_DONTWAIT: i32 = 64
+const HYPR_NOSIGNAL: i32 = 16384
+
+@repr(C)
+struct UnixAddress {
+    family: u16 = 1
+    path: [u8; 108] = [0; 108]
+}
+
+@repr(C) @derive(Copy)
+struct TimeValue {
+    seconds: i64
+    micros: i64 = 0
+}
+
+// All of these may be called from the worker.
+extern service HyprNet {
+    fn getenv(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_getenv"
+    fn runtime_dir() -> std.ffi.CStr = "g_get_user_runtime_dir"
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32 fails { std.os.Errno } = "socket"
+    fn connect(fd: i32, address: UnixAddress, length: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn limit(fd: i32, level: i32, name: i32, value: TimeValue, length: u32) -> i32 = "setsockopt"
+    fn send(fd: i32, @ptr data: [u8], length: u64, flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn recv(fd: i32, @ptr mut data: [u8], length: u64, flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn close(fd: i32) -> i32 = "close"
+    fn idle(callback: std.ffi.CFn<fn(u64) -> i32>, data: u64) -> u32 = "g_idle_add"
+    @c_symbol("buds_hypr_report")
+    fn report() -> std.ffi.CFn<fn(u64) -> i32>
+}
+
+extern service HyprHost {
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
+    fn result(busy: std.ffi.CStr) = "buds_hypr_result"
+    fn reloaded() = "buds_hypr_reloaded"
+    fn pool_new(work: std.ffi.CFn<fn(u64, u64)>, data: u64, threads: i32, exclusive: i32, error: u64) -> u64 = "g_thread_pool_new"
+    fn pool_push(pool: u64, data: u64, error: u64) -> i32 = "g_thread_pool_push"
+    fn pool_free(pool: u64, immediate: i32, wait: i32) = "g_thread_pool_free"
+    fn watch_fd(fd: i32, condition: i32, callback: std.ffi.CFn<fn(i32, i32, u64) -> i32>, data: u64) -> u32 = "g_unix_fd_add"
+    fn timeout(interval: u32, callback: std.ffi.CFn<fn(u64) -> i32>, data: u64) -> u32 = "g_timeout_add"
+    @c_symbol("buds_hypr_reconcile")
+    fn reconcile() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("buds_hypr_news")
+    fn news() -> std.ffi.CFn<fn(i32, i32, u64) -> i32>
+    @c_symbol("buds_hypr_listen")
+    fn listen() -> std.ffi.CFn<fn(u64) -> i32>
+}
+
+fn hypr_load() -> Hypr needs { HyprHost } {
+    let handle = HyprHost.store_get(c"hypr")
+    if handle == 0 { Hypr {} } else { std.hot.with_box(handle, { state: Hypr => state }) }
+}
+
+fn hypr_store(state: Hypr) needs { HyprHost } {
+    HyprHost.store_set(c"hypr", held_set(HyprHost.store_get(c"hypr"), state))
+}
+
+fn hypr_reach(name: str) -> i32 needs { HyprNet } {
+    let .Some(signature) = HyprNet.getenv(c"HYPRLAND_INSTANCE_SIGNATURE") else { return -1 }
+    let path = std.bytes.of_str("${HyprNet.runtime_dir().to_str() ?? ""}/hypr/${signature.to_str() ?? ""}/${name}")
+    let address = UnixAddress {}
+    if path.len() >= address.path.len() { return -1 }
+    for i in 0..path.len() { address.path[i] = path[i] }
+    // A stream that programs started by us do not inherit.
+    let fd = try { HyprNet.socket(1, 1 | 524288, 0)? } catch { std.os.Errno { .. } => -1 }
+    if fd < 0 { return -1 }
+    let connected = try { HyprNet.connect(fd, address, 110)? } catch { std.os.Errno { .. } => -1 }
+    if connected < 0 { let _ = HyprNet.close(fd); return -1 }
+    fd
+}
+
+// Bytes read, 0 at the end, or the negative error number.
+fn hypr_read(fd: i32, mut part: [u8], flags: i32) -> i64 needs { HyprNet } {
+    try { HyprNet.recv(fd, mut part, part.len(), flags)? } catch { std.os.Errno { code } => -code.to_i64() }
+}
+
+// Answer to one request. A compositor that hangs costs two seconds.
+fn hypr_ask(request: str) -> Option<str> needs { HyprNet } {
+    let fd = hypr_reach(".socket.sock")
+    if fd < 0 { return .None }
+    let _ = HyprNet.limit(fd, 1, 20, TimeValue { seconds: 2 }, 16)
+    let answer: Vec<u8> = []
+    let part: [u8; 8192] = [0; 8192]
+    let got = try { HyprNet.send(fd, request, request.len(), HYPR_NOSIGNAL)? } catch { std.os.Errno { .. } => -1 }
+    while got > 0 {
+        got = hypr_read(fd, mut part, 0)
+        if got == -HYPR_EINTR { got = 1; continue }
+        for i in 0..std.num.max(got, 0).to_u64() { answer.push(part[i]) }
+    }
+    let _ = HyprNet.close(fd)
+    if got < 0 { .None } else { .Some(std.text.from_utf8_lossy(answer)) }
+}
+
+fn key_of(combo: str) -> str {
+    let parts = combo.split(" + ")
+    std.text.ascii_lower_str(parts[parts.len() - 1])
+}
+
+fn same_key(b: Binding, mask: i64, key: str) -> bool { b.mask.to_i64() == mask && key_of(b.combo) == key }
+
+fn find_binding(list: [Binding], want: Binding) -> Option<u64> {
+    let key = key_of(want.combo)
+    for i in 0..list.len() {
+        if same_key(list[i], want.mask.to_i64(), key) { return .Some(i) }
+    }
+    .None
+}
+
+// Shortcuts of the compositor, from its answer to "j/binds". They count by modifiers and key.
+fn hypr_occupied(answer: str) -> Option<Vec<(i64, str)>> {
+    let doc = std.json.Doc.parse(answer) ?? std.json.Doc.new()
+    let root = doc.root()
+    if !root.is_array() { return .None }
+    let taken: Vec<(i64, str)> = []
+    for i in 0..root.len() {
+        let .Some(entry) = root.at(i) else { continue }
+        if !entry.is_object() { continue }
+        let key = if entry.get("key") is .Some(x) { x.as_str() ?? "" } else { "" }
+        let mask = if entry.get("modmask") is .Some(x) { x.as_i64() ?? 0 } else { 0 }
+        taken.push((mask, std.text.ascii_lower_str(key)))
+    }
+    .Some(taken)
+}
+
+test "shortcuts of the compositor are read by modifiers and key" {
+    let .Some(taken) = hypr_occupied("[{\"modmask\":65,\"key\":\"X\"},7,{\"key\":\"\",\"catch_all\":false}]") else { assert false; return }
+    assert taken.len() == 2 && taken[0].0 == 65 && taken[0].1 == "x" && taken[1].0 == 0
+    assert hypr_occupied("[]") is .Some(_)
+    assert hypr_occupied("unknown request") is .None && hypr_occupied("{}") is .None
+}
+
+priv fn hypr_command(b: Binding, add: bool, legacy: bool) -> str {
+    let call = "gdbus call --session --dest io.github.blood.GalaxyBuds --object-path /StatusNotifierItem --method io.github.blood.GalaxyBuds.Action ${b.action}"
+    if !legacy {
+        return if add { "/eval hl.bind(\"${b.combo}\", hl.dsp.exec_cmd(\"${call}\"))" } else { "/eval hl.unbind(\"${b.combo}\")" }
+    }
+    let parts = b.combo.split(" + ")
+    let last = parts.len() - 1
+    let mods = ""
+    for i in 0..last {
+        if i > 0 { mods.push(" ") }
+        mods.push(parts[i])
+    }
+    if add { "/keyword bind ${mods}, ${parts[last]}, exec, ${call}" } else { "/keyword unbind ${mods}, ${parts[last]}" }
+}
+
+test "shortcuts are written in the new and the old syntax" {
+    let b = Binding { combo: "SUPER + SHIFT + N", action: "noise", mask: 65 }
+    assert hypr_command(b, false, false) == "/eval hl.unbind(\"SUPER + SHIFT + N\")"
+    assert hypr_command(b, false, true) == "/keyword unbind SUPER SHIFT, N"
+    assert hypr_command(b, true, true).starts_with("/keyword bind SUPER SHIFT, N, exec, gdbus call ")
+    assert hypr_command(b, true, false).ends_with("GalaxyBuds.Action noise\"))")
+    assert hypr_command(Binding { combo: "F9", action: "eq", mask: 0 }, false, true) == "/keyword unbind , F9"
+    let own = [move b]
+    assert find_binding(own, Binding { combo: "SHIFT + SUPER + n", action: "eq", mask: 65 }) is .Some(0)
+    assert find_binding(own, Binding { combo: "SUPER + N", action: "noise", mask: 64 }) is .None
+}
+
+fn hypr_apply(changes: [Binding], add: bool, mut installed: Vec<Binding>) needs { HyprNet } {
+    if changes.is_empty() { return }
+    let batch = if changes.len() > 1 { "[[BATCH]]" } else { "" }
+    for i in 0..changes.len() {
+        if i > 0 { batch.push(";") }
+        batch.push(hypr_command(changes[i], add, false))
+    }
+    let .Some(answer) = hypr_ask(batch) else { return }
+    let replies = answer.split("\n\n\n")
+    // Never replay an ambiguous batch: some bindings may already be active.
+    if replies.len() != changes.len() { return }
+    for i in 0..changes.len() {
+        let done = replies[i].starts_with("ok") || (hypr_ask(hypr_command(changes[i], add, true)) ?? "").starts_with("ok")
+        if !done { continue }
+        if add { installed.push(changes[i].clone()) }
+        else if find_binding(installed, changes[i]) is .Some(at) { let _ = try { installed.swap_remove(at)?; true } catch { std.NotFound { .. } => false } }
+    }
+}
+
+fn hypr_reconcile(mut plan: HyprPlan, mut installed: Vec<Binding>) needs { HyprNet } {
+    if plan.reload { installed.clear() }
+    let changes: Vec<Binding> = []
+    for old in installed {
+        let kept = if find_binding(plan.wanted, old) is .Some(at) { plan.wanted[at].action == old.action } else { false }
+        if !kept { changes.push(old.clone()) }
+    }
+    hypr_apply(changes, false, mut installed)
+    changes.clear()
+    let taken: Option<Vec<(i64, str)>> = .None
+    for b in plan.wanted {
+        let active = find_binding(installed, b)
+        if active is .Some(at) { if installed[at].action == b.action { continue } }
+        if taken is .None { taken = hypr_occupied(hypr_ask("j/binds") ?? "") }
+        let .Some(list) = taken else { break }
+        let clash = active is .Some(_) || find_binding(changes, b) is .Some(_)
+        for other in list { clash = clash || same_key(b, other.0, other.1) }
+        if !clash { changes.push(b.clone()); continue }
+        if !plan.busy.is_empty() { plan.busy.push(", ") }
+        plan.busy.push(b.combo)
+    }
+    hypr_apply(changes, true, mut installed)
+}
+
+// Runs in the worker, one plan after the other.
+@c_fn("buds_hypr_reconcile")
+pub fn hypr_work(handle: u64, installed: u64) {
+    provide { HyprNet } {
+        let .Some(plan) = std.hot.try_box_take<HyprPlan>(handle) else { return }
+        if std.hot.try_box_take<HyprInstalled>(installed) is .Some(active) {
+            hypr_reconcile(mut plan, mut active.list)
+            let _ = std.hot.try_box_put<HyprInstalled>(installed, move active)
+        }
+        let _ = std.hot.try_box_put<HyprPlan>(handle, move plan)
+        let _ = HyprNet.idle(HyprNet.report(), handle)
+    }
+}
+
+// Back on the main thread. Only the latest plan is worth a message.
+@c_fn("buds_hypr_report")
+pub fn hypr_report(handle: u64) -> i32 {
+    provide { HyprHost, std.mem.Arena } {
+        let .Some(plan) = std.hot.try_box_into_inner<HyprPlan>(handle) else { return 0 }
+        if plan.serial == hypr_load().serial && !plan.wanted.is_empty() {
+            HyprHost.result(std.ffi.CStr.from_str(plan.busy) ?? c"")
+        }
+    }
+    0
+}
+
+// Rows of modifiers, action and combination. They replace the ones before.
+@export("buds_hypr_set")
+pub fn hypr_set(rows: std.ffi.CStr, reload: i32) {
+    provide { HyprHost } {
+        let text = rows.to_str() ?? ""
+        let state = hypr_load()
+        if state.worker == 0 {
+            if text.is_empty() { return }
+            state.installed = std.hot.box_new_shared(HyprInstalled {})
+            state.worker = HyprHost.pool_new(HyprHost.reconcile(), state.installed, 1, 0, 0)
+        }
+        state.serial += 1
+        hypr_store(state)
+        let wanted: Vec<Binding> = []
+        for line in text.split("\n") {
+            let fields = line.split("\t")
+            if fields.len() != 3 || fields[2].is_empty() { continue }
+            wanted.push(Binding { combo: fields[2].clone(), action: fields[1].clone(), mask: (std.num.parse_i32(fields[0]) ?? 0) })
+        }
+        let plan = std.hot.box_new_shared(HyprPlan { wanted, reload: reload != 0, serial: state.serial })
+        let _ = HyprHost.pool_push(state.worker, plan, 0)
+    }
+}
+
+// Called after the event loop stops. Finish unbinding before the process exits.
+@export("buds_hypr_finish")
+pub fn hypr_finish() {
+    provide { HyprHost } {
+        let state = hypr_load()
+        if state.worker == 0 { return }
+        HyprHost.pool_free(state.worker, 0, 1)
+        let _ = std.hot.try_box_drop<HyprInstalled>(state.installed)
+        state.worker = 0
+        state.installed = 0
+        state.serial += 1
+        hypr_store(state)
+    }
+}
+
+// Whether this part of the reports completes a "configreloaded" at the start of a line.
+fn hypr_scan(part: [u8], mut matched: i64) -> bool {
+    let reloaded = false
+    for c in part {
+        if c == '\n' { matched = 0; continue }
+        if matched < 0 { continue }
+        matched = if c == HYPR_RELOADED.byte(matched.to_u64()) { matched + 1 } else { -1 }
+        if matched == HYPR_RELOADED.len().to_i64() { reloaded = true; matched = -1 }
+    }
+    reloaded
+}
+
+test "a reload is found across reads and only at the start of a line" {
+    let matched: i64 = 0
+    assert !hypr_scan(b"workspace>>1\nconfigre", mut matched)
+    assert hypr_scan(b"loaded>>\nactive", mut matched)
+    assert !hypr_scan(b"window>>configreloaded\n config", mut matched)
+    assert !hypr_scan(b"reloaded\nconfigreload>>\n", mut matched)
+    assert hypr_scan(b"configreloaded", mut matched)
+    assert !hypr_scan(b"configreloaded", mut matched)
+}
+
+// Hyprland reports every change of window, focus and title. Only a reload of its settings matters
+// here, so the reports are read in one go, four times a second at most.
+@c_fn("buds_hypr_news")
+pub fn hypr_news(fd: i32, _condition: i32, _data: u64) -> i32 {
+    provide { HyprHost, HyprNet } {
+        let state = hypr_load()
+        let part: [u8; 8192] = [0; 8192]
+        let reloaded = false
+        let got = hypr_read(fd, mut part, HYPR_DONTWAIT)
+        while got > 0 {
+            if hypr_scan(part[0..got.to_u64()], mut state.matched) { reloaded = true }
+            got = hypr_read(fd, mut part, HYPR_DONTWAIT)
+        }
+        if got == -HYPR_EAGAIN || got == -HYPR_EINTR {
+            let _ = HyprHost.timeout(250, HyprHost.listen(), 0)
+        } else {
+            // Closed. The next start of the shortcuts connects again.
+            let _ = HyprNet.close(fd)
+            state.events = -1
+            state.matched = 0
+        }
+        hypr_store(state)
+        if reloaded { HyprHost.reloaded() }
+    }
+    0
+}
+
+@c_fn("buds_hypr_listen")
+pub fn hypr_listen(_data: u64) -> i32 {
+    provide { HyprHost } { hypr_wait() }
+    0
+}
+
+// Readable, hung up or failed.
+fn hypr_wait() needs { HyprHost } {
+    let fd = hypr_load().events
+    if fd >= 0 { let _ = HyprHost.watch_fd(fd, 1 | 16 | 8, HyprHost.news(), 0) }
+}
+
+@export("buds_hypr_watch")
+pub fn hypr_watch() {
+    provide { HyprHost, HyprNet } {
+        let state = hypr_load()
+        if state.events >= 0 { return }
+        state.events = hypr_reach(".socket2.sock")
+        hypr_store(state)
+        hypr_wait()
+    }
+}

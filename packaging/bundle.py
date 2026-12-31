@@ -12,10 +12,17 @@ licenses = dest / "share/licenses"
 lib.mkdir(parents=True, exist_ok=True)
 licenses.mkdir(parents=True, exist_ok=True)
 shutil.copy("LICENSE", licenses / "galaxy-buds-blood.txt")
+# pkg/ui is compiled in. make install-prebuilt already placed wgpu-native, which
+# is available under the Apache License 2.0 or MIT. Ours is a modified build.
+shutil.copy(".build/pkg/LICENSE", licenses / "blood.txt")
+wgpu = Path(".build/deps/wgpu")
+(licenses / "wgpu-native.txt").write_text(
+    "wgpu-native 29.0.1.1, modified: small memory blocks and command buffer batches, Vulkan and WGSL only, C exports limited to renderer calls.\n\n"
+    + (wgpu / "LICENSE.MIT").read_text() + "\n" + (wgpu / "LICENSE.APACHE").read_text())
 
 # GNOME Platform supplies the rest. AppImage leaves the C runtime and
 # driver-facing libraries to the distribution running the application.
-extras = ("liblua", "libgtk4-layer-shell.", "libcrypto.")
+extras = ("liblua", "libwebp.")
 system = ("libc.", "libm.", "libpthread.", "libdl.", "librt.", "ld-linux",
           "libGL", "libEGL", "libvulkan.", "libdrm.", "libgbm.", "libudev.",
           "libgcc_s.", "libstdc++.", "libwayland-", "libX", "libxcb")
@@ -26,7 +33,7 @@ paths = []
 for name, path in re.findall(r"^\s*(\S+) => (/\S+) \(", report, re.M):
     if kind == "flatpak" and not name.startswith(extras):
         continue
-    if "/" in name or name.startswith(system):
+    if "/" in name or name.startswith((*system, "libwgpu_native.")):
         continue
     shutil.copy2(path, lib / name)
     paths.append(path)

@@ -6,26 +6,58 @@
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 #include <stdatomic.h>
+#include <string.h>
+#ifdef __SSE__
+#include <xmmintrin.h>
+#endif
 
+
+#define FUNCTIONS(X) \
+  X(pw_filter_add_port) \
+  X(pw_filter_connect) \
+  X(pw_filter_destroy) \
+  X(pw_filter_get_dsp_buffer) \
+  X(pw_filter_new_simple) \
+  X(pw_init) \
+  X(pw_properties_new) \
+  X(pw_stream_connect) \
+  X(pw_stream_dequeue_buffer) \
+  X(pw_stream_destroy) \
+  X(pw_stream_new_simple) \
+  X(pw_stream_queue_buffer) \
+  X(pw_thread_loop_destroy) \
+  X(pw_thread_loop_get_loop) \
+  X(pw_thread_loop_new) \
+  X(pw_thread_loop_start) \
+  X(pw_thread_loop_stop)
+#define LIBRARY "libpipewire-0.3.so.0"
+#include "optional.h"
 // Binaural rendering of two virtual speakers, following SpatialAudioDspEngine
 // of GalaxyBudsClient: Woodworth delays, head shadow and three early
 // reflections.
-#define DELAY 4096
-typedef struct {
-  float in[2][DELAY], shadow[2][2], yaw;
-  unsigned cursor;
-} Room;
+#include "audio.h"
 static _Atomic float target_yaw, speaker = 0.523599f, ambience = 0.12f;
 
-void buds_render_audio(Room *room, const float *left, size_t nl,
-                       const float *right, size_t nr, float *out_l, size_t ol,
-                       float *out_r, size_t oright, unsigned count, float rate,
-                       float width, float wet, float goal);
 static void render(Room *r, const float *inl, const float *inr, float *outl,
                    float *outr, unsigned n, float rate) {
   buds_render_audio(r, inl, inl ? n : 0, inr, inr ? n : 0, outl, outl ? n : 0,
                     outr, outr ? n : 0, n, rate, atomic_load(&speaker),
                     atomic_load(&ambience), atomic_load(&target_yaw));
+}
+
+// Fading echoes end in numbers so small that the processor needs far longer for them.
+static void flush_tiny_numbers(void) {
+#ifdef __SSE__
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+#endif
+}
+
+static int silent_input(const float *samples, unsigned n) {
+  if (samples)
+    for (unsigned i = 0; i < n; i++)
+      if (samples[i] != 0)
+        return 0;
+  return 1;
 }
 
 static struct pw_thread_loop *loop;
@@ -38,18 +70,35 @@ static void process(void *data, struct spa_io_position *pos) {
   (void)data;
   if (!pos)
     return;
+  flush_tiny_numbers();
   unsigned n = pos->clock.duration;
   float *buf[4];
   for (int i = 0; i < 4; i++)
-    buf[i] = pw_filter_get_dsp_buffer(ports[i], n);
+    buf[i] = api.pw_filter_get_dsp_buffer(ports[i], n);
+  // Once the last echo is over, silence needs no rendering.
+  static unsigned silent;
+  if (silent_input(buf[0], n) && silent_input(buf[1], n)) {
+    if (silent >= 2 * DELAY) {
+      for (int i = 2; i < 4; i++)
+        if (buf[i])
+          memset(buf[i], 0, n * sizeof(float));
+      live.yaw = atomic_load(&target_yaw);
+      return;
+    }
+    silent += n;
+  } else {
+    silent = 0;
+  }
   render(&live, buf[0], buf[1], buf[2], buf[3], n, pos->clock.rate.denom);
 }
 // PipeWire was stopped or restarted. The filter does not come back on its own.
 static void state_changed(void *data, enum pw_filter_state old,
                           enum pw_filter_state state, const char *error) {
   (void)data, (void)old, (void)error;
-  if (state == PW_FILTER_STATE_ERROR || state == PW_FILTER_STATE_UNCONNECTED)
+  if (state == PW_FILTER_STATE_ERROR || state == PW_FILTER_STATE_UNCONNECTED) {
     atomic_store(&filter_lost, 1);
+    buds_wake();
+  }
 }
 static const struct pw_filter_events events = {
     .version = PW_VERSION_FILTER_EVENTS,
@@ -66,10 +115,10 @@ int buds_spatial(int enable) {
   else if (lost)
     recovering = 1;
   if (loop && (!enable || lost)) {
-    pw_thread_loop_stop(loop);
+    api.pw_thread_loop_stop(loop);
     if (filter)
-      pw_filter_destroy(filter);
-    pw_thread_loop_destroy(loop);
+      api.pw_filter_destroy(filter);
+    api.pw_thread_loop_destroy(loop);
     filter = NULL;
     loop = NULL;
     if (!enable)
@@ -82,34 +131,38 @@ int buds_spatial(int enable) {
       return 0;
     retry = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
   }
-  pw_init(NULL, NULL);
-  spatial_apply();
+  if (!available()) return 0;
+  api.pw_init(NULL, NULL);
+  buds_spatial_apply();
   live = (Room){0};
   atomic_store(&filter_lost, 0);
-  loop = pw_thread_loop_new("buds-render", NULL);
+  loop = api.pw_thread_loop_new("buds-render", NULL);
   if (!loop)
     return 0;
-  filter = pw_filter_new_simple(
-      pw_thread_loop_get_loop(loop), "Galaxy Buds Spatial",
-      pw_properties_new(PW_KEY_NODE_NAME, "buds-spatial", PW_KEY_MEDIA_CLASS,
+  // Passive towards the earbuds: they may rest while nothing plays.
+  // Small blocks, so the sound follows the head without delay.
+  filter = api.pw_filter_new_simple(
+      api.pw_thread_loop_get_loop(loop), "Galaxy Buds Spatial",
+      api.pw_properties_new(PW_KEY_NODE_NAME, "buds-spatial", PW_KEY_MEDIA_CLASS,
                         "Audio/Filter", PW_KEY_MEDIA_TYPE, "Audio",
-                        PW_KEY_MEDIA_CATEGORY, "Filter", NULL),
+                        PW_KEY_MEDIA_CATEGORY, "Filter", PW_KEY_NODE_PASSIVE,
+                        "out", PW_KEY_NODE_LATENCY, "512/48000", NULL),
       &events, NULL);
   if (!filter)
     goto fail;
   const char *names[] = {"in_L", "in_R", "out_L", "out_R"};
   for (int i = 0; i < 4; i++) {
-    ports[i] = pw_filter_add_port(
+    ports[i] = api.pw_filter_add_port(
         filter, i < 2 ? PW_DIRECTION_INPUT : PW_DIRECTION_OUTPUT,
         PW_FILTER_PORT_FLAG_MAP_BUFFERS, 1,
-        pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio",
+        api.pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio",
                           PW_KEY_PORT_NAME, names[i], NULL),
         NULL, 0);
     if (!ports[i])
       goto fail;
   }
-  if (pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) < 0 ||
-      pw_thread_loop_start(loop) < 0)
+  if (api.pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, NULL, 0) < 0 ||
+      api.pw_thread_loop_start(loop) < 0)
     goto fail;
   if (recovering) {
     recovering = 0;
@@ -117,9 +170,12 @@ int buds_spatial(int enable) {
   }
   return 1;
 fail:
+  // Without PipeWire every head movement would try again.
+  recovering = 1;
+  retry = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
   if (filter)
-    pw_filter_destroy(filter);
-  pw_thread_loop_destroy(loop);
+    api.pw_filter_destroy(filter);
+  api.pw_thread_loop_destroy(loop);
   loop = NULL;
   filter = NULL;
   return 0;
@@ -135,12 +191,13 @@ static double clock_time;
 double buds_demo_samples(double start, float *left, size_t nl, float *right, size_t nr);
 static void play(void *data) {
   (void)data;
-  struct pw_buffer *b = pw_stream_dequeue_buffer(demo);
+  struct pw_buffer *b = api.pw_stream_dequeue_buffer(demo);
   if (!b)
     return;
   struct spa_data *d = &b->buffer->datas[0];
   float *dst = d->data;
   if (dst) {
+    flush_tiny_numbers();
     unsigned n = d->maxsize / (2 * sizeof(float));
     if (b->requested && b->requested < n)
       n = b->requested;
@@ -159,7 +216,7 @@ static void play(void *data) {
     d->chunk->stride = 2 * sizeof(float);
     d->chunk->size = n * 2 * sizeof(float);
   }
-  pw_stream_queue_buffer(demo, b);
+  api.pw_stream_queue_buffer(demo, b);
 }
 static const struct pw_stream_events demo_events = {
     .version = PW_VERSION_STREAM_EVENTS, .process = play};
@@ -169,25 +226,26 @@ int buds_demo(int enable) {
   if (enable < 0)
     return demo_loop != NULL;
   if (demo_loop && !enable) {
-    pw_thread_loop_stop(demo_loop);
+    api.pw_thread_loop_stop(demo_loop);
     if (demo)
-      pw_stream_destroy(demo);
-    pw_thread_loop_destroy(demo_loop);
+      api.pw_stream_destroy(demo);
+    api.pw_thread_loop_destroy(demo_loop);
     demo = NULL;
     demo_loop = NULL;
   }
   if (!enable || demo_loop)
     return demo_loop != NULL;
-  pw_init(NULL, NULL);
-  spatial_apply();
+  if (!available()) return 0;
+  api.pw_init(NULL, NULL);
+  buds_spatial_apply();
   stage = (Room){0};
   clock_time = 0;
-  demo_loop = pw_thread_loop_new("buds-demo", NULL);
+  demo_loop = api.pw_thread_loop_new("buds-demo", NULL);
   if (!demo_loop)
     return 0;
-  demo = pw_stream_new_simple(
-      pw_thread_loop_get_loop(demo_loop), "Galaxy Buds 360° Demo",
-      pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY,
+  demo = api.pw_stream_new_simple(
+      api.pw_thread_loop_get_loop(demo_loop), "Galaxy Buds 360° Demo",
+      api.pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY,
                         "Playback", PW_KEY_MEDIA_ROLE, "Music", NULL),
       &demo_events, NULL);
   uint8_t space[1024];
@@ -199,16 +257,16 @@ int buds_demo(int enable) {
                                .position = {SPA_AUDIO_CHANNEL_FL,
                                             SPA_AUDIO_CHANNEL_FR}))};
   if (demo &&
-      pw_stream_connect(demo, PW_DIRECTION_OUTPUT, PW_ID_ANY,
+      api.pw_stream_connect(demo, PW_DIRECTION_OUTPUT, PW_ID_ANY,
                         PW_STREAM_FLAG_AUTOCONNECT |
                             PW_STREAM_FLAG_MAP_BUFFERS |
                             PW_STREAM_FLAG_RT_PROCESS,
                         params, 1) >= 0 &&
-      pw_thread_loop_start(demo_loop) >= 0)
+      api.pw_thread_loop_start(demo_loop) >= 0)
     return 1;
   if (demo)
-    pw_stream_destroy(demo);
-  pw_thread_loop_destroy(demo_loop);
+    api.pw_stream_destroy(demo);
+  api.pw_thread_loop_destroy(demo_loop);
   demo = NULL;
   demo_loop = NULL;
   return 0;
@@ -228,13 +286,13 @@ typedef struct {
 } HeadPose;
 static HeadPose tracking;
 void buds_update_pose(HeadPose *pose, int64_t x, int64_t y, int64_t z,
-                      int64_t w, int reset, int osc, int opentrack);
+                      int64_t w, double seconds, int reset, int osc,
+                      int opentrack);
 void buds_spatial_pose(HeadPose *pose) __attribute__((weak));
 void buds_spatial_unpose(HeadPose *pose) __attribute__((weak));
-void buds_spatial_readout(uintptr_t parent, int active) __attribute__((weak));
 static int osc, opentrack, udp = -1;
 
-void spatial_apply(void) {
+void buds_spatial_apply(void) {
   int angle = pref("angle"), room = pref("ambience");
   atomic_store(&speaker, CLAMP(angle, 15, 75) * (float)M_PI / 180);
   atomic_store(&ambience, CLAMP(room, 0, 40) / 100.f);
@@ -251,7 +309,11 @@ void buds_transmit(int port, const void *data, size_t n) {
     sendto(udp, data, n, MSG_NOSIGNAL, (struct sockaddr *)&to, sizeof to);
 }
 void buds_pose(int64_t x, int64_t y, int64_t z, int64_t w, int reset) {
-  buds_update_pose(&tracking, x, y, z, w, reset, osc, opentrack);
+  static gint64 last;
+  gint64 now = g_get_monotonic_time();
+  buds_update_pose(&tracking, x, y, z, w, (now - last) / 1e6, reset, osc,
+                   opentrack);
+  last = now;
   atomic_store(&target_yaw, (float)tracking.yaw);
   if (buds_spatial_pose)
     buds_spatial_pose(&tracking);
@@ -261,8 +323,4 @@ void buds_unpose(void) {
     buds_spatial_unpose(&tracking);
   else
     tracking.centered = 0;
-}
-void buds_readout(uintptr_t parent, int active) {
-  if (buds_spatial_readout)
-    buds_spatial_readout(parent, active);
 }

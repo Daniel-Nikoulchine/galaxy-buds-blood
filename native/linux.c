@@ -6,63 +6,35 @@
 
 // Thin C bridge kept for:
 //   * C callers whose symbol names are not part of package ffi.symbols
-//   * varargs / pointer-to-out-parameter GLib and GTK APIs
+//   * varargs / pointer-to-out-parameter GLib APIs
 //   * embedded device artwork generated into images.h
-// The window, widgets, drawing, dialogs and event logic live in src/window.blood.
+// The window, drawing, dialogs and event logic live in src/pane.blood and src/window.blood.
 
-extern void tools_init(void);
-extern int tools_close_to_tray(void);
-
-extern uintptr_t buds_blood_chevron(void);
-extern uintptr_t buds_blood_embed(void);
-extern void buds_blood_colors(uintptr_t row);
-extern uintptr_t buds_blood_image(int right, int pixels);
-extern void buds_blood_rename(const char *name);
-extern void buds_blood_firmware(const char *path);
-
-GtkWidget *ui_chevron(void) { return (GtkWidget *)buds_blood_chevron(); }
-GtkWidget *ui_embed(void) { return (GtkWidget *)buds_blood_embed(); }
-void bud_colors(GtkWidget *row) { buds_blood_colors((uintptr_t)row); }
-GtkWidget *bud_image(int right, int pixels) {
-  return (GtkWidget *)buds_blood_image(right, pixels);
+// Keep one reference so a simultaneous action and timeout are safe to inspect.
+static gboolean expire(gpointer unused) {
+  (void)unused;
+  return G_SOURCE_REMOVE;
 }
-void rename_open(const char *name) { buds_blood_rename(name); }
-void firmware_chosen(const char *path) { buds_blood_firmware(path); }
+GSource *buds_timer(unsigned interval) {
+  GSource *source = g_timeout_source_new(interval);
+  g_source_set_callback(source, expire, NULL, NULL);
+  g_source_attach(source, NULL);
+  return source;
+}
 
 int buds_pref(const char *key) { return pref(key); }
 void buds_pref_set(const char *key, int value) { pref_set(key, value); }
-void buds_tools_init(void) { tools_init(); }
-int buds_close_to_tray(void) { return tools_close_to_tray(); }
-
-uintptr_t buds_ui_caption(const char *text) {
-  return (uintptr_t)ui_caption(text);
-}
-uintptr_t buds_ui_hint(uintptr_t box, const char *title, const char *text) {
-  return (uintptr_t)ui_hint((GtkWidget *)box, title, text);
-}
-uintptr_t buds_ui_pane(const char *title, int width, int height) {
-  return (uintptr_t)ui_pane(title, width, height);
-}
-uintptr_t buds_ui_line(uintptr_t box, const char *label) {
-  return (uintptr_t)ui_line((GtkWidget *)box, label);
-}
-uintptr_t buds_ui_button(uintptr_t row, const char *label, uintptr_t clicked,
-                         uintptr_t data) {
-  return (uintptr_t)ui_button((GtkWidget *)row, label, (GCallback)clicked,
-                              (gpointer)data);
-}
-uintptr_t buds_ui_choices(const char *joined, size_t n) {
-  g_autofree char *text = g_strndup(joined, n);
-  g_auto(GStrv) items = g_strsplit(text, "\n", -1);
-  return (uintptr_t)ui_choices((const char **)items);
-}
-void buds_accessible_label(uintptr_t widget, const char *label) {
-  gtk_accessible_update_property(GTK_ACCESSIBLE((GtkWidget *)widget),
-                                 GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-}
 
 // Artwork lookup. Device bitmaps stay in images.h; the two line drawings are
 // embedded here only because Blood has no #embed directive.
+int buds_picture_index(int id, int product) {
+  if (id < 0)
+    return (unsigned)product < G_N_ELEMENTS(default_picture) ? default_picture[product] - 1 : -1;
+  unsigned offset = (unsigned)id - FIRST_PICTURE_ID;
+  if (offset >= G_N_ELEMENTS(picture_by_id)) return -1;
+  int i = picture_by_id[offset] - 1;
+  return i >= 0 && pictures[i].model == product ? i : -1;
+}
 int buds_picture_count(void) { return (int)G_N_ELEMENTS(pictures); }
 int buds_picture_id(int i) { return pictures[i].id; }
 int buds_picture_model(int i) { return pictures[i].model; }
@@ -161,4 +133,15 @@ int buds_communicate_finish(uintptr_t child, uintptr_t result, int with_out,
   g_free(stderr_buf);
   g_clear_error(&error);
   return done ? 1 : 0;
+}
+
+int buds_existing_action(const char *action) {
+  g_autoptr(GDBusConnection) bus = (GDBusConnection *)buds_bus_get(G_BUS_TYPE_SESSION, 0, 0);
+  if (!bus)
+    return 0;
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+      bus, "io.github.blood.GalaxyBuds", "/StatusNotifierItem",
+      "io.github.blood.GalaxyBuds", "Action", g_variant_new("(s)", action),
+      G_VARIANT_TYPE_UNIT, G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, NULL, NULL);
+  return reply != NULL;
 }

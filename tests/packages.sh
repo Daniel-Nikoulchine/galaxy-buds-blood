@@ -5,12 +5,20 @@ version=$1
 app=galaxy-buds-blood
 id=io.github.Daniel_Nikoulchine.GalaxyBudsBlood
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# Portal services of the private bus may still be leaving their runtime directory.
+cleanup() {
+    for _ in {1..50}; do
+        if rm -rf --one-file-system "$tmp" 2>/dev/null; then return; fi
+        sleep .1
+    done
+    echo "Could not remove $tmp" >&2
+}
+trap cleanup EXIT
 mkdir -m700 "$tmp/runtime"
 export XDG_RUNTIME_DIR=$tmp/runtime
 export HOME=$tmp FLATPAK_USER_DIR=$tmp/flatpak XDG_DATA_HOME=$tmp/data
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state XDG_CACHE_HOME=$tmp/cache
-export GTK_A11Y=none GDK_DISABLE=gl,vulkan GSK_RENDERER=cairo GDK_BACKEND=x11 XDG_CURRENT_DESKTOP=generic
+export XDG_CURRENT_DESKTOP=generic
 unset WAYLAND_DISPLAY
 (cd dist && sha256sum -c SHA256SUMS)
 expected=$(./buds --demo --status)

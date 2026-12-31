@@ -51,7 +51,6 @@ fn tray_pixel(pixel: u32) -> [u8; 4] {
     result
 }
 
-@export("buds_tray_pixels")
 pub fn tray_pixels(pixels: [u32], mut data: [u8]) {
     for i in 0..std.num.min(pixels.len(), data.len()/4) {
         let pixel = tray_pixel(pixels[i])

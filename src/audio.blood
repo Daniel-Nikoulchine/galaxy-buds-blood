@@ -8,6 +8,13 @@ pub struct AudioRoom {
     shadow: [f32; 4]
     yaw: f32
     cursor: u32
+    cached_rate: f32
+    cached_width: f32
+    cached_yaw: f32
+    cached_whole: [u64; 4]
+    cached_far: [f32; 4]
+    cached_gain: [f32; 4]
+    cached_keep: [f32; 4]
 }
 
 fn wrap_angle(angle: f32) -> f32 {
@@ -22,14 +29,6 @@ fn ear_delay(angle: f32) -> f32 {
     0.0875 / 343.0 * distance
 }
 
-fn delayed_sample(samples: [f32], source: u64, cursor: u64, delay: f32) -> f32 {
-    let whole = delay.to_u64()
-    let mix = delay - whole.to_f32()
-    let index = cursor + 4096 - (whole % 4096)
-    let offset = source * 4096
-    (1.0 - mix)*samples[offset + index % 4096] + mix*samples[offset + (index - 1) % 4096]
-}
-
 // Linear up to 0.8, then a smooth bend towards 1. The original jumps down to
 // 0.63 right above full scale, which is audible on loud passages.
 fn soft_clip(x: f32) -> f32 {
@@ -40,93 +39,175 @@ fn soft_clip(x: f32) -> f32 {
     if x < 0.0 { -bent } else { bent }
 }
 
+// Whole samples of a delay and the shares of the two samples around it.
+@derive(Copy)
+struct Tap { whole: u64 = 0, near: f32 = 1.0, far: f32 = 0.0 }
+
+fn tap(delay: f32) -> Tap {
+    let whole = delay.to_u64()
+    let far = delay - whole.to_f32()
+    Tap { whole: whole & 4095, near: 1.0 - far, far }
+}
+
+fn Tap.read(t: Tap, samples: [f32; 8192], source: u64, cursor: u64) -> f32 {
+    let index = cursor + 4096 - t.whole
+    let offset = source << 12
+    t.near*samples[offset | (index & 4095)] + t.far*samples[offset | ((index - 1) & 4095)]
+}
+
 @export("buds_render_audio")
 pub fn render_audio(mut room: AudioRoom, left: [f32], right: [f32], mut out_l: [f32], mut out_r: [f32],
                     count: u32, rate: f32, width: f32, wet: f32, goal: f32) {
     if rate <= 0.0 { return }
     let scale = rate / 44100.0
-    let delay: [f32; 4] = [0.0; 4]
+    let pi: f32 = 3.141592653589793
+    let first = tap(160.0*scale)
+    let second = tap(360.0*scale)
+    let third = tap(660.0*scale)
+    let dry = 1.0 - 0.35*wet
+    let total = count.to_u64()
+    let cursor = room.cursor.to_u64()
+    let start: u64 = 0
+    let taps: [Tap; 4] = [Tap {}; 4]
     let gain: [f32; 4] = [0.0; 4]
     let keep: [f32; 4] = [0.0; 4]
-    let pi: f32 = 3.141592653589793
-    for j in 0..count.to_u64() {
-        // Recompute speaker geometry every 16 frames.
-        if j % 16 == 0 {
-            room.yaw += wrap_angle(goal - room.yaw)*0.077
-            for source in 0..2 {
-                let position = if source == 0 { -width } else { width }
-                let angle = wrap_angle(position - room.yaw)
-                let pan = std.f32.sin(angle)
-                let turn = (pan + 1.0)*pi/4.0
-                for ear in 0..2 {
-                    let k = source*2 + ear
-                    let side = if ear == 0 { 1.0 } else { -1.0 }
-                    delay[k] = ear_delay(angle + side*pi/2.0)*rate
-                    gain[k] = if ear == 0 { std.f32.cos(turn) } else { std.f32.sin(turn) }
-                    let shade = std.num.clamp(side*pan, 0.0, 1.0)
-                    let cutoff = 20000.0*std.f32.pow(0.09, shade)
-                    keep[k] = std.num.min(0.98, std.f32.exp(-2.0*pi*cutoff/rate))
-                }
-            }
+    let take: [f32; 4] = [0.0; 4]
+    let cached = room.cached_rate == rate && room.cached_width == width && room.cached_yaw == room.yaw
+    if cached {
+        for k in 0..4 {
+            let far = room.cached_far[k]
+            taps[k] = Tap { whole: room.cached_whole[k], near: 1.0 - far, far }
+            gain[k] = room.cached_gain[k]
+            keep[k] = room.cached_keep[k]
+            take[k] = 1.0 - keep[k]
         }
-        let cursor = room.cursor.to_u64()
-        room.samples[cursor] = if j < left.len() { left[j] } else { 0.0 }
-        room.samples[4096 + cursor] = if j < right.len() { right[j] } else { 0.0 }
-        for ear in 0..2 {
-            let direct: f32 = 0.0
-            for source in 0..2 {
-                let k = source*2 + ear
-                let sample = delayed_sample(room.samples, source, cursor, delay[k])
-                room.shadow[k] = (1.0 - keep[k])*sample + keep[k]*room.shadow[k]
-                direct += room.shadow[k]*gain[k]
-            }
-            let reflected = 0.5*delayed_sample(room.samples, 1-ear, cursor, 160.0*scale)
-                + 0.35*delayed_sample(room.samples, ear, cursor, 360.0*scale)
-                + 0.25*delayed_sample(room.samples, 1-ear, cursor, 660.0*scale)
-            let value = soft_clip(direct*(1.0 - 0.35*wet) + reflected*2.5*wet)
-            if ear == 0 && j < out_l.len() { out_l[j] = value }
-            if ear == 1 && j < out_r.len() { out_r[j] = value }
-        }
-        room.cursor = (room.cursor + 1) % 4096
     }
+    while start < total {
+        // Recompute speaker geometry every 16 frames, unless the head keeps still.
+        let before = room.yaw
+        room.yaw += wrap_angle(goal - room.yaw)*0.077
+        let still = (cached || start != 0) && room.yaw == before
+        for source in 0..2 {
+            if still { break }
+            let position = if source == 0 { -width } else { width }
+            let angle = wrap_angle(position - room.yaw)
+            let pan = std.f32.sin(angle)
+            let turn = (pan + 1.0)*pi/4.0
+            for ear in 0..2 {
+                let k = source*2 + ear
+                let side = if ear == 0 { 1.0 } else { -1.0 }
+                taps[k] = tap(ear_delay(angle + side*pi/2.0)*rate)
+                gain[k] = if ear == 0 { std.f32.cos(turn) } else { std.f32.sin(turn) }
+                let shade = std.num.clamp(side*pan, 0.0, 1.0)
+                let cutoff = 20000.0*std.f32.pow(0.09, shade)
+                keep[k] = std.num.min(0.98, std.f32.exp(-2.0*pi*cutoff/rate))
+                take[k] = 1.0 - keep[k]
+            }
+        }
+        let shadow = room.shadow
+        let end = std.num.min(start + 16, total)
+        for j in start..end {
+            room.samples[cursor & 4095] = if j < left.len() { left[j] } else { 0.0 }
+            room.samples[4096 | (cursor & 4095)] = if j < right.len() { right[j] } else { 0.0 }
+            for k in 0..4 { shadow[k] = take[k]*taps[k].read(room.samples, k >> 1, cursor) + keep[k]*shadow[k] }
+            for ear in 0..2 {
+                let direct = shadow[ear]*gain[ear] + shadow[2 + ear]*gain[2 + ear]
+                let reflected = if wet == 0.0 { 0.0 } else {
+                    0.5*first.read(room.samples, 1-ear, cursor)
+                    + 0.35*second.read(room.samples, ear, cursor)
+                    + 0.25*third.read(room.samples, 1-ear, cursor)
+                }
+                let value = soft_clip(direct*dry + reflected*2.5*wet)
+                if ear == 0 { if j < out_l.len() { out_l[j] = value } }
+                else if j < out_r.len() { out_r[j] = value }
+            }
+            cursor = (cursor + 1) & 4095
+        }
+        room.shadow = shadow
+        start = end
+    }
+    if total != 0 && (!cached || room.cached_yaw != room.yaw) {
+        room.cached_rate = rate
+        room.cached_width = width
+        room.cached_yaw = room.yaw
+        for k in 0..4 {
+            room.cached_whole[k] = taps[k].whole
+            room.cached_far[k] = taps[k].far
+            room.cached_gain[k] = gain[k]
+            room.cached_keep[k] = keep[k]
+        }
+    }
+    room.cursor = cursor.to_u32()
 }
 
-// Preserve the built-in demo's four chords and stereo chimes.
-fn demo_sample(t: f64) -> (f32, f32) {
+// A sine that moves on by a fixed angle per sample.
+@derive(Copy)
+struct Tone { sin: f64 = 0.0, cos: f64 = 1.0, step_sin: f64 = 0.0, step_cos: f64 = 1.0 }
+
+fn tone(frequency: f64, time: f64) -> Tone {
+    let speed = 6.283185307179586*frequency
+    let step = speed/48000.0
+    Tone { sin: std.f64.sin(speed*time), cos: std.f64.cos(speed*time), step_sin: std.f64.sin(step), step_cos: std.f64.cos(step) }
+}
+
+fn Tone.next(mut t: Tone) {
+    let sin = t.sin*t.step_cos + t.cos*t.step_sin
+    t.cos = t.cos*t.step_cos - t.sin*t.step_sin
+    t.sin = sin
+}
+
+// Preserve the built-in demo's four chords and stereo chimes. Everything is
+// constant within a quarter of a second, the length of one chime.
+@export("buds_demo_samples")
+pub fn demo_samples(start: f64, mut left: [f32], mut right: [f32]) -> f64 {
     let chords: [[f64; 4]; 4] = [
         [261.63, 329.63, 392.00, 493.88],
         [220.00, 261.63, 329.63, 392.00],
         [174.61, 220.00, 261.63, 329.63],
         [196.00, 261.63, 293.66, 392.00]
     ]
-    let c = chords[(t/4.0).to_u64() % 4]
-    let tau = 6.283185307179586
-    let w = tau*t
-    let bass = std.f64.sin(w*c[0]/2.0)*0.4
-    let l = (std.f64.sin(w*c[0])*0.6 + std.f64.sin(w*c[2])*0.5 + bass)*0.22
-    let r = (std.f64.sin(w*c[1])*0.6 + std.f64.sin(w*c[3])*0.5 + bass)*0.22
-    let note = (t*4.0).to_u64() % 4
-    let phase = t*4.0 - std.f64.floor(t*4.0)
-    let chime = (std.f64.sin(2.0*w*c[note]) + 0.35*std.f64.sin(4.0*w*c[note]))*std.f64.exp(-5.0*phase)*0.18
-    l += chime * (if note % 2 == 1 { 0.15 } else { 0.85 })
-    r += chime * (if note % 2 == 1 { 0.85 } else { 0.15 })
-    let ping = t - 2.0*std.f64.floor(t/2.0)
-    if ping < 0.6 {
-        let p = std.f64.sin(tau*c[2]*3.0*ping)*std.f64.exp(-6.0*ping)*0.06
-        l += p
-        r += p
-    }
-    (l.to_f32(), r.to_f32())
-}
-
-@export("buds_demo_samples")
-pub fn demo_samples(start: f64, mut left: [f32], mut right: [f32]) -> f64 {
     let time = start
-    for i in 0..std.num.min(left.len(), right.len()) {
-        let pair = demo_sample(time)
-        left[i] = pair.0
-        right[i] = pair.1
-        time += 1.0/48000.0
+    let count = std.num.min(left.len(), right.len())
+    let i: u64 = 0
+    while i < count {
+        let quarter = (time*4.0).to_u64()
+        let c = chords[(quarter/16) % 4]
+        let note = quarter % 4
+        let low = tone(c[0]/2.0, time)
+        let tones: [Tone; 3] = [tone(c[1], time), tone(c[2], time), tone(c[3], time)]
+        let near: f64 = if note % 2 == 1 { 0.15 } else { 0.85 }
+        let far = 1.0 - near
+        let fade = 0.18*std.f64.exp(-5.0*(time*4.0 - quarter.to_f64()))
+        let fading = std.f64.exp(-20.0/48000.0)
+        let since = time - 2.0*std.f64.floor(time/2.0)
+        let ping = tone(c[2]*3.0, since)
+        let ringing = 0.06*std.f64.exp(-6.0*since)
+        let calming = std.f64.exp(-6.0/48000.0)
+        while i < count && (time*4.0).to_u64() == quarter {
+            // Double angles give the octaves of a tone.
+            let root = 2.0*low.sin*low.cos
+            let sin = if note == 0 { root } else { tones[note - 1].sin }
+            let cos = if note == 0 { 1.0 - 2.0*low.sin*low.sin } else { tones[note - 1].cos }
+            let high = 2.0*sin*cos
+            let chime = (high + 0.7*high*(1.0 - 2.0*sin*sin))*fade
+            let bass = low.sin*0.4
+            let l = (root*0.6 + tones[1].sin*0.5 + bass)*0.22 + chime*near
+            let r = (tones[0].sin*0.6 + tones[2].sin*0.5 + bass)*0.22 + chime*far
+            if since < 0.6 {
+                l += ping.sin*ringing
+                r += ping.sin*ringing
+                ping.next()
+                ringing *= calming
+            }
+            left[i] = l.to_f32()
+            right[i] = r.to_f32()
+            low.next()
+            for k in 0..3 { tones[k].next() }
+            fade *= fading
+            since += 1.0/48000.0
+            time += 1.0/48000.0
+            i += 1
+        }
     }
     time
 }
@@ -145,8 +226,31 @@ test "delay line interpolates across the ring boundary without crossing channels
     let samples: [f32; 8192] = [0.0; 8192]
     samples[4095] = 0.5
     samples[4096] = 0.125
-    assert delayed_sample(samples, 0, 0, 0.5) == 0.25
-    assert delayed_sample(samples, 1, 0, 0.0) == 0.125
+    assert tap(0.5).read(samples, 0, 0) == 0.25
+    assert tap(0.0).read(samples, 1, 0) == 0.125
+}
+
+test "the far ear hears a source later, most of all from the side" {
+    let quarter: f32 = 1.57079632679
     assert ear_delay(0.0) == 0.0
-    assert demo_sample(0.0).0 == 0.0
+    // Half a head width for sound from the side, more once it bends around the back.
+    assert std.f32.abs(ear_delay(quarter) - 0.000255) < 0.000001
+    assert std.f32.abs(ear_delay(-quarter) - ear_delay(quarter)) < 0.000001
+    assert ear_delay(0.5) < ear_delay(1.0) && ear_delay(1.0) < ear_delay(quarter)
+    assert ear_delay(quarter) < ear_delay(2.5)
+}
+
+test "the demo is audible on both channels and never clips" {
+    let left: [f32; 4800] = [0.0; 4800]
+    let right: [f32; 4800] = [0.0; 4800]
+    let end = demo_samples(1.0, mut left, mut right)
+    assert end > 1.0999 && end < 1.1001
+    let loud_left: f32 = 0.0
+    let loud_right: f32 = 0.0
+    for i in 0..4800 {
+        loud_left = std.num.max(loud_left, std.f32.abs(left[i]))
+        loud_right = std.num.max(loud_right, std.f32.abs(right[i]))
+    }
+    assert loud_left > 0.1 && loud_left <= 1.0
+    assert loud_right > 0.1 && loud_right <= 1.0
 }

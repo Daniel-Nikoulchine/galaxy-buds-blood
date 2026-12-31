@@ -227,7 +227,6 @@ fn write_c_text(text: str, mut out: [u8]) -> bool {
     true
 }
 
-@export("buds_parse_message")
 pub fn parse_message(key: [u8], payload: [u8], mut out: [u8]) -> i32 {
     let id = message_number(std.text.from_utf8_lossy(key))
     if id < 0 { return -1 }
@@ -264,7 +263,6 @@ fn packet_line(outgoing: bool, id: i32, data: [u8]) -> str {
     line
 }
 
-@export("buds_monitor_line")
 pub fn monitor_line(outgoing: i32, id: i32, data: [u8], mut out: [u8]) -> i32 {
     if write_c_text(packet_line(outgoing != 0, id, data), mut out) { 1 } else { 0 }
 }

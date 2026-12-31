@@ -80,6 +80,8 @@ fn Status.ack(mut s: Status, id: u8, p: [u8]) {
     if p.is_empty() { return }
     let value = p[0]
     match id {
+        // Buds On also report the assignment as option 5 of message 26.
+        26 if s.model == .On && p.len() == 4 && value == 5 && p[1] <= 1 => s.automatic = p[1],
         27 => s.automatic = value,
         72 => s.clear_call = value,
         73 if p.len() == 3 => { s.response = value; s.reduction = p[1] },
@@ -157,6 +159,49 @@ test "model specific commands and gesture flags round trip" {
     s.actions = 0x21
     let hold = hold_command(s, true, 3)
     assert hold.data[0] == 3 && hold.data[1] == 3
+}
+
+test "acknowledged options change their own field only" {
+    let s = Status { model: .Two, revision: 10 }
+    let expected = s
+    s.ack(139, [1])
+    expected.sidetone = 1
+    assert s == expected
+    s.ack(149, [0])
+    expected.edge = 0
+    assert s == expected
+    s.ack(108, [1])
+    expected.pause = 1
+    assert s == expected
+    s.ack(151, [1])
+    expected.voice = 1
+    assert s == expected
+    s.ack(143, [16])
+    expected.balance = 16
+    assert s == expected
+    // These two are reported the other way round.
+    s.ack(110, [1])
+    expected.calls = 0
+    assert s == expected
+    s.ack(175, [1])
+    expected.seamless = 0
+    assert s == expected
+}
+
+test "ambient volume limits follow the model and the loud option" {
+    let limits: Vec<(Model, u8)> = [(.Buds, 4), (.FourPro, 4), (.Pro, 3), (.Two, 2), (.Live, 0), (.On, 0)]
+    for entry in limits {
+        assert ambient_limit(Status { model: entry.0 }) == entry.1
+        assert ambient_limit(Status { model: entry.0, loud: 1 }) == entry.1 + 1
+    }
+}
+
+test "the first Galaxy Buds switch the equalizer off with a flag" {
+    let off = eq_command(.Buds, 0)
+    assert off.data == [0, 5]
+    let s = Status { model: .Buds, eq: 3 }
+    s.ack(off.id, off.data)
+    assert s.eq == 0
 }
 
 test "basic status preserves settings and truncation is ignored" {

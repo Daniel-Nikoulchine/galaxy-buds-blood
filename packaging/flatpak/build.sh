@@ -3,10 +3,12 @@ set -euo pipefail
 version=$1
 app=galaxy-buds-blood
 id=io.github.Daniel_Nikoulchine.GalaxyBudsBlood
-dir=.build/flatpak
+mkdir -p .build
+stage=$(mktemp -d .build/flatpak.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+dir=$stage/flatpak
 root=$dir/files
 mkdir -p dist .build
-rm -rf "$dir"
 # We stage an already compiled application. No compiler SDK is required.
 flatpak build-init "$dir" "$id" org.gnome.Platform org.gnome.Platform 51
 make install-prebuilt DESTDIR="$PWD/$root" PREFIX=
@@ -26,6 +28,6 @@ flatpak build-finish --command="$app" --share=ipc --share=network \
     --own-name=io.github.blood.GalaxyBuds --own-name=me.timschneeberger.GalaxyBudsClient \
     --talk-name=org.kde.StatusNotifierWatcher --talk-name=org.freedesktop.Notifications \
     '--talk-name=org.mpris.MediaPlayer2.*' "$dir"
-flatpak build-export .build/flatpak-repo "$dir" stable
+flatpak build-export "$stage/repo" "$dir" stable
 flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
-    .build/flatpak-repo "dist/$app-$version-x86_64.flatpak" "$id" stable
+    "$stage/repo" "dist/$app-$version-x86_64.flatpak" "$id" stable

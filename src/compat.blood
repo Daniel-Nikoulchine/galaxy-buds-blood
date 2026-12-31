@@ -56,23 +56,20 @@ const COMPAT_DEVICE_PROPERTIES: [str; 19] = [
     "AmbientSoundVolumeMax",
 ]
 
-@repr(C) @derive(Copy)
+@derive(Copy)
 struct CompatState {
-    bus: u64
-    node: u64
-    state: u64
-    waiting: u64
-    owner: u64
-    wanted_noise: i32
-    wanted_volume: i32
-    limit: u32
+    bus: u64 = 0
+    node: u64 = 0
+    state: u64 = 0
+    waiting: u64 = 0
+    owner: u32 = 0
+    wanted_noise: i32 = 0
+    wanted_volume: i32 = 0
+    limit: u32 = 0
     // Values of the last announcement, as a{sv}.
-    last: u64
-}
-
-@repr(C) @derive(Copy)
-struct CompatAddress {
-    bytes: [u8; 24]
+    last: u64 = 0
+    // Status nobody has asked for yet, while the interface is switched off.
+    unread: u64 = 0
 }
 
 // The leading ints of Levels in native/app.h; name[96] follows at byte 20.
@@ -85,18 +82,18 @@ struct CompatHostLevels {
     charging: i32
 }
 
+// GVariantBuilder and GDBusInterfaceVTable, also used by desktop_dbus.blood.
 @repr(C)
-struct CompatVariantBuilder {
-    words: [u64; 16]
+struct VariantBuilder {
+    words: [u64; 16] = [0; 16]
 }
 
-
 @repr(C)
-struct CompatVTable {
+struct BusVTable {
     method_call: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> ()>
     get_property: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>) -> std.ffi.Ptr<u8>>
-    set_property: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> i32>
-    padding: [u64; 8]
+    // set_property, which no property here needs, and the reserved fields.
+    rest: [u64; 9] = [0; 9]
 }
 
 extern service CompatHost {
@@ -109,10 +106,8 @@ extern service CompatHost {
 }
 
 extern service CompatFfi {
-    @c_symbol("buds_compat_state")
-    fn state() -> std.ffi.MutPtr<CompatState>;
-    @c_symbol("buds_compat_address")
-    fn address_state() -> std.ffi.MutPtr<CompatAddress>;
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
 
     fn json_parser_new() -> std.ffi.Ptr<u8> = "json_parser_new"
     fn json_parser_load_from_data(parser: std.ffi.Ptr<u8>, data: std.ffi.CStr, length: i64, error: Option<std.ffi.Ptr<u8>>) -> i32 = "json_parser_load_from_data"
@@ -127,6 +122,9 @@ extern service CompatFfi {
     fn json_object_ref(object: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "json_object_ref"
     fn json_object_unref(object: std.ffi.Ptr<u8>) = "json_object_unref"
     fn g_object_unref(object: std.ffi.Ptr<u8>) = "g_object_unref"
+    fn g_strdup(text: std.ffi.CStr) -> u64 = "g_strdup"
+    fn g_strdup_raw(text: u64) -> std.ffi.CStr = "g_strdup"
+    fn g_free(pointer: u64) = "g_free"
 
     fn g_variant_new_string(string: std.ffi.CStr) -> std.ffi.Ptr<u8> = "g_variant_new_string"
     fn g_variant_new_int32(value: i32) -> std.ffi.Ptr<u8> = "g_variant_new_int32"
@@ -134,10 +132,10 @@ extern service CompatFfi {
     fn g_variant_new_variant(value: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "g_variant_new_variant"
     fn g_variant_new_dict_entry(key: std.ffi.Ptr<u8>, value: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "g_variant_new_dict_entry"
     fn g_variant_new_tuple(@ptr children: [std.ffi.Ptr<u8>], n_children: std.ffi.CSize) -> std.ffi.Ptr<u8> = "g_variant_new_tuple"
-    fn g_variant_builder_init(mut builder: CompatVariantBuilder, variant_type: std.ffi.CStr) = "g_variant_builder_init"
-    fn g_variant_builder_add_value(mut builder: CompatVariantBuilder, value: std.ffi.Ptr<u8>) = "g_variant_builder_add_value"
-    fn g_variant_builder_end(mut builder: CompatVariantBuilder) -> std.ffi.Ptr<u8> = "g_variant_builder_end"
-    fn g_variant_builder_clear(mut builder: CompatVariantBuilder) = "g_variant_builder_clear"
+    fn g_variant_builder_init(mut builder: VariantBuilder, variant_type: std.ffi.CStr) = "g_variant_builder_init"
+    fn g_variant_builder_add_value(mut builder: VariantBuilder, value: std.ffi.Ptr<u8>) = "g_variant_builder_add_value"
+    fn g_variant_builder_end(mut builder: VariantBuilder) -> std.ffi.Ptr<u8> = "g_variant_builder_end"
+    fn g_variant_builder_clear(mut builder: VariantBuilder) = "g_variant_builder_clear"
     fn g_variant_ref_sink(value: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "g_variant_ref_sink"
     fn g_variant_unref(value: std.ffi.Ptr<u8>) = "g_variant_unref"
     fn g_variant_lookup_value(dict: std.ffi.Ptr<u8>, key: std.ffi.CStr, expected: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_variant_lookup_value"
@@ -148,7 +146,7 @@ extern service CompatFfi {
 
     fn g_dbus_node_info_new_for_xml(xml_data: std.ffi.CStr, error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_dbus_node_info_new_for_xml"
     fn g_dbus_node_info_lookup_interface(info: std.ffi.Ptr<u8>, interface_name: std.ffi.CStr) -> Option<std.ffi.Ptr<u8>> = "g_dbus_node_info_lookup_interface"
-    fn g_dbus_connection_register_object(connection: std.ffi.Ptr<u8>, object_path: std.ffi.CStr, interface_info: std.ffi.Ptr<u8>, vtable: CompatVTable, user_data: Option<std.ffi.Ptr<u8>>, user_data_free_func: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>, error: Option<std.ffi.Ptr<u8>>) -> u32 = "g_dbus_connection_register_object"
+    fn g_dbus_connection_register_object(connection: std.ffi.Ptr<u8>, object_path: std.ffi.CStr, interface_info: std.ffi.Ptr<u8>, vtable: BusVTable, user_data: Option<std.ffi.Ptr<u8>>, user_data_free_func: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>, error: Option<std.ffi.Ptr<u8>>) -> u32 = "g_dbus_connection_register_object"
     fn g_dbus_method_invocation_return_value(invocation: std.ffi.Ptr<u8>, parameters: Option<std.ffi.Ptr<u8>>) = "g_dbus_method_invocation_return_value"
     fn g_dbus_method_invocation_return_dbus_error(invocation: std.ffi.Ptr<u8>, error_name: std.ffi.CStr, error_message: std.ffi.CStr) = "g_dbus_method_invocation_return_dbus_error"
     fn g_dbus_connection_emit_signal(connection: std.ffi.Ptr<u8>, destination_bus_name: Option<std.ffi.CStr>, object_path: std.ffi.CStr, interface_name: std.ffi.CStr, signal_name: std.ffi.CStr, parameters: Option<std.ffi.Ptr<u8>>, error: Option<std.ffi.Ptr<u8>>) -> i32 = "g_dbus_connection_emit_signal"
@@ -184,20 +182,13 @@ priv fn compat_cstr_bytes(bytes: [u8]) -> std.ffi.CStr needs { std.mem.Arena } {
     std.ffi.CStr.from_bytes(bytes[0..end]) ?? c""
 }
 
-priv fn compat_load_state() -> CompatState needs { CompatFfi, std.Unsafe } {
-    CompatFfi.state().read()
+priv fn compat_load_state() -> CompatState needs { CompatFfi } {
+    let handle = CompatFfi.store_get(c"compat")
+    if handle == 0 { CompatState {} } else { std.hot.with_box(handle, { state: CompatState => state }) }
 }
 
-priv fn compat_store_state(move value: CompatState) needs { CompatFfi, std.Unsafe } {
-    CompatFfi.state().write(move value)
-}
-
-priv fn compat_load_address() -> CompatAddress needs { CompatFfi, std.Unsafe } {
-    CompatFfi.address_state().read()
-}
-
-priv fn compat_store_address(move value: CompatAddress) needs { CompatFfi, std.Unsafe } {
-    CompatFfi.address_state().write(move value)
+priv fn compat_store_state(value: CompatState) needs { CompatFfi } {
+    CompatFfi.store_set(c"compat", held_set(CompatFfi.store_get(c"compat"), value))
 }
 
 priv fn compat_ascii_lower(c: u8) -> u8 {
@@ -283,7 +274,7 @@ priv fn compat_reading(key: std.ffi.CStr, unit: str) -> f64 needs { CompatFfi, C
         let part = raw[from..to]
         if part.contains(unit) {
             let dotted = compat_ascii_trim(part).replace(",", ".")
-            return CompatFfi.g_ascii_strtod(compat_cstr(dotted), Option<std.ffi.Ptr<u8>>.None)
+            return CompatFfi.g_ascii_strtod(compat_cstr(dotted), .None)
         }
         if part_index == 2 || to == bytes.len() { break }
         from = to + sep.len()
@@ -294,7 +285,7 @@ priv fn compat_reading(key: std.ffi.CStr, unit: str) -> f64 needs { CompatFfi, C
 
 priv fn compat_value(name: str) -> std.ffi.Ptr<u8> needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
     if name == "AppVersion" {
-        return CompatFfi.g_variant_new_string(c"0.6.1")
+        return CompatFfi.g_variant_new_string(c"0.7.0")
     }
     let st = compat_load_state()
     if name == "Name" {
@@ -314,8 +305,9 @@ priv fn compat_value(name: str) -> std.ffi.Ptr<u8> needs { CompatFfi, CompatHost
     }
     if name == "Address" {
         if st.state == 0 { return CompatFfi.g_variant_new_string(c"") }
-        let address = compat_load_address()
-        return CompatFfi.g_variant_new_string(compat_cstr_bytes(address.bytes))
+        let handle = CompatFfi.store_get(c"compat_address")
+        let address = if handle == 0 { "" } else { std.hot.with_box(handle, { address: str => address.clone() }) }
+        return CompatFfi.g_variant_new_string(compat_cstr(address))
     }
     if name == "Model" {
         if st.state == 0 { return CompatFfi.g_variant_new_string(c"NULL") }
@@ -369,21 +361,21 @@ priv fn compat_answer(error: Option<std.ffi.CStr>, message: Option<std.ffi.CStr>
     st.wanted_volume = -1
     let call = st.waiting
     st.waiting = 0
-    compat_store_state(move st)
+    compat_store_state(st)
     if call == 0 { return }
     let invocation = compat_ptr_from(call)
     if error is .Some(name) {
         CompatFfi.g_dbus_method_invocation_return_dbus_error(invocation, name, message ?? c"")
     } else {
-        CompatFfi.g_dbus_method_invocation_return_value(invocation, Option<std.ffi.Ptr<u8>>.None)
+        CompatFfi.g_dbus_method_invocation_return_value(invocation, .None)
     }
 }
 
 priv fn compat_await(call: std.ffi.Ptr<u8>, event: i32) needs { CompatFfi, CompatHost, std.Unsafe } {
     let st = compat_load_state()
     st.waiting = call.raw()
-    st.limit = CompatFfi.g_timeout_add(5000u32, CompatFfi.expired_sym(), Option<std.ffi.Ptr<u8>>.None)
-    compat_store_state(move st)
+    st.limit = CompatFfi.g_timeout_add(5000u32, CompatFfi.expired_sym(), .None)
+    compat_store_state(st)
     CompatHost.event(event)
 }
 
@@ -416,6 +408,7 @@ pub fn compat_property(
     _data: Option<std.ffi.Ptr<u8>>,
 ) -> std.ffi.Ptr<u8> {
     provide { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
+        compat_catch_up()
         compat_value(compat_cstr_str(name))
     }
 }
@@ -425,10 +418,10 @@ pub fn compat_expired(_data: Option<std.ffi.Ptr<u8>>) -> i32 {
     provide { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
         let st = compat_load_state()
         st.limit = 0
-        compat_store_state(move st)
+        compat_store_state(st)
         compat_answer(
-            Option<std.ffi.CStr>.Some(c"me.timschneeberger.GalaxyBudsClient.Timeout"),
-            Option<std.ffi.CStr>.Some(c"The device did not acknowledge the change"),
+            .Some(c"me.timschneeberger.GalaxyBudsClient.Timeout"),
+            .Some(c"The device did not acknowledge the change"),
         )
         0
     }
@@ -447,8 +440,9 @@ pub fn compat_method(
 ) {
     provide { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
         let method_name = compat_cstr_str(name)
+        compat_catch_up()
         if method_name == "ListActions" {
-            let builder = CompatVariantBuilder { words: [0u64; 16] }
+            let builder = VariantBuilder {}
             CompatFfi.g_variant_builder_init(mut builder, c"a{ss}")
             for event in COMPAT_EVENTS {
                 let key = CompatFfi.g_variant_new_string(compat_cstr(event.name))
@@ -459,12 +453,12 @@ pub fn compat_method(
             let array = CompatFfi.g_variant_builder_end(mut builder)
             let children: [std.ffi.Ptr<u8>; 1] = [array]
             let tuple = CompatFfi.g_variant_new_tuple(children, std.ffi.CSize.from_u64(1))
-            CompatFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.Some(tuple))
+            CompatFfi.g_dbus_method_invocation_return_value(call, .Some(tuple))
             return
         }
         if method_name == "Activate" || method_name == "ShowBatteryPopup" {
             CompatHost.event(if method_name == "Activate" { -2 } else { -18 })
-            CompatFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.None)
+            CompatFfi.g_dbus_method_invocation_return_value(call, .None)
             return
         }
         if method_name == "ExecuteAction" {
@@ -478,7 +472,7 @@ pub fn compat_method(
                     } else {
                         CompatHost.media(compat_cstr(event.name))
                     }
-                    CompatFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.None)
+                    CompatFfi.g_dbus_method_invocation_return_value(call, .None)
                     return
                 }
             }
@@ -503,12 +497,12 @@ pub fn compat_method(
                 let mask: i32 = (1u32 << i.to_u32()).to_i32()
                 if compat_ascii_case_eq(mode, compat_noise_name(ii)) && modes > 0 && (modes & mask) != 0 {
                     if compat_integer(c"noise_mode") == ii {
-                        CompatFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.None)
+                        CompatFfi.g_dbus_method_invocation_return_value(call, .None)
                         return
                     }
                     let pending = compat_load_state()
                     pending.wanted_noise = ii
-                    compat_store_state(move pending)
+                    compat_store_state(pending)
                     compat_await(call, -30 - ii)
                     return
                 }
@@ -520,18 +514,18 @@ pub fn compat_method(
         if volume < 0 || volume > compat_integer(c"ambient_max") {
             compat_refuse(call, c"Ambient sound volume out of range")
         } else if compat_integer(c"ambient") == volume {
-            CompatFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.None)
+            CompatFfi.g_dbus_method_invocation_return_value(call, .None)
         } else {
             let pending = compat_load_state()
             pending.wanted_volume = volume
-            compat_store_state(move pending)
+            compat_store_state(pending)
             compat_await(call, -40 - volume)
         }
     }
 }
 
 priv fn compat_snapshot() -> std.ffi.Ptr<u8> needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
-    let builder = CompatVariantBuilder { words: [0u64; 16] }
+    let builder = VariantBuilder {}
     CompatFfi.g_variant_builder_init(mut builder, c"a{sv}")
     for property_name in COMPAT_DEVICE_PROPERTIES {
         let key = CompatFfi.g_variant_new_string(compat_cstr(property_name))
@@ -544,13 +538,38 @@ priv fn compat_snapshot() -> std.ffi.Ptr<u8> needs { CompatFfi, CompatHost, std.
 priv fn compat_update_impl(json: Option<std.ffi.CStr>) needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
     let st = compat_load_state()
     if st.node == 0 { return }
+    if st.owner == 0 && st.waiting == 0 && CompatHost.pref(c"compat") == 0 {
+        if st.unread != 0 { CompatFfi.g_free(st.unread) }
+        st.unread = if json is .Some(text) { CompatFfi.g_strdup(text) } else { 0 }
+        compat_store_state(st)
+        return
+    }
+    if st.unread != 0 { CompatFfi.g_free(st.unread); st.unread = 0; compat_store_state(st) }
+    compat_read(json)
+}
+
+// Takes over the status that came while the interface was switched off.
+priv fn compat_catch_up() needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
+    let st = compat_load_state()
+    if st.unread == 0 { return }
+    let text = st.unread
+    st.unread = 0
+    compat_store_state(st)
+    let copy = CompatFfi.g_strdup_raw(text)
+    CompatFfi.g_free(text)
+    compat_read(.Some(copy))
+    CompatFfi.g_free(copy.as_ptr())
+}
+
+priv fn compat_read(json: Option<std.ffi.CStr>) needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
+    let st = compat_load_state()
     if st.state != 0 {
         CompatFfi.json_object_unref(compat_ptr_from(st.state))
         st.state = 0
     }
     let parser = CompatFfi.json_parser_new()
     let loaded = if json is .Some(data) {
-        CompatFfi.json_parser_load_from_data(parser, data, -1i64, Option<std.ffi.Ptr<u8>>.None) != 0
+        CompatFfi.json_parser_load_from_data(parser, data, -1i64, .None) != 0
     } else {
         false
     }
@@ -565,7 +584,7 @@ priv fn compat_update_impl(json: Option<std.ffi.CStr>) needs { CompatFfi, Compat
         }
     }
     CompatFfi.g_object_unref(parser)
-    compat_store_state(move st)
+    compat_store_state(st)
 
     // Battery, wear state and address are already new when this runs, so the
     // comparison needs the values that were announced last.
@@ -574,7 +593,7 @@ priv fn compat_update_impl(json: Option<std.ffi.CStr>) needs { CompatFfi, Compat
     let before = current.last
     current.last = latest.raw()
     compat_store_state(current)
-    let builder = CompatVariantBuilder { words: [0u64; 16] }
+    let builder = VariantBuilder {}
     CompatFfi.g_variant_builder_init(mut builder, c"a{sv}")
     let any = false
     for i in 0..COMPAT_DEVICE_PROPERTIES.len() {
@@ -599,7 +618,7 @@ priv fn compat_update_impl(json: Option<std.ffi.CStr>) needs { CompatFfi, Compat
     }
     if any {
         let props = CompatFfi.g_variant_builder_end(mut builder)
-        let empty_builder = CompatVariantBuilder { words: [0u64; 16] }
+        let empty_builder = VariantBuilder {}
         CompatFfi.g_variant_builder_init(mut empty_builder, c"as")
         let empty = CompatFfi.g_variant_builder_end(mut empty_builder)
         let children: [std.ffi.Ptr<u8>; 3] = [
@@ -610,12 +629,12 @@ priv fn compat_update_impl(json: Option<std.ffi.CStr>) needs { CompatFfi, Compat
         let parameters = CompatFfi.g_variant_new_tuple(children, std.ffi.CSize.from_u64(3))
         let _ = CompatFfi.g_dbus_connection_emit_signal(
             compat_ptr_from(current.bus),
-            Option<std.ffi.CStr>.None,
+            .None,
             c"/me/timschneeberger/galaxybudsclient/device",
             c"org.freedesktop.DBus.Properties",
             c"PropertiesChanged",
-            Option<std.ffi.Ptr<u8>>.Some(parameters),
-            Option<std.ffi.Ptr<u8>>.None,
+            .Some(parameters),
+            .None,
         )
     } else {
         CompatFfi.g_variant_builder_clear(mut builder)
@@ -623,36 +642,42 @@ priv fn compat_update_impl(json: Option<std.ffi.CStr>) needs { CompatFfi, Compat
     if before != 0 { CompatFfi.g_variant_unref(compat_ptr_from(before)) }
     if current.waiting != 0 && current.state == 0 {
         compat_answer(
-            Option<std.ffi.CStr>.Some(c"me.timschneeberger.GalaxyBudsClient.InvalidOperation"),
-            Option<std.ffi.CStr>.Some(c"Device disconnected"),
+            .Some(c"me.timschneeberger.GalaxyBudsClient.InvalidOperation"),
+            .Some(c"Device disconnected"),
         )
     } else if current.waiting != 0 &&
               ((current.wanted_noise >= 0 && compat_integer(c"noise_mode") == current.wanted_noise) ||
                (current.wanted_volume >= 0 && compat_integer(c"ambient") == current.wanted_volume)) {
-        compat_answer(Option<std.ffi.CStr>.None, Option<std.ffi.CStr>.None)
+        compat_answer(.None, .None)
     }
 }
 
-priv fn compat_enable_impl() needs { CompatFfi, CompatHost, std.Unsafe } {
+priv fn compat_enable_impl() needs { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
     let st = compat_load_state()
     if st.bus == 0 { return }
     let wanted = CompatHost.pref(c"compat") != 0
     if wanted && st.owner == 0 {
+        compat_catch_up()
+        st = compat_load_state()
         st.owner = CompatFfi.g_bus_own_name_on_connection(
             compat_ptr_from(st.bus),
             c"me.timschneeberger.GalaxyBudsClient",
             0u32,
-            Option<std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-            Option<std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-            Option<std.ffi.Ptr<u8>>.None,
-            Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-        ).to_u64()
-        compat_store_state(move st)
+            .None, .None, .None, .None,
+        )
+        compat_store_state(st)
     } else if !wanted && st.owner != 0 {
         let owner = st.owner
         st.owner = 0
-        compat_store_state(move st)
-        CompatFfi.g_bus_unown_name(owner.to_u32())
+        compat_store_state(st)
+        CompatFfi.g_bus_unown_name(owner)
+    }
+}
+
+// Offers an interface of the parsed XML at a path.
+fn bus_object(bus: std.ffi.Ptr<u8>, path: std.ffi.CStr, node: std.ffi.Ptr<u8>, name: std.ffi.CStr, vtable: BusVTable) needs { CompatFfi } {
+    if CompatFfi.g_dbus_node_info_lookup_interface(node, name) is .Some(info) {
+        let _ = CompatFfi.g_dbus_connection_register_object(bus, path, info, vtable, .None, .None, .None)
     }
 }
 
@@ -660,56 +685,27 @@ priv fn compat_start_impl(connection: Option<std.ffi.Ptr<u8>>) needs { CompatFfi
     let bus = if connection is .Some(ptr) { ptr.raw() } else { 0u64 }
     let st = compat_load_state()
     st.bus = bus
-    let node = CompatFfi.g_dbus_node_info_new_for_xml(compat_cstr(COMPAT_XML), Option<std.ffi.Ptr<u8>>.None)
+    let node = CompatFfi.g_dbus_node_info_new_for_xml(compat_cstr(COMPAT_XML), .None)
     st.node = if node is .Some(ptr) { ptr.raw() } else { 0u64 }
-    compat_store_state(move st)
+    compat_store_state(st)
     if node is .None { return }
     let first = compat_snapshot()
     let ready = compat_load_state()
     ready.last = first.raw()
     compat_store_state(ready)
     let node_info = node ?? compat_ptr_from(0)
-    let vtable = CompatVTable {
-        method_call: CompatFfi.method_sym(),
-        get_property: CompatFfi.property_sym(),
-        set_property: std.ffi.CFn.null<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> i32>(),
-        padding: [0u64; 8],
-    }
-    if CompatFfi.g_dbus_node_info_lookup_interface(node_info, c"me.timschneeberger.GalaxyBudsClient.Application") is .Some(application) {
-        let _ = CompatFfi.g_dbus_connection_register_object(
-            compat_ptr_from(bus),
-            c"/me/timschneeberger/galaxybudsclient",
-            application,
-            vtable,
-            Option<std.ffi.Ptr<u8>>.None,
-            Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-            Option<std.ffi.Ptr<u8>>.None,
-        )
-    }
-    if CompatFfi.g_dbus_node_info_lookup_interface(node_info, c"me.timschneeberger.GalaxyBudsClient.Device") is .Some(device) {
-        let _ = CompatFfi.g_dbus_connection_register_object(
-            compat_ptr_from(bus),
-            c"/me/timschneeberger/galaxybudsclient/device",
-            device,
-            vtable,
-            Option<std.ffi.Ptr<u8>>.None,
-            Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-            Option<std.ffi.Ptr<u8>>.None,
-        )
-    }
+    let vtable = BusVTable { method_call: CompatFfi.method_sym(), get_property: CompatFfi.property_sym() }
+    let connected = compat_ptr_from(bus)
+    bus_object(connected, c"/me/timschneeberger/galaxybudsclient", node_info, c"me.timschneeberger.GalaxyBudsClient.Application", vtable)
+    bus_object(connected, c"/me/timschneeberger/galaxybudsclient/device", node_info, c"me.timschneeberger.GalaxyBudsClient.Device", vtable)
     compat_enable_impl()
 }
 
 @export("buds_identity")
 pub fn compat_write_identity(mac: [u8]) {
     provide { CompatFfi, CompatHost, std.Unsafe, std.mem.Arena } {
-        let address = CompatAddress { bytes: [0u8; 24] }
-        if mac.len() < 24 {
-            let n = mac.len()
-            for i in 0..n { address.bytes[i] = mac[i] }
-            address.bytes[n] = 0
-        }
-        compat_store_address(move address)
+        let address = if mac.len() < 24 { page_text(mac) } else { "" }
+        CompatFfi.store_set(c"compat_address", held_set(CompatFfi.store_get(c"compat_address"), move address))
     }
 }
 

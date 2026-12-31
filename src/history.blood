@@ -10,6 +10,12 @@ pub struct HistoryRow {
     host: i32
 }
 
+// Same limit as the original.
+fn history_cutoff(now: u64) -> u64 {
+    let limit: u64 = 30 * 86400
+    if now > limit { now - limit } else { 0 }
+}
+
 fn history_field(fields: Vec<str>, i: u64, limit: u64) -> i32 {
     if fields.len() <= i { return -1 }
     let value = std.num.parse_u64(fields[i]) ?? (limit + 1)
@@ -40,13 +46,6 @@ fn history_sample(line: str) -> Option<HistoryRow> {
     })
 }
 
-@export("buds_history_sample")
-pub fn parse_sample(line: [u8], mut out: HistoryRow) -> i32 {
-    let .Some(sample) = history_sample(std.text.from_utf8_lossy(line)) else { return 0 }
-    out = sample
-    1
-}
-
 test "history decodes legacy samples and clears overlays on disconnect" {
     let .Some(old) = history_sample("123,80,70,,17,0") else { assert false; return }
     assert old.worn == 3 && old.level[2] == -1 && old.noise == -1
@@ -55,4 +54,9 @@ test "history decodes legacy samples and clears overlays on disconnect" {
     let .Some(end) = history_sample("125,,,,17,0,1,1") else { assert false; return }
     assert end.worn == -1 && end.noise == -1 && end.host == -1
     assert history_sample("unix,left,right,case,placement,charging").is_none()
+}
+
+test "history is kept for 30 days" {
+    assert history_cutoff(1800000000) == 1797408000
+    assert history_cutoff(1000) == 0
 }

@@ -30,35 +30,29 @@ fn remap_target(devices: Vec<Device>, address: str, mut retry: u64) -> Option<u6
     target
 }
 
-fn load_curves(mut s: Session) needs { Linux } {
-    let buf = std.bytes.Bytes.zeroed(256)
-    let n = Linux.kept("curves", mut buf.slice_mut(0, 256))
-    let parts = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64())).split(",")
-    if parts.len() != 28 { return }
-    // Gains are stored without a sign, 10 means 0 dB.
-    for i in 0..27 { s.curves[i] = std.num.min(std.num.parse_u64(parts[i]) ?? 10, 20).to_i32() - 10 }
-    s.slot = std.num.min(std.num.parse_u64(parts[27]) ?? 0, 2)
+// Actions that make no sense once the earbuds are gone.
+fn needs_link(action: Action) -> bool {
+    action is .Send(_) | .Band { .. } | .Slot(_) | .ReadInfo | .Pair | .Ring | .Silence | .Raw { .. } | .Terminal(_) |
+        .Fit | .CancelFit | .SelfTest | .Track | .Reset | .ClearFind | .Maintenance(_)
 }
 
-fn store_curves(s: Session, active: bool) needs { Linux } {
-    let parts: Vec<str> = []
-    for gain in s.curves { parts.push("${gain + 10}") }
-    parts.push("${s.slot}")
-    Linux.keep("curves", std.text.join(parts, ","))
-    Linux.keep("curve", if active { "1" } else { "0" })
-}
+// How long the first frame waits for the list of devices.
+const PATIENCE: i32 = 150
+const TRAY_WAIT: u64 = 3000
+// Calling the earbuds costs energy on both sides, so the pauses grow. BlueZ reports
+// earbuds that connect on their own, those are called shortly afterwards.
+const RETRY_FIRST: u64 = 15000
+const RETRY_LAST: u64 = 300000
+const RETRY_JOINED: u64 = 1000
 
-fn curve_active() -> bool needs { Linux } {
-    let buf = std.bytes.Bytes.zeroed(8)
-    Linux.kept("curve", mut buf.slice_mut(0, 8)) == 1 && buf.view_range(0, 1)[0] == 49
-}
-
-fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Transport, std.sys.Process, std.sys.Stdio } {
-    if Linux.init(theme()) == 0 {
+fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Bank, Transport, PipeWire, std.sys.Process, std.sys.Stdio, ui.WindowHost, buds.window.Glib, buds.window.Native, buds.window.Pump } {
+    if Linux.init() == 0 {
         std.sys.Stdio.eprintln("No graphical desktop available.")
         return 1
     }
-    let devices: Vec<Device> = if session.link == .Demo { [] } else { scan(mut session) }
+    let pane = buds.window.Pane.open()
+    defer pane.close()
+    let devices: Vec<Device> = if session.link == .Demo || Linux.ask_devices(PATIENCE) == 0 { [] } else { scan(mut session) }
     Linux.desktop()
     defer Linux.spatial(0)
     Linux.hotkeys(1)
@@ -67,50 +61,93 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
     publish(mut session, "")
     let target: Option<u64> = .None
     let retry: u64 = 0
-    load_curves(mut session)
+    let pause: u64 = RETRY_FIRST
     if session.link != .Demo && preferred_index(devices) is .Some(chosen) {
         session.apply(.Connect(chosen), devices, Linux.now())
         target = .Some(chosen)
     }
-    if startup && Linux.option("closetray") == 1 && Linux.tray() == 1 { Linux.hide(1) }
-    let ui = render(session, devices, address_of(devices, target), true)
+    // Started at login: the tray may appear a moment later. The window only opens if it does not.
+    let grace: u64 = 0
+    if startup && Linux.option("closetray") == 1 { Linux.hide(1); grace = Linux.now() + TRAY_WAIT }
+    // The page is only built while the window can show it.
+    let unseen = Linux.visible() == 0
+    // The page changed and starts at its top.
+    let turned = unseen
+    let ui = if unseen { Ui {} } else { render(session, devices, address_of(devices, target), true) }
     // Renaming, firmware and dumps need the channel of the session. It is
     // opened again afterwards.
     let resume = ""
     let known = ""
-    let sample: Option<[i64; 4]> = .None
     let console = Linux.option("console") == 1
     let read_sensors: u64 = 0
     let last_script: u64 = 0
     let queued: i32 = 0
     let stale = false
     let quitting = false
+    let failed = false
+    // Clicks and keys that wait for their turn.
+    let receive_buffer = std.bytes.Bytes.new()
+    let clicks = std.VecDeque.new<Action>()
+    let keys = std.VecDeque.new<i32>()
     while true {
         if queued == 0 { queued = Linux.next_command() }
-        if !session.status.ready { queued = 0 }
-        let tick = stale || quitting || queued != 0 || retry != 0 || session.link is .Connecting | .Live || session.ringing != 0
-        let event = Linux.wait(if tick { 1 } else { 0 })
+        if !session.status.ready { queued = 0; keys.clear() }
+        // The next moment something is due on its own. Everything else wakes the loop.
+        let due = sooner(session.due(), sooner(retry, grace))
+        if session.pending == 0 {
+            due = sooner(due, read_sensors)
+            if queued != 0 { due = sooner(due, last_script + 500) }
+            if !clicks.is_empty() || !keys.is_empty() { due = 1 }
+        }
+        if quitting { due = Linux.now() + 80 }
+        let event = pane.wait(due)
+        if event == -99 {
+            std.sys.Stdio.eprintln("The window cannot be opened. It needs Wayland or X11 and a working Vulkan driver.")
+            failed = true
+            break
+        }
         if event == -1 || event == -8 { quitting = true }
         let modal = Linux.modal()
         // Quitting waits until a running transfer has ended.
         if quitting && modal != 2 { break }
         if modal != 0 {
-            if event == -2 || event == -28 { Linux.hide(0) }
+            if event == -2 || event == -28 || event == -22 { Linux.hide(0) }
             else if event < -2 && event != -8 && event != -9 && event != -10 && event != -11 { Linux.refused() }
             Linux.present()
             continue
         }
         let now = Linux.now()
+        if target is .Some(i) && Linux.joined(devices[i].address) == 1 && session.link == .Idle {
+            pause = RETRY_FIRST
+            retry = now + RETRY_JOINED
+        }
+        if grace != 0 && (Linux.tray() == 1 || Linux.visible() == 1) { grace = 0 }
+        if grace != 0 && now >= grace { grace = 0; Linux.hide(0) }
         let reset = false
         let rebuild = false
         let lost = false
         let was_ready = session.status.ready
         let before = session.link
         let had = worn(session.status.battery)
+        // Replies come first. Keys pressed quickly would otherwise find the last one unanswered.
+        if session.link is .Connecting | .Live && receive_buffer.len() == 0 {
+            receive_buffer = std.bytes.Bytes.zeroed(4096)
+        }
+        let news = session.receive_into(now, mut receive_buffer.slice_mut(0, receive_buffer.len()))
+        if session.moved {
+            session.moved = false
+            if session.keepalive != 0 && session.orientation is .Some(q) { Linux.pose(q[0],q[1],q[2],q[3],0) }
+        }
         let selected: Option<Action> = .None
         if event > 0 && event.to_u64() <= ui.actions.len() {
             selected = .Some(ui.actions[event.to_u64() - 1].clone())
-        } else if event == -2 { Linux.hide(0) }
+            // The page is replaced below, so further clicks are looked up now.
+            while true {
+                let more = Linux.next_click().to_u64()
+                if more == 0 || more > ui.actions.len() { break }
+                clicks.push_back(ui.actions[more - 1].clone())
+            }
+        } else if event == -2 || event == -22 && grace == 0 { Linux.hide(0) }
         else if event == -28 { Linux.hide(if Linux.visible() == 1 && Linux.tray() == 1 { 1 } else { 0 }) }
         else if event == -9 && Linux.tray() == 1 { Linux.hide(1) }
         else if event == -6 && !devices.is_empty() && session.link == .Idle {
@@ -135,7 +172,12 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             if session.link == .Live { selected = .Some(.Maintenance(if event == -50 { 0 } else { 1 })) }
             else { session.warning = "This needs real earbuds to be connected." }
         }
-        else if event < 0 { selected = shortcut(session, event) }
+        else if event < 0 {
+            selected = shortcut(session, event)
+            if selected.is_none() && session.status.ready && session.pending != 0 && is_shortcut(event) && keys.len() < 16 { keys.push_back(event) }
+        }
+        else if session.pending == 0 && !clicks.is_empty() { selected = clicks.pop_front() }
+        else if session.pending == 0 && !keys.is_empty() { if keys.pop_front() is .Some(key) { selected = shortcut(session, key) } }
         else if queued != 0 && session.pending == 0 && now >= last_script + 500 {
             selected = script_action(session,queued)
             queued = 0
@@ -149,18 +191,16 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             if target is .Some(i) { selected = .Some(.Connect(i)) }
         } else if session.link == .Demo && session.ringing != 0 && now > session.ringing {
             session.ringing = 0
-        } else if !session.receive(now) {
-            if session.keepalive != 0 && session.orientation is .Some(q) && sample != session.orientation {
-                sample = session.orientation
-                Linux.pose(q[0],q[1],q[2],q[3],0)
-            }
+        } else if !news {
             lost = session.keepalive != 0 && Linux.spatial(1) == 2
-            if !lost && !(stale && Linux.hold() == 0) { continue }
+            if !lost && !(stale && Linux.hold() == 0) && !(unseen && Linux.visible() == 1) { continue }
         }
+        // The link was lost in this very turn, the page still showed it.
+        if before is .Live | .Connecting && session.link == .Idle && selected is .Some(late) && needs_link(late) { selected = .None }
         if selected is .Some(action) {
             reset = action is .Navigate(_) | .Disconnect
             rebuild = reset
-            if action is .Connect(i) | .Select(i) { target = .Some(i); retry = 0 }
+            if action is .Connect(i) | .Select(i) { target = .Some(i); if retry == 0 || now < retry { pause = RETRY_FIRST }; retry = 0 }
             if action is .Select(i) { Linux.tools(6,devices[i].address) }
             if action is .Remove(i) {
                 let buf = std.bytes.Bytes.zeroed(8)
@@ -192,11 +232,13 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             }
             if action is .Center && session.orientation is .Some(q) { Linux.pose(q[0],q[1],q[2],q[3],1) }
             session.apply(action, devices, now)
-            if action is .Slot(_) | .Band { .. } { store_curves(session, true) }
-            if action is .Send(cmd) && cmd.id == 134 { Linux.keep("curve", "0") }
+            if action is .Slot(_) | .Band { .. } { store_curves(session, address_of(devices, target), true) }
+            if action is .Send(cmd) && cmd.id == 134 { keep_active(address_of(devices, target), false) }
             let had_target = target.is_some() || !resume.is_empty()
             if action is .Scan | .Disconnect | .Remove(_) | .Navigate(.Devices) {
                 let current = address_of(devices, target)
+                // The button asks BlueZ again, everything else trusts its signals.
+                if action is .Scan && event > 0 { Linux.forget(0) }
                 devices = scan(mut session)
                 rebuild = true
                 target = remap_target(devices, current, mut retry)
@@ -215,11 +257,13 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             }
         }
         if session.link == .Idle && target.is_some() && (before is .Live | .Connecting) {
-            retry = now + 15000
-            session.warning.push(" Retrying in 15 seconds.")
+            if before == .Live { pause = RETRY_FIRST }
+            retry = now + pause
+            pause = std.num.min(pause * 2, RETRY_LAST)
+            session.warning.push(" Trying again on its own.")
         }
         let address = address_of(devices, target)
-        if before == .Live && session.link != .Live && !known.is_empty() { record_end(known) }
+        if before == .Live && session.link != .Live && !known.is_empty() && recording() { record_end(known) }
         known = if session.link == .Live { address.clone() } else { "" }
         if session.keepalive == 0 { session.routed = false; restore_routes(mut routes); Linux.spatial(0); Linux.unpose() }
         else {
@@ -242,25 +286,30 @@ fn run(move session: Session, startup: bool) -> u8 needs { Linux, Settings, Tran
             read_sensors = now + 1200
             let b = session.status.battery
             Linux.tools(7,address)
-            if custom_eq(session.status.model) && curve_active() { session.apply(.Slot(session.slot), devices, now) }
+            let _ = Linux.prune_history(address, history_cutoff(Linux.epoch()))
+            if custom_eq(session.status.model) && load_curves(mut session, address) { session.apply(.Slot(session.slot), devices, now) }
             if console { console = false; Linux.tools(3,address) }
             Linux.notify("${model_name(session.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Case ${charge(b.cradle)}")
         }
         publish(mut session, address)
         // A dragged slider or an open list keeps its page until it is released.
         stale = !rebuild && Linux.hold() == 1
-        if !stale { ui = render(session, devices, address, reset) }
+        turned = turned || reset
+        if Linux.visible() == 0 { unseen = true; ui = Ui {} }
+        else if !stale { ui = render(session, devices, address, turned); unseen = false; turned = false }
     }
+    Linux.save()
     session.close("")
-    if !known.is_empty() { record_end(known) }
+    if !known.is_empty() && recording() { record_end(known) }
     restore_routes(mut routes)
-    0
+    if failed { 1 } else { 0 }
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { Linux, Settings, BlueZ, std.sys.Host } {
+    provide { Linux, Settings, Desktop, BlueZ, PipeWire, std.sys.Host, ui.WindowHost, buds.window.Glib, buds.window.Native, buds.window.Pump } {
         let args = std.os.args()
         defer Linux.unload()
+        if args.is_empty() && Linux.existing_action(c"show") != 0 { return 0 }
         if args.len() >= 2 && args[0] == "--script" {
             if Linux.load_script(std.sys.Fs.read(args[1])?) == 0 { return 1 }
             args = args.slice(2,args.len())
@@ -276,13 +325,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let frames = s.stream.feed(model == .Buds, bytes)
             Linux.on_data(0,0,bytes)
             for frame in frames { Transport.notice(false,frame); s.ingest(frame, 0) }
-            Linux.changed(report(s))
+            let text = report(s)
+            Linux.changed(text)
             if !s.status.ready { std.sys.Stdio.eprintln("No complete device status found."); return 1 }
             if args[0] == "--replay" {
                 s.link = .Demo
                 return run(move s, false)
             }
-            std.sys.Stdio.write_out("${report(s)}\n")?
+            std.sys.Stdio.write_out("${text}\n")?
             return 0
         }
         if args.len() == 2 && args[0] == "--inspect" {

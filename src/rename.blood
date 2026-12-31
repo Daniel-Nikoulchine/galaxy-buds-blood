@@ -1,11 +1,51 @@
 namespace buds
 
-fn smep(payload: [u8]) -> Vec<u8> {
-    let packet = request(false, 1, payload)
+fn smep(payload: [u8]) -> Vec<u8> { smep_frame(1, payload) }
+
+fn smep_frame(id: u8, payload: [u8]) -> Vec<u8> {
+    let packet = request(false, id, payload)
+    if packet.is_empty() { return packet }
     let last = packet.len() - 1
     packet[0] = 252
     packet[last] = 204
     packet
+}
+
+// A connection to the SMEP channel, which sends its query as soon as it is open.
+struct Smep {
+    query: Vec<u8>
+    deadline: u64
+    // Milliseconds left after the query. 0 keeps the deadline.
+    patience: u64 = 0
+    stream: Stream = Stream { alternative: true }
+    buf: std.bytes.Bytes = std.bytes.Bytes.zeroed(4096)
+}
+
+// The caller disconnects.
+fn smep_open(d: Device, move query: Vec<u8>, timeout: u64, patience: u64) -> Smep needs { Linux, Transport } {
+    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    Smep { query: move query, deadline: Linux.now() + timeout, patience }
+}
+
+// The next frames, possibly none yet, or .None when the time is up or the link is gone.
+fn smep_next(mut link: Smep) -> Option<Vec<Packet>> needs { Linux, Transport } {
+    if Linux.now() >= link.deadline { return .None }
+    Linux.wait(link.deadline)
+    smep_step(mut link, Linux.now())
+}
+
+fn smep_step(mut link: Smep, now: u64) -> Option<Vec<Packet>> needs { Transport } {
+    let state = Transport.state()
+    if state < 0 { return .None }
+    if state != 2 { return .Some([]) }
+    if !link.query.is_empty() {
+        if Transport.send(link.query) == 0 { return .None }
+        link.query = []
+        if link.patience > 0 { link.deadline = now + link.patience }
+    }
+    let count = Transport.receive(mut link.buf.slice_mut(0, 4096))
+    if count < 0 { return .None }
+    .Some(link.stream.feed(false, link.buf.view_range(0, count.to_u64())))
 }
 
 fn name_limit(p: [u8]) -> u64 {
@@ -36,24 +76,10 @@ fn rename_device(d: Device, name: str) -> u8 needs { Linux, Transport, std.sys.S
     }
     if name.is_empty() || name.len() > 253 { return 2 }
     for ch in name.chars() { if ch < 32 || ch == 127 { return 2 } }
-    Transport.connect(d.address, [0xf8,0x62,0x06,0x74,0xa1,0xed,0x41,0xab,0xa8,0xb9,0xde,0x9a,0xd6,0x55,0x72,0x9d])
+    let link = smep_open(d, smep([68, 0, 1]), 30000, 0)
     defer Transport.disconnect()
-    let deadline = Linux.now() + 30000
-    let stream = Stream { alternative: true }
     let sent = false
-    let queried = false
-    let buf = std.bytes.Bytes.zeroed(4096)
-    while Linux.now() < deadline {
-        Linux.wait(1)
-        if Transport.state() < 0 { break }
-        if Transport.state() != 2 { continue }
-        if !queried {
-            if Transport.send(smep([68, 0, 1])) == 0 { break }
-            queried = true
-        }
-        let count = Transport.receive(mut buf.slice_mut(0,4096))
-        if count < 0 { break }
-        let frames = stream.feed(false, buf.view_range(0,count.to_u64()))
+    while smep_next(mut link) is .Some(frames) {
         for frame in frames {
             if frame.id != 1 || frame.fragment { continue }
             let p = frame.data.view_of()

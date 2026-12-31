@@ -202,3 +202,54 @@ test "a reset that cannot be sent reports the failure" {
         assert s.link == .Idle && s.warning.contains("Sending failed")
     }
 }
+
+test "Buds On report automatic ear detection in two formats" {
+    let s = Session { link: .Demo, status: Status { model: .On } }
+    assert s.ingest(Packet { id: 26, data: [5, 1, 0, 0] }, 0) && s.status.automatic == 1
+    s.ingest(Packet { id: 27, data: [0] }, 0)
+    assert s.status.automatic == 0
+    s.ingest(Packet { id: 66, data: [26, 5, 1, 0, 0] }, 0)
+    assert s.status.automatic == 1
+    // Other options, invalid values and other models change nothing.
+    s.ingest(Packet { id: 26, data: [4, 0, 0, 0] }, 0)
+    s.ingest(Packet { id: 26, data: [5, 2, 0, 0] }, 0)
+    s.ingest(Packet { id: 26, data: [5, 0] }, 0)
+    assert s.status.automatic == 1
+    let other = Session { link: .Demo, status: Status { model: .Two } }
+    other.ingest(Packet { id: 26, data: [5, 1, 0, 0] }, 0)
+    assert other.status.automatic == 255
+}
+
+test "identical status is observed without redrawing or hiding a later change" {
+    provide { Loopback, std.sys.Host } {
+        let s = demo()
+        s.link = .Live
+        let raw = std.sys.Fs.read("tests/fixtures/Buds2_rev10.bin")?
+        let _ = s.receive(1)
+        Peer.push(raw)
+        let _ = s.receive(2)
+        let before = s.frames
+        Peer.push(raw)
+        assert !s.receive(3) && s.frames == before + 1
+        Peer.push(raw)
+        Peer.push(request(false,66,[120,2]))
+        assert s.receive(4) && s.frames == before + 3 && s.status.noise == 2
+    }
+}
+
+test "SMEP sends its query once, waits for the answer and ends with the link" {
+    provide { Loopback } {
+        let link = Smep { query: smep([68, 0, 1]), deadline: 12000, patience: 3000 }
+        assert (smep_step(mut link, 100) ?? [Packet { id: 9, data: [] }]).is_empty() && Peer.sent().is_empty()
+        Transport.connect([], Vec.filled<u8>(16, 0x2e))
+        assert (smep_step(mut link, 500) ?? [Packet { id: 9, data: [] }]).is_empty()
+        assert Peer.sent() == smep([68, 0, 1]) && link.deadline == 3500
+        Peer.push(smep([66, 196]))
+        let frames = smep_step(mut link, 900) ?? []
+        assert frames.len() == 1 && frames[0].id == 1 && frames[0].data[1] == 196
+        assert Peer.sent().len() == smep([68, 0, 1]).len() && link.deadline == 3500
+        Peer.drop_link()
+        assert smep_step(mut link, 950).is_none()
+    }
+    assert smep_frame(1, Vec.filled<u8>(1021, 0)).is_empty()
+}

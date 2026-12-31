@@ -23,6 +23,8 @@ de	Assign new hotkey	Neue Tastenkombination zuweisen
 de	Allow firmware downgrading	Firmware-Downgrade erlauben
 de	No updates found	Keine Updates gefunden
 de	Open …	Öffnen …
+de	Open again	Erneut öffnen
+de	This tool opens in its own window.	Dieses Werkzeug öffnet sich in einem eigenen Fenster.
 de	Refresh	Aktualisieren
 de	Install	Installieren
 de	Firmware updates	Firmware-Katalog
@@ -573,6 +575,10 @@ de	Check a local firmware file. Installing requires a separate confirmation.	Lok
 de	Read a log from the earbuds. Trace data may contain Bluetooth addresses.	Protokoll aus den Buds auslesen. Trace-Daten können Bluetooth-Adressen enthalten.
 de	Operation failed. Check the input and connection.	Vorgang fehlgeschlagen. Eingabe und Verbindung prüfen.
 de	Only use firmware you trust. A wrong file or an interruption can damage the earbuds permanently. Put both earbuds down with at least 50 % charge.	Nur vertrauenswürdige Firmware verwenden. Eine falsche Datei oder ein Abbruch kann die Buds dauerhaft beschädigen. Beide Ohrhörer mit mindestens 50 % Ladung ablegen.
+de	Copy	Kopieren
+de	Clear log	Leeren
+de	Collect battery statistics	Akkuverlauf aufzeichnen
+de	Save battery levels, wear state and noise control mode on this computer for up to 30 days	Speichert Akkustand, Trageerkennung und Geräuschmodus bis zu 30 Tage auf diesem Computer
 ar	Custom actions are only available while this app is active in the background.	الإجراءات المخصصة متاحة فقط أثناء عمل هذا التطبيق في الخلفية.
 ar	Are you sure you want to reset your earbuds to factory settings? This will remove all data and settings from your earbuds. Make sure both earbuds are turned on before continuing.	هل أنت تأكد من أنك تريد إعادة ضبط سماعاتك على إعدادات المصنع؟ سيؤدي هذا إلى إزالة جميع البيانات والإعدادات من سماعاتك. تأكد من تشغيل كلا السماعتين قبل المتابعة.
 ar	Disable version checks and show older firmwares in list (may cause unexpected issues; advanced users only)	تعطيل فحوصات الإصدار وإظهار البرمجيات الأقدم في القائمة (قد يسبب مشكلات غير متوقعة؛ للمستخدمين المتقدمين فقط)

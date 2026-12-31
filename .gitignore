@@ -10,3 +10,7 @@
 /galaxy-buds-blood-linux-x86_64.tar.gz
 /.build/
 /dist/
+/lib/
+
+/buds-dev
+/galaxy-buds-blood-linux-x86_64.tar.xz

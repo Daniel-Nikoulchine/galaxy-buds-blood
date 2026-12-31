@@ -1,12 +1,17 @@
 Package {
     name: "buds"
-    version: "0.6.1"
+    version: "0.7.0"
     entry: "buds.main"
     caps: [.Env, .Stdio, .Fs, .Process]
+    deps: [
+        Dep { name: "ui", allow_ffi: true },
+        Dep { name: "ui.app", allow_ffi: true },
+        Dep { name: "ui.tokens" },
+    ]
     ffi: .Some { value: Ffi {
-        symbols: ["buds_*", "lua_*", "luaL_*", "luaopen_*", "gtk_*", "g_*", "gdk_*", "cairo_*", "json_*", "desktop_event", "media", "pref", "levels", "keys_*", "action_*", "tools_action", "chart_*", "console_*", "hidden_open", "pair_open", "popup_*", "compat_*", "socket", "connect", "send", "recv", "close", "poll", "getsockopt", "sdp_*", "str2ba"]
+        symbols: ["buds_*", "g_*", "cairo_*", "json_*", "desktop_event", "media", "pref", "levels", "keys_*", "action_*", "tools_action", "chart_*", "console_*", "hidden_open", "pair_open", "popup_*", "compat_*", "socket", "connect", "send", "recv", "close", "poll", "getsockopt", "setsockopt", "sdp_*", "str2ba"]
         linux: Link {
-            c_sources: ["native/linux.c", "native/firmware.c", "native/bluez.c", "native/desktop.c", "native/spatial.c", "native/script.c", "native/tools.c", "native/compat.c", "native/i18n.c"]
+            c_sources: ["native/linux.c", "native/pane.c", "native/firmware.c", "native/bluez.c", "native/spatial.c", "native/routing.c", "native/script.c", "native/tools.c", "native/i18n.c"]
             c_flags: ["-std=c23"]
             libs: []
         }

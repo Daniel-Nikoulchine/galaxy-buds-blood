@@ -1,0 +1,110 @@
+namespace buds
+
+// Whether the desktop is light (1) or dark (2), from the settings portal. The answer is
+// remembered, so a start uses the last one and does not wait for the portal.
+@derive(Copy)
+struct Theme {
+    scheme: i32 = 0
+    bus: u64 = 0
+    notified: bool = false
+}
+
+extern service ThemeHost {
+    fn event(code: i32) = "desktop_event"
+    fn pref(key: std.ffi.CStr) -> i32 = "buds_abi_pref"
+    fn pref_set(key: std.ffi.CStr, value: i32) = "buds_abi_pref_set"
+    @c_symbol("buds_theme_answered")
+    fn answered() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("buds_theme_changed")
+    fn changed() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64)>
+}
+
+fn theme_take() -> Theme needs { Dbus } { held_take(Dbus.store_get(c"theme"), Theme {}) }
+
+fn theme_put(move state: Theme) needs { Dbus } {
+    Dbus.store_set(c"theme", held_put(Dbus.store_get(c"theme"), move state))
+}
+
+// The connection is shared and stays open for the whole run.
+fn theme_bus() -> u64 needs { Dbus } {
+    let state = theme_take()
+    if state.bus == 0 { state.bus = Dbus.connection(SESSION_BUS, 0, 0) }
+    let bus = state.bus
+    theme_put(move state)
+    bus
+}
+
+// Takes over a color scheme and releases it. Older portals wrap the value twice.
+fn theme_use(boxed: u64) needs { Dbus, ThemeHost } {
+    let value = boxed
+    while Dbus.is_type(value, c"v") != 0 {
+        let next = Dbus.inner(value)
+        Dbus.drop(value)
+        value = next
+    }
+    let known = Dbus.is_type(value, c"u") != 0
+    let now: i32 = if known && Dbus.uint(value) == 2 { 1 } else { 2 }
+    Dbus.drop(value)
+    if !known { return }
+    let state = theme_take()
+    let changed = state.scheme != now
+    state.scheme = now
+    theme_put(move state)
+    ThemeHost.pref_set(c"systemdark", now)
+    if changed { ThemeHost.event(-10) }
+}
+
+@c_fn("buds_theme_answered")
+pub fn theme_answered(bus: u64, result: u64, _data: u64) {
+    provide { Dbus, ThemeHost } {
+        let reply = Dbus.call_finish(bus, result, 0)
+        if reply == 0 { return }
+        let state = theme_take()
+        let late = state.notified
+        theme_put(move state)
+        // A change that was announced meanwhile is newer than this answer.
+        if !late && Dbus.is_type(reply, c"(v)") != 0 { theme_use(Dbus.child(reply, 0)) }
+        Dbus.drop(reply)
+    }
+}
+
+@c_fn("buds_theme_changed")
+pub fn theme_changed(_bus: u64, _sender: u64, _path: u64, _iface: u64, _name: u64, args: u64, _data: u64) {
+    provide { Dbus, ThemeHost } {
+        if Dbus.is_type(args, c"(ssv)") == 0 || dbus_text(args, 1) != "color-scheme" { return }
+        let state = theme_take()
+        state.notified = true
+        theme_put(move state)
+        theme_use(Dbus.child(args, 2))
+    }
+}
+
+@export("buds_system_dark")
+pub fn system_dark() -> i32 {
+    provide { Dbus, ThemeHost } {
+        let state = theme_take()
+        let known = state.scheme
+        if known == 0 { state.scheme = if ThemeHost.pref(c"systemdark") == 1 { 1 } else { 2 } }
+        let dark: i32 = if state.scheme == 2 { 1 } else { 0 }
+        theme_put(move state)
+        if known != 0 { return dark }
+        let bus = theme_bus()
+        if bus != 0 {
+            Dbus.call(bus, PORTAL, PORTAL_PATH, c"org.freedesktop.portal.Settings", c"Read",
+                dbus_strings(c"org.freedesktop.appearance", c"color-scheme"), .None, 0, 5000, 0,
+                std.ffi.CFn.raw(ThemeHost.answered()), 0)
+        }
+        dark
+    }
+}
+
+// Follow the desktop when it switches between light and dark.
+@export("buds_watch_scheme")
+pub fn watch_scheme() {
+    provide { Dbus, ThemeHost } {
+        let bus = theme_bus()
+        if bus == 0 { return }
+        let _ = Dbus.subscribe(bus, PORTAL, c"org.freedesktop.portal.Settings", c"SettingChanged", PORTAL_PATH,
+            .Some(c"org.freedesktop.appearance"), 0, std.ffi.CFn.raw(ThemeHost.changed()), 0, 0)
+    }
+}

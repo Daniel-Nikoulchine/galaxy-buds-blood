@@ -96,6 +96,7 @@ fn history_file(addr: [u8], line: [u8], mut out: [u8]) -> i32 needs { std.sys.Fs
         if written == 0 { return -1 }
         offset += written
     }
+    if out.len() == 0 { return 0 }
     let total = size + record.len()
     let count = std.num.min(total, out.len())
     let tail = std.bytes.Bytes.new()
@@ -113,4 +114,32 @@ fn history_file(addr: [u8], line: [u8], mut out: [u8]) -> i32 needs { std.sys.Fs
 @export("buds_history")
 pub fn stored_history(addr: [u8], line: [u8], mut out: [u8]) -> i32 {
     provide { std.sys.SystemFs, std.sys.SystemEnv } { history_file(addr, line, mut out) ?? -1 }
+}
+
+// Drops samples up to the cutoff. Returns the number of removed lines.
+fn prune_file(addr: [u8], cutoff: u64) -> i32 needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let path = state_path(addr, "csv", false)?
+    if path.is_empty() || !std.sys.Fs.exists(path)? { return 0 }
+    let kept = std.bytes.Bytes.new()
+    let expired = false
+    let removed: i32 = 0
+    for line in std.text.from_utf8_lossy(std.sys.Fs.read(path)?).lines() {
+        // The header has no time and stays.
+        let time = std.num.parse_u64(line.split(",")[0]) ?? std.u64.MAX
+        if time <= cutoff {
+            if cutoff - time >= 86400 { expired = true }
+            removed += 1
+            continue
+        }
+        kept.push_str(line)
+        kept.push_byte(10)
+    }
+    if !expired { return 0 }
+    std.sys.Fs.write_atomic(path, kept)?
+    removed
+}
+
+@export("buds_prune_history")
+pub fn pruned_history(addr: [u8], cutoff: u64) -> i32 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } { prune_file(addr, cutoff) ?? -1 }
 }

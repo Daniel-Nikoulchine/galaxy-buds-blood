@@ -1,0 +1,2119 @@
+namespace buds.window
+
+// All windows, drawn with pkg/ui. main.blood, pages.blood and the tools describe a
+// page through the buds_* functions below. They only record nodes; `draw` turns them
+// into a frame. Clicks come back as the numbers of the page's actions, or as the
+// commands of a tool.
+
+@derive(Copy, Eq)
+enum Kind { Box, Label, Button, Image, Nav, Line, Choice, Slider, Band, Hint, Readout, Accent, Name, Embed, Field, Record, Log, Plot }
+
+// Part of a drawing: an area, a line or a text.
+@derive(Copy, Eq)
+enum Mark { Area, Line, Text }
+
+@derive(Eq)
+struct Shape {
+    mark: Mark
+    x: f64
+    y: f64
+    // Size of an area, end of a line.
+    w: f64 = 0.0
+    h: f64 = 0.0
+    color: u32 = 0xffffffff
+    alpha: f64 = 1.0
+    text: str = ""
+    above: bool = false
+}
+
+@derive(Eq)
+struct Node {
+    children: Vec<u64> = []
+    kind: Kind
+    // Place in the same tree, from 1.
+    parent: u64 = 0
+    text: str = ""
+    style: str = ""
+    // Number of the action, 0 while disabled. Rows with a `key` change a preference instead.
+    id: i32 = 0
+    key: str = ""
+    // Command of a tool, sent with the value or text of the control.
+    cmd: str = ""
+    names: Vec<str> = []
+    // Preference value of every choice; empty means its position.
+    values: Vec<i32> = []
+    value: i32 = 0
+    low: i32 = 0
+    high: i32 = 0
+    gap: i32 = 0
+    across: bool = false
+    equal: bool = false
+    expand: bool = false
+    enabled: bool = true
+    shapes: Vec<Shape> = []
+}
+
+pub enum Msg {
+    Tool { cmd: str, value: i32, text: str }
+    Field { node: u64, text: str }
+    CloseTool { tree: u64 }
+    Path { text: str }
+    PathDone { ok: bool }
+    Popped
+    Act { code: i32 }
+    Pref { key: str, value: i32 }
+    Accent { color: str }
+    Preset { index: i32 }
+    Slide { node: u64, value: i32 }
+    Settle
+    Open { node: u64 }
+    Shut
+    Name { text: str }
+    Hex { text: str }
+    Unit
+    Popup
+    Close
+}
+
+@derive(Eq)
+pub struct Look {
+    bright: bool = false
+    bg: ui.Color
+    card: ui.Color
+    line: ui.Color
+    control: ui.Color
+    hover: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    warn: ui.Color
+    danger: ui.Color
+    on_danger: ui.Color
+    accent: ui.Color
+    on_accent: ui.Color
+    raised: ui.Color
+    compact: bool = false
+    rtl: bool = false
+}
+
+// What the frame is drawn from.
+pub struct Screen {
+    trees: Vec<Vec<Node>> = [[], [], [], []]
+    // Tool in the sheet, or 0.
+    sheet: i32 = 0
+    console: bool = false
+    popup: Option<Popup> = .None
+    popup_alpha: f32 = 1.0
+    ask: PathAsk
+    path: str = ""
+    page: u64 = 0
+    look: Look
+    title: str = "galaxy-buds-blood"
+    console_title: str = ""
+    // Translated once per page, drawing does not look anything up.
+    close_text: str = ""
+    case_text: str = ""
+    ask_texts: [str; 2] = ["", ""]
+    popup_names: bool = true
+
+    rail: bool = true
+    open: Option<u64> = .None
+    drag: Option<(u64, i32)> = .None
+    drag_due: u64 = 0
+    now_ns: u64 = 0
+    // Text of the two fields. It may be unfinished, so page updates leave it alone.
+    name: str = ""
+    naming: bool = false
+    hex: str = ""
+    // The accent colour in use, empty for a preset.
+    own_accent: str = ""
+    angles: [f64; 3] = [0.0; 3]
+    // The page shows them.
+    readout: bool = false
+    // Scripts that texts so far need an extra font for, one bit each.
+    scripts: u64 = 0
+    // Artwork of the main window and of the popup.
+    left: [ui.ImageId; 2] = [ui.ImageId.none(); 2]
+    right: [ui.ImageId; 2] = [ui.ImageId.none(); 2]
+    hidden: bool = false
+    pump: i32 = -1
+    outbox: Vec<Msg> = []
+}
+
+// What decides about fonts and artwork: settings, product, theme, open windows and scripts.
+@derive(Copy, Eq)
+struct Media {
+    revision: i32
+    product: i32
+    bright: bool
+    shown: u64
+    scripts: u64
+}
+
+// The window and everything that lives as long as the event loop.
+pub struct Pane {
+    runner: ui.app.Runner<u8, Msg>
+    screen: Screen
+    // Artwork on the graphics card: product, colour and line art setting.
+    artwork: [Option<(i32, i32)>; 2] = [.None, .None]
+    // Language the extra fonts of each window were chosen for, -1 while it is closed, and the
+    // scripts it has them for, one bit each.
+    fonts: [i32; 4] = [-1; 4]
+    loaded: [u64; 4] = [0; 4]
+    // What fonts and artwork were last checked for.
+    checked: Option<Media> = .None
+    // Startup or a window loaded code and memory since the last trim.
+    used: bool = true
+}
+
+extern service Pump {
+    fn memory_setup() = "buds_memory_setup"
+    fn memory_trim() = "buds_memory_trim"
+    fn fd() -> i32 = "buds_pump_fd"
+    fn timeout() -> i32 = "buds_pump_timeout"
+    fn rgba(data: u64, size: u64, ink: i32, mut out: [u8]) -> i32 = "buds_picture_rgba"
+    fn font(script: i32, language: i32, mut out: [u8]) -> i32 = "buds_font_family"
+    fn angle(axis: i32) -> f64 = "buds_spatial_angle"
+    fn applied() = "buds_pref_applied"
+    fn revision() -> i32 = "buds_settings_revision"
+    fn accent_text(mut out: [u8]) -> i32 = "buds_accent_text"
+    fn accent_set(value: [u8]) = "buds_accent_set"
+    fn popup_demo() = "buds_popup_demo"
+    fn dark() -> i32 = "buds_system_dark"
+    fn popup_place(place: i32) = "buds_popup_place"
+    fn languages(mut out: [u8]) -> i32 = "buds_language_names"
+}
+
+// --- recording ---------------------------------------------------------------
+
+// Handles carry the tree in the upper bits. A record goes to the tree of its parent.
+fn record(move node: Node) -> u64 needs { Glib } {
+    let state = take_state()
+    let tree = node.parent >> 16
+    node.parent = node.parent & 65535
+    let index = state.trees[tree].nodes.len()
+    let parent = node.parent
+    if parent > 0 && parent <= index { state.trees[tree].nodes[parent - 1].children.push(index) }
+    state.trees[tree].nodes.push(move node)
+    let handle = tree << 16 | state.trees[tree].nodes.len()
+    put_state(move state)
+    handle
+}
+
+fn lossy(text: [u8]) -> str { std.text.from_utf8_lossy(text) }
+
+// Titles and descriptions are separated by a line break and looked up on their own.
+fn tr_rows(text: str) -> str needs { Native } {
+    let at = text.find("\n") ?? text.len()
+    if at == text.len() { return tr(text) }
+    "${tr(text[0..at])}\n${tr(text[at + 1..text.len()])}"
+}
+
+fn tr_list(text: str) -> Vec<str> needs { Native } {
+    let list: Vec<str> = []
+    for item in text.split("\n") { list.push(tr(item)) }
+    list
+}
+
+@export("buds_init")
+pub fn init() -> i32 {
+    provide { Glib, Native } {
+        let app_id = Glib.flatpak_env(c"FLATPAK_ID")
+        Glib.set_prgname(if app_id is .Some(id) { id } else { c"galaxy-buds-blood" })
+        if Glib.flatpak_env(c"WAYLAND_DISPLAY").is_none() && Glib.flatpak_env(c"DISPLAY").is_none() { return 0 }
+        Glib.store_set(c"window", std.hot.box_new<AppState>(AppState { ask: PathAsk {}, job: Job {} }))
+        Native.tools_init()
+        1
+    }
+}
+
+@export("buds_hide")
+pub fn hide(value: i32) { provide { Glib } { set_hidden(value != 0) } }
+
+fn set_hidden(hidden: bool) needs { Glib } {
+    let state = take_state()
+    let shown = state.hidden && !hidden
+    state.hidden = hidden
+    // Nothing is recorded while hidden.
+    if hidden { state.trees[PAGE].nodes = []; state.trees[PAGE].fresh = false }
+    put_state(move state)
+    // main.blood builds the page before the window opens.
+    if shown { Glib.wake() }
+}
+
+@export("buds_visible")
+pub fn visible() -> i32 {
+    provide { Glib } {
+        if state_handle() == 0 { return 0 }
+        let state = take_state()
+        let shown = !state.hidden
+        put_state(move state)
+        if shown { 1 } else { 0 }
+    }
+}
+
+@export("buds_begin")
+pub fn begin(reset: i32) -> u64 {
+    provide { Glib } {
+        let state = take_state()
+        state.trees[PAGE].nodes = []
+        if reset != 0 { state.page += 1 }
+        state.keep_embedded = false
+        put_state(move state)
+        record(Node { kind: .Box, style: "page", gap: 10 })
+    }
+}
+
+@export("buds_present")
+pub fn present() {
+    provide { Glib, Native } {
+        let state = take_state()
+        // Clicks belong to the page that is gone now.
+        if !state.actions.is_empty() { state.actions = state.actions.filter { code => code < 0 } }
+        // During maintenance nothing new was recorded.
+        let recorded = !state.trees[PAGE].nodes.is_empty()
+        if recorded { state.trees[PAGE].fresh = true }
+        let left = recorded && !state.keep_embedded && state.trees[EMBEDDED].open
+        put_state(move state)
+        if left { close_tool(EMBEDDED) }
+    }
+}
+
+// --- tools ---------------------------------------------------------------------
+
+fn close_tool(tree: u64) needs { Glib, Native } {
+    let state = take_state()
+    let was = state.trees[tree].open
+    let code = state.trees[tree].code
+    let arg = state.trees[tree].arg.clone()
+    if was && code != MAINTENANCE { state.trees[tree] = Tree { fresh: true } }
+    put_state(move state)
+    if !was { return }
+    if code == MAINTENANCE { job_close() } else { Native.tool_visit(code, arg, 0) }
+}
+
+fn open_tool(tree: u64, code: i32, arg: str) needs { Glib, Native } {
+    let state = take_state()
+    let same = state.trees[tree].open && state.trees[tree].code == code && state.trees[tree].arg == arg
+    let busy = state.trees[tree].open && state.trees[tree].code == MAINTENANCE
+    put_state(move state)
+    if same || busy { return }
+    close_tool(tree)
+    let next = take_state()
+    next.trees[tree] = Tree { open: true, code, arg: arg.clone(), dirty: true }
+    put_state(move next)
+    Native.tool_visit(code, arg, 1)
+}
+
+@export("buds_tool_show")
+pub fn tool_show(tree: i32, code: i32, arg: [u8]) {
+    provide { Glib, Native } {
+        if state_handle() == 0 { return }
+        if tree.to_u64() == SHEET { set_hidden(false) }
+        open_tool(tree.to_u64(), code, lossy(arg))
+        let state = take_state()
+        state.trees[tree.to_u64()].dirty = true
+        put_state(move state)
+    }
+}
+
+@export("buds_tool_changed")
+pub fn tool_changed() { provide { Glib } { mark_tools() } }
+
+fn mark_tools() needs { Glib } {
+    if state_handle() == 0 { return }
+    let state = take_state()
+    for i in EMBEDDED..4 { if state.trees[i].open { state.trees[i].dirty = true } }
+    put_state(move state)
+}
+
+@export("buds_tool_width")
+pub fn tool_width() -> i32 { provide { Glib } { content_width() } }
+
+fn content_width() -> i32 needs { Glib } {
+    let state = take_state()
+    let width = state.widths[state.drawing]
+    put_state(move state)
+    width
+}
+
+@export("buds_tool_copy")
+pub fn tool_copy(text: [u8]) {
+    provide { Glib } {
+        let state = take_state()
+        state.copy = .Some(lossy(text))
+        put_state(move state)
+    }
+}
+
+// Opens the file dialog of the desktop. The command gets the path with value 1.
+@export("buds_tool_file")
+pub fn tool_file(command: [u8], save: i32, name: [u8]) {
+    provide { Glib, Native } { choose_file(lossy(command), save != 0, lossy(name)) }
+}
+
+fn choose_file(command: str, save: bool, name: str) needs { Glib, Native } {
+    let state = take_state()
+    state.ask = PathAsk { command: command.clone(), save, name: name.clone() }
+    put_state(move state)
+    Native.file_dialog(command, if save { 1 } else { 0 }, name)
+}
+
+@export("buds_file_result")
+pub fn file_result(command: [u8], result: i32, path: [u8]) {
+    provide { Glib, Native } {
+        let wanted = lossy(command)
+        if result >= 0 { tool_send(wanted, result, lossy(path)); return }
+        // Without a file dialog the path is typed by hand.
+        let state = take_state()
+        if state.ask.command == wanted { state.ask.wanted = true }
+        put_state(move state)
+    }
+}
+
+fn tool_send(command: str, value: i32, text: str) needs { Glib, Native } {
+    if command.starts_with("job-") { job_event(command, value, text) } else { Native.tool_event(command, value, text) }
+    mark_tools()
+}
+
+@export("buds_popup_open")
+pub fn popup_open(name: [u8], left: i32, right: i32, cradle: i32, placement: i32) {
+    provide { Glib } {
+        if state_handle() == 0 { return }
+        let state = take_state()
+        state.popup = .Some(Popup { name: lossy(name), left, right, cradle, placement, until: clock() + 3400 })
+        put_state(move state)
+    }
+}
+
+@export("buds_tool_button")
+pub fn tool_button(parent: u64, text: [u8], style: [u8], command: [u8], enabled: i32) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Button, parent, text: tr(lossy(text)), style: lossy(style), cmd: lossy(command), enabled: enabled != 0 })
+    }
+}
+
+@export("buds_tool_switch")
+pub fn tool_switch(parent: u64, on: i32, command: [u8]) {
+    provide { Glib } {
+        let _ = record(Node { kind: .Button, parent, style: "switch", text: if on != 0 { "On" } else { "Off" }, value: if on != 0 { 0 } else { 1 }, cmd: lossy(command) })
+    }
+}
+
+@export("buds_tool_choice")
+pub fn tool_choice(parent: u64, text: [u8], options: [u8], selected: i32, command: [u8]) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Choice, parent, text: tr_rows(lossy(text)), names: tr_list(lossy(options)), value: selected, cmd: lossy(command) })
+    }
+}
+
+@export("buds_tool_field")
+pub fn tool_field(parent: u64, hint: [u8], value: [u8], command: [u8], send: [u8]) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Field, parent, text: lossy(value), names: [tr(lossy(hint)), lossy(send)], cmd: lossy(command) })
+    }
+}
+
+@export("buds_tool_record")
+pub fn tool_record(parent: u64, active: i32, command: [u8]) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Record, parent, text: tr(if active != 0 { "Press hotkey" } else { "Record" }), style: if active != 0 { "active" } else { "" }, cmd: lossy(command) })
+    }
+}
+
+@export("buds_tool_log")
+pub fn tool_log(parent: u64, text: [u8], rows: i32, command: [u8]) {
+    provide { Glib } { let _ = record(Node { kind: .Log, parent, text: lossy(text), high: rows, cmd: lossy(command) }) }
+}
+
+@export("buds_tool_plot")
+pub fn tool_plot(parent: u64, height: i32, command: [u8]) -> u64 {
+    provide { Glib } { record(Node { kind: .Plot, parent, value: content_width(), high: height, cmd: lossy(command) }) }
+}
+
+fn add_shape(plot: u64, move shape: Shape) needs { Glib } {
+    let state = take_state()
+    state.trees[plot >> 16].nodes[(plot & 65535) - 1].shapes.push(move shape)
+    put_state(move state)
+}
+
+@export("buds_tool_rect")
+pub fn tool_rect(plot: u64, x: f64, y: f64, w: f64, h: f64, color: u32, alpha: f64, above: i32) {
+    provide { Glib } { add_shape(plot, Shape { mark: .Area, x, y, w, h, color, alpha, above: above != 0 }) }
+}
+
+@export("buds_tool_line")
+pub fn tool_line(plot: u64, x: f64, y: f64, to_x: f64, to_y: f64, color: u32) {
+    provide { Glib } { add_shape(plot, Shape { mark: .Line, x, y, w: to_x, h: to_y, color }) }
+}
+
+@export("buds_tool_mark")
+pub fn tool_mark(plot: u64, x: f64, y: f64, text: [u8], alpha: f64, above: i32) {
+    provide { Glib } { add_shape(plot, Shape { mark: .Text, x, y, alpha, text: lossy(text), above: above != 0 }) }
+}
+
+// 1 while a slider is in use or a list is open. The page stays until it is released.
+@export("buds_hold")
+pub fn hold() -> i32 {
+    provide { Glib } {
+        let state = take_state()
+        let holding = state.holding
+        put_state(move state)
+        if holding { 1 } else { 0 }
+    }
+}
+
+@export("buds_box")
+pub fn box(parent: u64, horizontal: i32, gap: i32, style: [u8], expand: i32, equal: i32) -> u64 {
+    provide { Glib } {
+        record(Node { kind: .Box, parent, style: lossy(style), gap, across: horizontal != 0, expand: expand != 0, equal: equal != 0 })
+    }
+}
+
+@export("buds_label")
+pub fn label(parent: u64, text: [u8], style: [u8], expand: i32) {
+    provide { Glib, Native } {
+        let value = lossy(text)
+        let shown = if value.contains(" °C") && pref("fahrenheit") != 0 { celsius_to_fahrenheit(value) } else { value }
+        let _ = record(Node { kind: .Label, parent, text: tr(shown), style: lossy(style), expand: expand != 0 })
+    }
+}
+
+@export("buds_button")
+pub fn button(parent: u64, text: [u8], style: [u8], id: i32, expand: i32) {
+    provide { Glib, Native } {
+        let look = lossy(style)
+        let value = lossy(text)
+        let shown = if look == "switch" { value } else if look == "back" { back_text(value) } else { tr_rows(value) }
+        let _ = record(Node { kind: .Button, parent, text: shown, style: look, id, enabled: id != 0, expand: expand != 0 })
+    }
+}
+
+@export("buds_image")
+pub fn image(parent: u64, right: i32) {
+    provide { Glib } { let _ = record(Node { kind: .Image, parent, value: right }) }
+}
+
+@export("buds_nav")
+pub fn nav(parent: u64, index: i32, name: [u8], id: i32, active: i32) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Nav, parent, text: tr(lossy(name)), value: index, id, enabled: id != 0, equal: active != 0 })
+    }
+}
+
+@export("buds_row")
+pub fn row(parent: u64, text: [u8], enabled: i32) -> u64 {
+    provide { Glib, Native } { record(Node { kind: .Line, parent, text: tr_rows(lossy(text)), enabled: enabled != 0 }) }
+}
+
+@export("buds_choice")
+pub fn choice(parent: u64, text: [u8], options: [u8], selected: i32, id: i32) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Choice, parent, text: tr_rows(lossy(text)), names: tr_list(lossy(options)), value: selected, id, enabled: id != 0 })
+    }
+}
+
+@export("buds_slider")
+pub fn slider(parent: u64, title: [u8], names: [u8], selected: i32, id: i32) {
+    provide { Glib, Native } {
+        let list = tr_list(lossy(names))
+        if list.is_empty() { return }
+        let high = list.len().to_i32() - 1
+        let _ = record(Node { kind: .Slider, parent, text: tr(lossy(title)), names: move list, value: std.num.clamp(selected, 0, high), high, id, enabled: id != 0 })
+    }
+}
+
+@export("buds_band")
+pub fn band(parent: u64, name: [u8], value: i32, id: i32) {
+    provide { Glib } {
+        let _ = record(Node { kind: .Band, parent, text: lossy(name), value, low: -10, high: 10, id, enabled: id != 0 })
+    }
+}
+
+@export("buds_page_hint")
+pub fn page_hint(parent: u64, title: [u8], text: [u8]) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Hint, parent, text: "${tr(lossy(title))}\n${tr(lossy(text))}" })
+    }
+}
+
+@export("buds_page_readout")
+pub fn page_readout(parent: u64, active: i32) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Readout, parent, enabled: active != 0,
+            text: tr(if active != 0 { "Tracking active" } else { "Tracking stopped" }), names: [tr("Yaw"), tr("Pitch"), tr("Roll")] })
+    }
+}
+
+// Renaming is part of the page, everything else a tool with a tree of its own.
+@export("buds_embed")
+pub fn embed(parent: u64, code: i32, arg: [u8]) {
+    provide { Glib, Native } {
+        let text = lossy(arg)
+        if code == 14 {
+            let _ = record(Node { kind: .Hint, parent, text: "${tr("Important information for OneUI users")}\n${tr("If your device is running Samsung OneUI, you should use Samsung's official method to rename your earbuds in the system settings. Otherwise, there will be connection issues while setting a new name.")}" })
+            let card = record(Node { kind: .Box, parent, style: "panel" })
+            let _ = record(Node { kind: .Name, parent: card, text: tr("New device name"), names: [tr("Rename earbuds")], key: text })
+            let _ = record(Node { kind: .Hint, parent, text: "${tr("Important")}\n${tr("The official apps allow renaming only on Samsung phones, so you may need this app to restore the name. Other devices may only notice the new name after pairing again.")}" })
+            return
+        }
+        let state = take_state()
+        state.keep_embedded = true
+        put_state(move state)
+        open_tool(EMBEDDED, code, text)
+        let _ = record(Node { kind: .Embed, parent })
+    }
+}
+
+/// Back links carry an arrow in front of the title that the dictionary knows.
+fn back_text(text: str) -> str needs { Native } {
+    if text.starts_with("‹  ") { "‹  ${tr(text[5..text.len()])}" } else { tr(text) }
+}
+fn c_text(text: std.ffi.CStr) -> str { text.to_str() ?? "" }
+
+// Rows bound to a preference. A leading ! inverts a switch.
+@export("buds_page_setting")
+pub fn page_setting(parent: u64, key: std.ffi.CStr, title: std.ffi.CStr, choices: std.ffi.CStr, enabled: i32) {
+    provide { Glib, Native } {
+        let name = c_text(key)
+        let text = tr_rows(c_text(title))
+        let list = c_text(choices)
+        if !list.is_empty() {
+            let _ = record(Node { kind: .Choice, parent, text, names: tr_list(list), value: pref(name), key: name, enabled: enabled != 0 })
+            return
+        }
+        let inverted = name.len() > 0 && name.byte(0) == 33
+        let plain = if inverted { name[1..name.len()].clone() } else { name.clone() }
+        let on = (pref(plain) != 0) != inverted
+        let line = record(Node { kind: .Line, parent, text, enabled: enabled != 0 })
+        // The value a click stores.
+        let next: i32 = if pref(plain) != 0 { 0 } else { 1 }
+        let _ = record(Node { kind: .Button, parent: line, style: "switch", text: if on { "On" } else { "Off" }, key: plain, value: next, enabled: enabled != 0 })
+    }
+}
+
+@export("buds_page_scale")
+pub fn page_scale(parent: u64, key: std.ffi.CStr, title: std.ffi.CStr, low: i32, high: i32, enabled: i32) {
+    provide { Glib, Native } {
+        let name = c_text(key)
+        let _ = record(Node { kind: .Slider, parent, text: tr_rows(c_text(title)), value: std.num.clamp(pref(name), low, high), low, high, key: name, enabled: enabled != 0 })
+    }
+}
+
+@export("buds_page_language")
+pub fn page_language(parent: u64, title: std.ffi.CStr) {
+    provide { Glib, Native, Pump } {
+        let buf = std.bytes.Bytes.zeroed(4096)
+        let n = Pump.languages(mut buf.slice_mut(0, 4096))
+        let names = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64())).split("\n")
+        let _ = record(Node { kind: .Choice, parent, text: tr_rows(c_text(title)), names: move names, value: pref("language"), key: "language" })
+    }
+}
+
+@export("buds_page_accent")
+pub fn page_accent(parent: u64) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Accent, parent, text: tr_rows("Accent color\nChoose a custom accent color"), value: pref("accent") })
+    }
+}
+
+@export("buds_page_colors")
+pub fn page_colors(parent: u64, title: std.ffi.CStr, enabled: i32) {
+    provide { Glib, Native } {
+        let product = picture_product()
+        let names: Vec<str> = [tr("Automatic")]
+        let values: Vec<i32> = [0]
+        let active: i32 = 0
+        for i in 0..Native.picture_count().to_u64() {
+            let at = i.to_i32()
+            if Native.picture_model(at) != product { continue }
+            if Native.picture_id(at) == pref("color") { active = names.len().to_i32() }
+            names.push(tr(Native.picture_name(at).to_str() ?? ""))
+            values.push(Native.picture_id(at))
+        }
+        let _ = record(Node { kind: .Choice, parent, text: tr_rows(c_text(title)), names: move names, values: move values, value: active, key: "color", enabled: enabled != 0 })
+    }
+}
+
+@export("buds_page_popup")
+pub fn page_popup(parent: u64, title: std.ffi.CStr) {
+    provide { Glib, Native } {
+        let on = pref("popup") > 0
+        let line = record(Node { kind: .Line, parent, text: tr_rows(c_text(title)) })
+        let _ = record(Node { kind: .Button, parent: line, style: "switch", text: if on { "On" } else { "Off" }, key: "popup", value: if on { 0 } else { 2 } })
+    }
+}
+
+@export("buds_page_preview")
+pub fn page_preview(parent: u64, title: std.ffi.CStr) {
+    provide { Glib, Native } {
+        let _ = record(Node { kind: .Button, parent, style: "item", text: tr_rows(c_text(title)), key: "popup-demo" })
+    }
+}
+
+fn celsius_to_fahrenheit(text: str) -> str needs { Glib } {
+    let source = std.bytes.of_str(text)
+    let n = source.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let mut_start = i
+        let negative = source[i] == 45
+        let j = if negative { i + 1 } else { i }
+        let digits_start = j
+        let k = j
+        while k < n && source[k] >= 48 && source[k] <= 57 { k += 1 }
+        if k > digits_start && k < n && source[k] == 44 {
+            let comma = k
+            let l = k + 1
+            let frac_start = l
+            while l < n && source[l] >= 48 && source[l] <= 57 { l += 1 }
+            if l > frac_start && l + 4 <= n &&
+               source[l] == 32 && source[l + 1] == 0xc2 && source[l + 2] == 0xb0 && source[l + 3] == 67 {
+                let number_bytes = std.bytes.Bytes.new()
+                for a in mut_start..comma { number_bytes.push_byte(source[a]) }
+                number_bytes.push_byte(46)
+                for a in (comma + 1)..l { number_bytes.push_byte(source[a]) }
+                let number = number_bytes.into_str() ?? "0"
+                let reading = std.num.parse_f64(number) ?? 0.0
+                let converted = reading * 1.8 + 32.0
+                let buffer: [u8; 24] = [0u8; 24]
+                Glib.ascii_formatd(mut buffer, 24, c"%.1f", converted)
+                let len: u64 = 0
+                while len < 24 && buffer[len] != 0 { len += 1 }
+                let formatted = std.text.from_utf8_lossy(buffer[0..len]).replace(".", ",")
+                out.push_str(formatted)
+                out.push_str(" °F")
+                i = l + 4
+                continue
+            }
+        }
+        out.push_byte(source[i])
+        i += 1
+    }
+    out.to_str() ?? text.clone()
+}
+
+fn leading_int(text: str) -> i32 {
+    let b = std.bytes.of_str(text)
+    let n = b.len()
+    let i: u64 = 0
+    while i < n && (b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13) { i += 1 }
+    let sign: i32 = if i < n && b[i] == 45 { i += 1; -1 } else { if i < n && b[i] == 43 { i += 1 }; 1 }
+    let value: i32 = 0
+    while i < n && b[i] >= 48 && b[i] <= 57 {
+        value = value * 10 + (b[i].to_i32() - 48)
+        i += 1
+    }
+    value * sign
+}
+
+// --- colours -------------------------------------------------------------------
+
+fn hex_color(text: str) -> Option<ui.Color> {
+    if text.len() != 7 || text.byte(0) != 35 { return .None }
+    let value: u32 = 0
+    for i in 1..7 {
+        let c = text.byte(i)
+        let digit: u32 = if c >= 48 && c <= 57 { (c - 48).to_u32() } else if c >= 97 && c <= 102 { (c - 87).to_u32() }
+            else if c >= 65 && c <= 70 { (c - 55).to_u32() } else { return .None }
+        value = value * 16 + digit
+    }
+    .Some(ui.Color.from_rgb(value, 1.0))
+}
+
+fn rgb(value: u32) -> ui.Color { ui.Color.from_rgb(value, 1.0) }
+
+const PRESETS_DARK: [u32; 4] = [0xffc451, 0x85e3cd, 0xffbc96, 0x9dd7ff]
+const PRESETS_LIGHT: [u32; 4] = [0x8f5e00, 0x16806a, 0xb5501c, 0x2368a8]
+
+fn preset(bright: bool, index: i32) -> ui.Color {
+    let i = (index & 3).to_u64()
+    rgb(if bright { PRESETS_LIGHT[i] } else { PRESETS_DARK[i] })
+}
+
+fn base_look(bright: bool, accent: ui.Color, on_accent: ui.Color) -> Look {
+    if bright {
+        return Look { bright, bg: rgb(0xf4f4f6), card: rgb(0xffffff), line: rgb(0xededee), control: rgb(0xe9e9ed),
+            hover: rgb(0xdedee4), text: rgb(0x1c1c20), muted: rgb(0x62626c), warn: rgb(0x8f4a06), danger: rgb(0xb93a2a),
+            on_danger: rgb(0xffffff), raised: rgb(0xc9c9d1), accent, on_accent }
+    }
+    Look { bright, bg: rgb(0x161618), card: rgb(0x1f1f22), line: rgb(0x2b2b2e), control: rgb(0x2c2c31),
+        hover: rgb(0x37373d), text: rgb(0xededf0), muted: rgb(0xa2a2ab), warn: rgb(0xf3b77f), danger: rgb(0xe5705f),
+        on_danger: rgb(0x210704), raised: rgb(0x3b3b42), accent, on_accent }
+}
+
+fn current_look() -> (Look, str) needs { Native, Pump } {
+    let mode = pref("theme")
+    let bright = mode == 0 || (mode == 3 && Pump.dark() == 0)
+    let accent = preset(bright, pref("accent"))
+    let ink = if bright { rgb(0xffffff) } else { rgb(0x1b1503) }
+    // #rrggbb and whether dark ink reads better on it.
+    let buf = std.bytes.Bytes.zeroed(16)
+    let n = Pump.accent_text(mut buf.slice_mut(0, 16))
+    let custom = std.text.from_utf8_lossy(buf.view_range(0, std.num.min(n.abs(), 7).to_u64()))
+    if hex_color(custom) is .Some(own) {
+        accent = own
+        ink = if n < 0 { rgb(0x17171a) } else { rgb(0xffffff) }
+    }
+    let look = base_look(bright, accent, ink)
+    look.compact = pref("compact") != 0
+    (look, custom)
+}
+
+// --- icons -----------------------------------------------------------------------
+
+struct Pen {
+    ctx: ui.canvas.Ctx
+    style: ui.canvas.StrokeStyle
+    x: f64 = 0.0
+    y: f64 = 0.0
+    start_x: f64 = 0.0
+    start_y: f64 = 0.0
+    down: bool = false
+}
+
+fn pt(x: f64, y: f64) -> ui.canvas.Pt { ui.canvas.Pt.new(x.to_f32(), y.to_f32()) }
+
+fn Pen.new_sub_path(mut p: Pen) { p.down = false }
+
+fn Pen.move_to(mut p: Pen, x: f64, y: f64) {
+    p.x = x
+    p.y = y
+    p.start_x = x
+    p.start_y = y
+    p.down = true
+}
+
+fn Pen.line_to(mut p: Pen, x: f64, y: f64) {
+    if !p.down { p.move_to(x, y); return }
+    p.ctx.line(pt(p.x, p.y), pt(x, y), p.style)
+    p.x = x
+    p.y = y
+}
+
+fn Pen.close_path(mut p: Pen) { p.line_to(p.start_x, p.start_y) }
+
+fn Pen.rectangle(mut p: Pen, x: f64, y: f64, w: f64, h: f64) {
+    p.move_to(x, y)
+    p.line_to(x + w, y)
+    p.line_to(x + w, y + h)
+    p.line_to(x, y + h)
+    p.close_path()
+}
+
+fn Pen.curve_to(mut p: Pen, x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: f64) {
+    let (x0, y0) = (p.x, p.y)
+    for i in 1..9 {
+        let t = i.to_f64() / 8.0
+        let k = 1.0 - t
+        p.line_to(k * k * k * x0 + 3.0 * k * k * t * x1 + 3.0 * k * t * t * x2 + t * t * t * x,
+            k * k * k * y0 + 3.0 * k * k * t * y1 + 3.0 * k * t * t * y2 + t * t * t * y)
+    }
+}
+
+fn Pen.arc(mut p: Pen, cx: f64, cy: f64, r: f64, a: f64, b: f64) {
+    p.line_to(cx + r * std.f64.cos(a), cy + r * std.f64.sin(a))
+    p.ctx.arc(pt(cx, cy), r.to_f32(), a.to_f32(), b.to_f32(), p.style)
+    p.x = cx + r * std.f64.cos(b)
+    p.y = cy + r * std.f64.sin(b)
+}
+
+fn glyph(mut pen: Pen, i: i32) {
+    if i == 0 {
+        pen.move_to(3.0, 10.0)
+        pen.line_to(12.0, 2.0)
+        pen.line_to(21.0, 10.0)
+        pen.line_to(21.0, 21.0)
+        pen.line_to(15.0, 21.0)
+        pen.line_to(15.0, 14.0)
+        pen.line_to(9.0, 14.0)
+        pen.line_to(9.0, 21.0)
+        pen.line_to(3.0, 21.0)
+        pen.close_path()
+    } else if i == 1 {
+        pen.arc(12.0, 12.0, 10.0, 3.141592653589793, 6.283185307179586)
+        pen.line_to(22.0, 20.0)
+        pen.line_to(19.0, 20.0)
+        pen.line_to(19.0, 13.0)
+        pen.move_to(2.0, 12.0)
+        pen.line_to(2.0, 20.0)
+        pen.line_to(5.0, 20.0)
+        pen.line_to(5.0, 13.0)
+        pen.move_to(9.0, 15.0)
+        pen.line_to(9.0, 20.0)
+        pen.move_to(12.0, 12.0)
+        pen.line_to(12.0, 22.0)
+        pen.move_to(15.0, 15.0)
+        pen.line_to(15.0, 20.0)
+    } else if i == 2 {
+        for k in 0..5 {
+            let j = k.to_i32() - 2
+            let t: i32 = 10 - 4 * if j < 0 { -j } else { j }
+            let x: f64 = 12.0 + 4.0 * j.to_f64()
+            pen.move_to(x, 12.0 - t.to_f64())
+            pen.line_to(x, 12.0 + t.to_f64())
+        }
+    } else if i == 3 {
+        pen.move_to(9.0, 22.0)
+        pen.line_to(4.0, 17.0)
+        pen.arc(9.0, 13.0, 6.0, 2.4, 7.05)
+        pen.line_to(9.0, 22.0)
+        pen.new_sub_path()
+        pen.arc(9.0, 13.0, 1.0, 0.0, 6.283185307179586)
+        pen.new_sub_path()
+        pen.arc(10.0, 12.0, 9.0, -1.57, -0.1)
+        pen.new_sub_path()
+        pen.arc(10.0, 12.0, 12.0, -1.57, -0.1)
+    } else if i == 4 {
+        pen.move_to(9.0, 2.0)
+        pen.line_to(19.0, 2.0)
+        pen.curve_to(24.0, 2.0, 24.0, 6.0, 19.0, 6.0)
+        pen.line_to(5.0, 6.0)
+        pen.curve_to(0.0, 6.0, 0.0, 10.0, 5.0, 10.0)
+        pen.line_to(7.0, 10.0)
+        pen.move_to(10.0, 16.0)
+        pen.line_to(10.0, 10.0)
+        pen.curve_to(10.0, 8.0, 13.0, 8.0, 13.0, 10.0)
+        pen.line_to(13.0, 13.0)
+        pen.line_to(19.0, 15.0)
+        pen.line_to(17.0, 22.0)
+        pen.line_to(12.0, 21.0)
+        pen.line_to(5.0, 16.0)
+        pen.line_to(7.0, 14.0)
+        pen.line_to(10.0, 16.0)
+    } else if i == 5 {
+        pen.move_to(6.0, 20.0)
+        pen.line_to(6.0, 13.0)
+        pen.curve_to(1.0, 11.0, 1.0, 4.0, 6.0, 2.0)
+        pen.line_to(6.0, 8.0)
+        pen.line_to(10.0, 8.0)
+        pen.line_to(10.0, 2.0)
+        pen.curve_to(15.0, 4.0, 15.0, 11.0, 10.0, 13.0)
+        pen.line_to(10.0, 20.0)
+        pen.curve_to(10.0, 22.7, 6.0, 22.7, 6.0, 20.0)
+        pen.close_path()
+        pen.move_to(18.0, 12.0)
+        pen.line_to(18.0, 2.0)
+        pen.line_to(20.0, 2.0)
+        pen.line_to(20.0, 12.0)
+        pen.rectangle(16.0, 12.0, 6.0, 10.0)
+    } else if i == 6 {
+        pen.rectangle(3.0, 4.0, 8.0, 8.0)
+        pen.rectangle(3.0, 12.0, 8.0, 8.0)
+        pen.rectangle(11.0, 12.0, 8.0, 8.0)
+        pen.move_to(16.0, 2.0)
+        pen.line_to(21.0, 7.0)
+        pen.line_to(16.0, 12.0)
+        pen.line_to(11.0, 7.0)
+        pen.close_path()
+    } else if i == 7 {
+        pen.move_to(6.0, 6.0)
+        pen.line_to(18.0, 17.0)
+        pen.line_to(12.0, 22.0)
+        pen.line_to(12.0, 2.0)
+        pen.line_to(18.0, 7.0)
+        pen.line_to(6.0, 18.0)
+        pen.new_sub_path()
+        pen.arc(3.0, 12.0, 0.5, 0.0, 6.283185307179586)
+        pen.new_sub_path()
+        pen.arc(21.0, 12.0, 0.5, 0.0, 6.283185307179586)
+    } else if i == 8 {
+        for j in 0..24 {
+            let r: f64 = if j % 3 == 0 { 8.0 } else { 10.4 }
+            let angle: f64 = j.to_f64() * 3.141592653589793 / 12.0
+            pen.line_to(12.0 + r * std.f64.cos(angle), 12.0 + r * std.f64.sin(angle))
+        }
+        pen.close_path()
+        pen.new_sub_path()
+        pen.arc(12.0, 12.0, 3.5, 0.0, 6.283185307179586)
+    } else if i == 9 {
+        pen.move_to(10.0, 6.0)
+        pen.line_to(16.0, 12.0)
+        pen.line_to(10.0, 18.0)
+    } else if i == 10 {
+        pen.move_to(14.0, 6.0)
+        pen.line_to(8.0, 12.0)
+        pen.line_to(14.0, 18.0)
+    }
+}
+
+fn stroke(color: ui.Color, width: f32) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink: color } }
+
+fn icon(mut v: ui.View<Msg>, key: str, index: i32, color: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 24.0, h: 24.0 }) { mut c =>
+        let pen = Pen { ctx: c, style: stroke(color, 1.6) }
+        glyph(mut pen, index)
+        c = pen.ctx
+    }
+}
+
+fn battery_icon(mut v: ui.View<Msg>, look: Look, level: i32) {
+    let color = if level > 0 && level <= 20 { rgb(0xf0715f) } else { look.text }
+    v.canvas_static("battery", ui.Size { w: 11.0, h: 18.0 }) { mut c =>
+        let pen = Pen { ctx: c, style: stroke(color, 1.4) }
+        pen.rectangle(0.7, 2.7, 9.6, 14.6)
+        c = pen.ctx
+        c.line(pt(3.0, 1.0), pt(8.0, 1.0), stroke(color, 2.0))
+        let fill = 11.0 * std.num.clamp(level, 0, 100).to_f64() / 100.0
+        if fill > 0.0 { c.line(pt(5.5, 15.5), pt(5.5, 15.5 - fill), stroke(color, 6.0)) }
+    }
+}
+
+// Head outline of the 360 audio page, turned by the measured angles.
+fn head(mut v: ui.View<Msg>, s: Screen, active: bool) {
+    let color = if active { s.look.text } else { s.look.muted }
+    let (yaw, pitch, roll) = (s.angles[0], s.angles[1], s.angles[2])
+    v.canvas("head", ui.Size { w: 240.0, h: 170.0 }) { mut c, _t =>
+        let pen = Pen { ctx: c, style: stroke(color, 1.5) }
+        let pi = 3.141592653589793
+        let (y0, p0, r0) = (yaw * pi / 180.0, pitch * pi / 180.0, roll * pi / 180.0)
+        for ring in 0..4 {
+            let steps: u64 = if ring == 3 { 3 } else { 48 }
+            for i in 0..(steps + 1) {
+                let t = i.to_f64() * pi / 24.0
+                let (x, y, z): (f64, f64, f64) = if ring == 0 { (0.78 * std.f64.cos(t), 0.0, std.f64.sin(t)) }
+                    else if ring == 1 { (0.0, 1.1 * std.f64.cos(t), std.f64.sin(t)) }
+                    else if ring == 2 { (0.78 * std.f64.cos(t), 1.1 * std.f64.sin(t), 0.0) }
+                    else if i % 3 == 0 { (0.0, 0.12, 1.3) }
+                    else { (if i % 3 == 1 { 0.16 } else { -0.16 }, -0.12, 1.0) }
+                let x1 = x * std.f64.cos(r0) + y * std.f64.sin(r0)
+                let y1 = -x * std.f64.sin(r0) + y * std.f64.cos(r0)
+                let y2 = y1 * std.f64.cos(p0) - z * std.f64.sin(p0)
+                let z2 = y1 * std.f64.sin(p0) + z * std.f64.cos(p0)
+                let x3 = x1 * std.f64.cos(y0) + z2 * std.f64.sin(y0)
+                let z3 = -x1 * std.f64.sin(y0) + z2 * std.f64.cos(y0)
+                let sx = 120.0 + 64.6 * x3
+                let sy = 85.0 - 64.6 * (y2 * 0.9 + z3 * 0.35)
+                if i == 0 { pen.move_to(sx, sy) } else { pen.line_to(sx, sy) }
+            }
+        }
+        c = pen.ctx
+    }
+}
+
+// --- drawing -----------------------------------------------------------------------
+
+// pkg/ui only knows one replacement font and takes its letters one by one, which leaves
+// Chinese empty and Arabic unjoined. Such texts get a font of their own.
+const SCRIPTS: u64 = 2
+
+fn script_of(text: str) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() {
+        let lead = bytes[i]
+        if lead >= 0xd8 && lead <= 0xdb { return 2 }
+        // CJK from U+3000 and Hangul up to U+DFFF.
+        if lead >= 0xe3 && lead <= 0xed { return 1 }
+    }
+    0
+}
+
+fn script_bit(text: str) -> u64 { (1 << script_of(text)) >> 1 }
+
+fn face_for(text: str, face: u8) -> u8 {
+    let script = script_of(text)
+    if script == 0 { face } else { ui.FACE_USER + ((script - 1) * 3).to_u8() + face }
+}
+
+// Hebrew, Arabic and Persian need their direction worked out here: pkg/ui turns a whole
+// text around, numbers and Latin words included.
+fn is_rtl(text: str) -> bool {
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() { if bytes[i] >= 0xd6 && bytes[i] <= 0xdb { return true } }
+    false
+}
+
+fn runs_ltr(c: str) -> bool {
+    let b = c.byte(0)
+    if b < 128 { return b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 37 || b == 35 }
+    // Arabic digits are read from the left as well.
+    if b == 0xd9 && c.byte(1) >= 0xa0 && c.byte(1) <= 0xa9 || b == 0xdb && c.byte(1) >= 0xb0 && c.byte(1) <= 0xb9 { return true }
+    b >= 0xc3 && b <= 0xd4
+}
+
+fn letters(text: str) -> Vec<str> {
+    let bytes = std.bytes.of_str(text)
+    let list: Vec<str> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        let j = i + 1
+        while j < bytes.len() && bytes[j] >= 0x80 && bytes[j] < 0xc0 { j += 1 }
+        list.push(text[i..j].clone())
+        i = j
+    }
+    list
+}
+
+// Turns the parts that run from the left around, so that they come out right again.
+fn visual(text: str) -> str {
+    if !is_rtl(text) { return text.clone() }
+    let list = letters(text)
+    // An invisible Arabic letter mark makes every line start from the right.
+    let out = "\u{061c}"
+    let i: u64 = 0
+    while i < list.len() {
+        if !runs_ltr(list[i]) { out.push(list[i]); i += 1; continue }
+        let end = i + 1
+        let j = end
+        while j < list.len() {
+            let c = list[j]
+            if runs_ltr(c) { end = j + 1 } else if c.byte(0) >= 128 || c == "\n" { break }
+            j += 1
+        }
+        for k in 0..(end - i) {
+            let c = list[end - 1 - k]
+            out.push(if c == "(" { ")" } else if c == ")" { "(" } else { c })
+        }
+        i = end
+    }
+    out
+}
+
+// Lines that surely fit into `room`; pkg/ui itself would put them in the wrong order.
+fn lines_of(text: str, size: f32, room: f32) -> Vec<str> {
+    let most = std.num.max((room / (size * 0.6)).to_i32(), 12).to_u64()
+    let list: Vec<str> = []
+    let line = ""
+    let count: u64 = 0
+    for word in text.split(" ") {
+        let n = letters(word).len()
+        if count > 0 && count + 1 + n > most { list.push(line.clone()); line = ""; count = 0 }
+        if count > 0 { line.push(" "); count += 1 }
+        line.push(word)
+        count += n
+    }
+    list.push(line)
+    list
+}
+
+// Width of a page row without its padding.
+fn row_width(mut v: ui.View<Msg>, look: Look) -> f32 {
+    std.num.min(v.width() - 66.0, 780.0) - if look.compact { 68.0 } else { 92.0 }
+}
+
+fn font_for(text: str, size: f32, face: u8) -> ui.Font { ui.Font.sized(size, face_for(text, face)) }
+
+fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color, align: ui.TextAlign, room: f32) {
+    let style = v.style(ui.Style { font: font_for(text, size, face), color: .Some(color), text_align: .Some(align) })
+    if !is_rtl(text) { v.text_box(key, text, .Fill, .Hug, style); return }
+    v.col(key, ui.Box {}) { mut v =>
+        let list = lines_of(text, size, room)
+        for i in 0..list.len() { v.text_box("line$i", visual(list[i]), .Fill, .Hug, style) }
+    }
+}
+
+fn near(look: Look) -> ui.TextAlign { if look.rtl { .Right } else { .Left } }
+
+fn caption(mut v: ui.View<Msg>, look: Look, text: str, detail: str, beside: f32) {
+    let room = row_width(mut v, look) - beside
+    let at = text.find("\n") ?? text.len()
+    v.col("caption", ui.Box { gap: 2.0 }) { mut v =>
+        say(mut v, "title", text[0..at], 14.0, ui.FACE_REGULAR, look.text, near(look), room)
+        let about = if detail.is_empty() && at < text.len() { text[at + 1..text.len()].clone() } else { detail.clone() }
+        if !about.is_empty() { say(mut v, "about", about, 13.0, ui.FACE_REGULAR, look.muted, near(look), room) }
+    }
+}
+
+fn click_of(n: Node) -> Msg {
+    if !n.cmd.is_empty() { return .Tool { cmd: n.cmd.clone(), value: n.value, text: "" } }
+    if n.key == "popup-demo" { return .Popup }
+    if n.key.is_empty() { return .Act { code: n.id } }
+    .Pref { key: n.key.clone(), value: n.value }
+}
+
+fn toggle(mut v: ui.View<Msg>, look: Look, n: Node) {
+    let on = n.text == "On"
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { look.accent } else { look.raised }) })
+    v.row("switch", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: if on { .End } else { .Start },
+        pad: ui.Insets.xy(3.0, 3.0), style: track }) { mut v =>
+        let knob = v.style(ui.Style { corners: .Circle, bg: .Some(if on { look.on_accent } else { look.text }) })
+        v.rect("knob", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, style: knob })
+    }
+    if n.enabled { v.on_click(click_of(n)) }
+}
+
+fn push_to(mut v: ui.View<Msg>, look: Look, key: str, n: Node, move msg: Msg) {
+    let (bg, ink) = if n.style == "active" { (look.accent, look.on_accent) } else if n.style == "danger" { (look.danger, look.on_danger) }
+        else if n.style == "back" { (ui.Color.clear(), look.muted) } else { (look.control, look.text) }
+    let style = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if n.style == "active" || n.style == "danger" { bg.with_alpha(0.88) } else { look.hover }),
+        radius: 8.0, opacity: if n.enabled { 1.0 } else { 0.45 } })
+    v.row(key, ui.Box { style, w: if n.expand { .Fill } else { .Hug }, min_h: 34.0, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 6.0) }) { mut v =>
+        v.text("label", visual(n.text), v.style(ui.Style { font: font_for(n.text, 14.0, ui.FACE_MEDIUM), color: .Some(ink) }))
+    }
+    if n.enabled { v.on_click(move msg) }
+}
+
+fn push_button(mut v: ui.View<Msg>, look: Look, key: str, n: Node) { push_to(mut v, look, key, n, click_of(n)) }
+
+fn step_by(at: u64, n: Node, value: i32, by: i32) -> Msg {
+    .Slide { node: at, value: std.num.clamp(value + by, n.low, n.high) }
+}
+
+// A track with a handle for whole numbers, horizontal or vertical.
+fn track(mut v: ui.View<Msg>, look: Look, at: u64, label: str, n: Node, value: i32, tall: bool) {
+    let length: f32 = if tall { 180.0 } else { 240.0 }
+    let knob: f32 = 18.0
+    let steps = std.num.max(n.high - n.low, 1)
+    let ratio = (value - n.low).to_f32() / steps.to_f32()
+    let offset = (length - knob) * ratio
+    let (w, h): (ui.Sizing, ui.Sizing) = if tall { (.Fixed { pt: 28.0 }, .Fixed { pt: length }) } else { (.Fixed { pt: length }, .Fixed { pt: 28.0 }) }
+    v.stack("track", ui.Box { w, h }) { mut v =>
+        let clear = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        if n.enabled {
+            v.button_box("grab", label, .Fill, .Fill, clear, .Slide { node: at, value })
+            v.describe_range(value.to_f32(), n.low.to_f32(), n.high.to_f32(), true, true)
+            v.on_drag { ev =>
+                if ev.kind is .Cancel { return .None }
+                let part = if tall { 1.0 - (ev.y - ev.rect.y - knob * 0.5) / (ev.rect.h - knob) } else { (ev.x - ev.rect.x - knob * 0.5) / (ev.rect.w - knob) }
+                if look.rtl && !tall { part = 1.0 - part }
+                let next = n.low + (ui.clamp01(part) * steps.to_f32() + 0.5).to_i32()
+                if next == value { .None } else { .Some(.Slide { node: at, value: next }) }
+            }
+            v.on_key(.Left, ui.Mods {}, step_by(at, n, value, if look.rtl { 1 } else { -1 }))
+            v.on_key(.Down, ui.Mods {}, step_by(at, n, value, -1))
+            v.on_key(.Right, ui.Mods {}, step_by(at, n, value, if look.rtl { -1 } else { 1 }))
+            v.on_key(.Up, ui.Mods {}, step_by(at, n, value, 1))
+            v.on_key(.Home, ui.Mods {}, step_by(at, n, value, -1000))
+            v.on_key(.End, ui.Mods {}, step_by(at, n, value, 1000))
+        }
+        let rail = v.style(ui.Style { corners: .Capsule, bg: .Some(look.raised) })
+        let fill = v.style(ui.Style { corners: .Capsule, bg: .Some(look.accent) })
+        let dot = v.style(ui.Style { corners: .Circle, bg: .Some(if look.bright { look.accent } else { look.text }), shadow_blur: 2.0, shadow_dy: 0.5, shadow_alpha: 0.24 })
+        if tall {
+            v.col("rail", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.decorative()
+                v.rect("line", ui.Box { w: .Fixed { pt: 4.0 }, h: .Fill, style: rail })
+            }
+            v.col("knob", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.decorative()
+                v.spacer("above", .Fill, .Fixed { pt: length - knob - offset })
+                v.rect("dot", ui.Box { w: .Fixed { pt: knob }, h: .Fixed { pt: knob }, style: dot })
+            }
+        } else {
+            v.row("rail", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.decorative()
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: rail })
+            }
+            v.row("fill", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.decorative()
+                v.rect("line", ui.Box { w: .Fixed { pt: offset + knob * 0.5 }, h: .Fixed { pt: 4.0 }, style: fill })
+            }
+            v.row("knob", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.decorative()
+                v.spacer("before", .Fixed { pt: offset }, .Fill)
+                v.rect("dot", ui.Box { w: .Fixed { pt: knob }, h: .Fixed { pt: knob }, style: dot })
+            }
+        }
+    }
+}
+
+fn shown_value(s: Screen, at: u64, n: Node) -> i32 {
+    if s.drag is .Some(held) && held.0 == at { held.1 } else { n.value }
+}
+
+// Rows keep a common height and dim as a whole while disabled.
+fn entry(mut v: ui.View<Msg>, s: Screen, key: str, enabled: bool, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { opacity: if enabled { 1.0 } else { 0.45 } })
+    v.row(key, ui.Box { style, min_h: if s.look.compact { 38.0 } else { 48.0 }, gap: 16.0, align: .Center, pad: ui.Insets.xy(18.0, 9.0) }) { mut v => body(mut v) }
+}
+
+fn menu_entry(mut v: ui.View<Msg>, s: Screen, key: str, n: Node) {
+    let look = s.look
+    let style = v.style(ui.Style { hover_bg: .Some(look.line), bg: .Some(ui.Color.clear()), opacity: if n.enabled { 1.0 } else { 0.45 } })
+    v.row(key, ui.Box { style, min_h: if look.compact { 38.0 } else { 48.0 }, gap: 16.0, align: .Center, pad: ui.Insets.xy(18.0, 9.0) }) { mut v =>
+        if n.kind == .Nav { icon(mut v, "icon", n.value, look.text) }
+        caption(mut v, look, n.text, "", 80.0)
+        icon(mut v, "more", if look.rtl { 10 } else { 9 }, look.muted)
+    }
+    if n.enabled { v.on_click(click_of(n)) }
+}
+
+// An empty field shows its hint, which must not look like a value.
+fn field_style(mut v: ui.View<Msg>, look: Look, text: str) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(look.control), radius: 8.0, pad: ui.Insets.xy(10.0, 8.0), font: font_for(text, 14.0, ui.FACE_REGULAR), color: .Some(if text.is_empty() { look.muted } else { look.text }) })
+}
+
+fn node_at(s: Screen, at: u64) -> Node { s.trees[at >> 16][(at & 65535) - 1].clone() }
+
+fn children(s: Screen, at: u64, mut v: ui.View<Msg>, host: str) {
+    let first = true
+    let split = host == "panel" || host == "menu"
+    let (tree, parent) = (at >> 16, at & 65535)
+    for i in s.trees[tree][parent - 1].children {
+        if split && !first {
+            let line = v.style(ui.Style { bg: .Some(s.look.line) })
+            v.rect("line$i", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+        }
+        first = false
+        node(s, tree << 16 | (i + 1), mut v, host)
+    }
+}
+
+// The way a hotkey is written down: 1 Super, 2 Ctrl, 4 Alt, 8 Shift and the key.
+fn combo_text(mods: ui.Mods, name: str) -> str {
+    let bits: i32 = if mods.ctrl { 1 } else { 0 }
+    if mods.cmd { bits += 2 }
+    if mods.opt { bits += 4 }
+    if mods.shift { bits += 8 }
+    "$bits $name"
+}
+
+fn first_letter(text: str) -> u32 {
+    let b = std.bytes.of_str(text)
+    if b.is_empty() { return 0 }
+    let size: u64 = if b[0] < 0x80 { 1 } else if b[0] < 0xe0 { 2 } else if b[0] < 0xf0 { 3 } else { 4 }
+    if size > b.len() { return 0 }
+    let value: u32 = if size == 1 { b[0].to_u32() } else if size == 2 { (b[0] & 31).to_u32() } else if size == 3 { (b[0] & 15).to_u32() } else { (b[0] & 7).to_u32() }
+    for i in 1..size { value = value << 6 | (b[i] & 63).to_u32() }
+    value
+}
+
+test "letters are decoded for hotkeys" {
+    assert first_letter("a") == 97 && first_letter("ö") == 246 && first_letter("€") == 8364 && first_letter("") == 0
+    assert combo_text(ui.Mods { cmd: true, shift: true }, "#110") == "10 #110"
+}
+
+fn key_name(key: ui.KeyIn) -> str {
+    match key {
+        .Tab => "Tab", .Enter => "Return", .Backspace => "BackSpace", .Space => "space", .Insert => "Insert", .Delete => "Delete",
+        .Home => "Home", .End => "End", .PageUp => "Page_Up", .PageDown => "Page_Down",
+        .Left => "Left", .Right => "Right", .Up => "Up", .Down => "Down",
+        .F { n } => "F$n", .Char { ch } => "#$ch", _ => ""
+    }
+}
+
+fn record_button(mut v: ui.View<Msg>, look: Look, n: Node) {
+    let on = n.style == "active"
+    let style = v.style(ui.Style { bg: .Some(if on { look.accent } else { look.control }), hover_bg: .Some(if on { look.accent } else { look.hover }), radius: 8.0 })
+    v.row(n.cmd, ui.Box { style, w: .Hug, min_h: 34.0, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 6.0) }) { mut v =>
+        v.text("label", visual(n.text), v.style(ui.Style { font: font_for(n.text, 14.0, ui.FACE_MEDIUM), color: .Some(if on { look.on_accent } else { look.text }) }))
+    }
+    let cmd = n.cmd.clone()
+    v.on_input { move ev =>
+        match ev.kind {
+            .Down { .. } => .Send(.Tool { cmd: cmd.clone(), value: if on { 0 } else { 1 }, text: "" }),
+            .Key { key, .. } => {
+                if !on {
+                    if key == .Enter || key == .Space { return .Send(.Tool { cmd: cmd.clone(), value: 1, text: "" }) }
+                    return .Pass
+                }
+                if key == .Escape { return .Send(.Tool { cmd: cmd.clone(), value: 0, text: "" }) }
+                let name = key_name(key)
+                if name.is_empty() { .Take } else { .Send(.Tool { cmd: cmd.clone(), value: 2, text: combo_text(ev.mods, name) }) }
+            },
+            .Text { text } => if on { .Send(.Tool { cmd: cmd.clone(), value: 2, text: combo_text(ev.mods, "#${first_letter(text)}") }) } else { .Pass },
+            .Blur => if on { .Send(.Tool { cmd: cmd.clone(), value: 0, text: "" }) } else { .Pass },
+            _ => .Pass
+        }
+    }
+}
+
+fn log_view(mut v: ui.View<Msg>, look: Look, n: Node) {
+    let style = v.style(ui.Style { bg: .Some(look.card), radius: 12.0, clip_children: true })
+    v.col(n.cmd, ui.Box { style, h: .Fixed { pt: n.high.to_f32() * 17.0 + 20.0 }, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+        let ink = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(look.text) })
+        let lines = n.text.split("\n")
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { h: .Fixed { pt: 17.0 }, align: .Center }) { mut v => v.text("line", lines[i], ink) }
+        }
+    }
+    let cmd = "${n.cmd}:wheel"
+    v.on_input { move ev =>
+        if ev.kind is .Wheel { dx, dy, .. } {
+            let _ = dx
+            if dy != 0.0 { return .Send(.Tool { cmd: cmd.clone(), value: if dy > 0.0 { 1 } else { -1 }, text: "" }) }
+        }
+        .Pass
+    }
+}
+
+fn shape_color(look: Look, shape: Shape) -> ui.Color {
+    if shape.color == 0xffffffff { look.text.with_alpha(shape.alpha.to_f32()) } else { ui.Color.from_rgb(shape.color, shape.alpha.to_f32()) }
+}
+
+fn paint_shapes(mut v: ui.View<Msg>, look: Look, n: Node, above: bool) {
+    for shape in n.shapes {
+        if shape.above != above || shape.mark == .Line { continue }
+        let (x, y) = (shape.x.to_f32(), shape.y.to_f32())
+        if shape.mark == .Area {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w: shape.w.to_f32(), h: shape.h.to_f32() }, fill: shape_color(look, shape) })
+        } else {
+            let _ = v.paint_text(visual(shape.text), ui.PaintText { at: ui.Rect { x, y, w: 420.0, h: 16.0 }, color: shape_color(look, shape), font: font_for(shape.text, 11.0, ui.FACE_REGULAR) })
+        }
+    }
+}
+
+// Strokes one canvas takes.
+const STROKES: u64 = 250
+
+fn plot_view(mut v: ui.View<Msg>, look: Look, n: Node) {
+    let size = ui.Size { w: n.value.to_f32(), h: n.high.to_f32() }
+    let style = v.style(ui.Style { bg: .Some(look.card), radius: 12.0, clip_children: true })
+    v.stack(n.cmd, ui.Box { style, w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        paint_shapes(mut v, look, n, false)
+        let lines: Vec<Shape> = []
+        for shape in n.shapes { if shape.mark == .Line { lines.push(shape.clone()) } }
+        for part in 0..((lines.len() + STROKES - 1) / STROKES) {
+            v.canvas("lines$part", size) { mut c, _t =>
+                for i in part * STROKES..std.num.min(lines.len(), (part + 1) * STROKES) {
+                    let l = lines[i]
+                    c.line(pt(l.x, l.y), pt(l.w, l.h), stroke(shape_color(look, l), 1.8))
+                }
+            }
+        }
+        v.stack("above", ui.Box { w: .Fill, h: .Fill }) { mut v => paint_shapes(mut v, look, n, true) }
+    }
+    let cmd = n.cmd.clone()
+    v.on_input { move ev =>
+        let name = match ev.kind {
+            .Down { .. } => "down", .Move => "move", .Up { .. } | .Cancel => "up", .Wheel { .. } => "wheel", _ => return .Pass
+        }
+        let turn: i32 = if ev.kind is .Wheel { dx, dy, .. } { let by = if dy != 0.0 { dy } else { dx }; if by > 0.0 { 1 } else { -1 } } else { 0 }
+        let place = "${std.text.fmt_f64_fixed((ev.x - ev.rect.x).to_f64(), 1)} ${std.text.fmt_f64_fixed((ev.y - ev.rect.y).to_f64(), 1)} ${if ev.mods.shift { "1" } else { "0" }}"
+        .Send(.Tool { cmd: "$cmd:$name", value: turn, text: place })
+    }
+}
+
+fn node(s: Screen, at: u64, mut v: ui.View<Msg>, host: str) {
+    let n = s.trees[at >> 16][(at & 65535) - 1]
+    let look = s.look
+    // Tool controls keep their key when the page is recorded again, and with it the focus.
+    let key = if n.cmd.is_empty() || n.kind == .Choice { "n$at" } else { n.cmd.clone() }
+    match n.kind {
+        .Box => {
+            if n.style == "panel" || n.style == "menu" {
+                let style = v.style(ui.Style { bg: .Some(look.card), radius: 12.0, clip_children: true })
+                v.col(key, ui.Box { style }) { mut v => children(s, at, mut v, n.style) }
+            } else if n.style == "overview" {
+                let style = v.style(ui.Style { bg: .Some(look.card), radius: 12.0 })
+                v.col(key, ui.Box { style, gap: n.gap.to_f32() + 14.0, align: .Center, pad: ui.Insets.xy(18.0, if look.compact { 14.0 } else { 26.0 }) }) { mut v => children(s, at, mut v, "overview") }
+            } else if n.style == "spacer" {
+                v.spacer(key, .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
+            } else if n.style == "leftstats" || n.style == "rightstats" {
+                v.col(key, ui.Box { w: .Fixed { pt: 110.0 }, gap: n.gap.to_f32(), align: if n.style == "leftstats" { .End } else { .Start } }) { mut v => children(s, at, mut v, n.style) }
+            } else if n.style == "pair" {
+                v.row(key, ui.Box { w: .Hug, gap: n.gap.to_f32(), align: .Center }) { mut v => children(s, at, mut v, "pair") }
+            } else {
+                let pad = if n.style == "block" { ui.Insets.xy(18.0, 13.0) } else if host == "panel" { ui.Insets.xy(18.0, 9.0) } else { ui.Insets.zero() }
+                if n.across { v.row(key, ui.Box { gap: n.gap.to_f32(), align: .Center, pad }) { mut v => children(s, at, mut v, n.style) } }
+                else { v.col(key, ui.Box { gap: n.gap.to_f32(), pad }) { mut v => children(s, at, mut v, n.style) } }
+            }
+        },
+        .Label => text_node(s, key, n, mut v, host),
+        .Button => {
+            if n.style == "switch" { toggle(mut v, look, n) }
+            else if n.style == "item" { menu_entry(mut v, s, key, n) }
+            else { push_button(mut v, look, key, n) }
+        },
+        .Nav => menu_entry(mut v, s, key, n),
+        .Image => v.image(key, ui.Size { w: 92.0, h: 92.0 }, if n.value != 0 { s.right[0] } else { s.left[0] }),
+        .Line => entry(mut v, s, key, n.enabled) { mut v =>
+            caption(mut v, look, n.text, "", 60.0)
+            children(s, at, mut v, "line")
+        },
+        .Choice => {
+            entry(mut v, s, key, n.enabled) { mut v =>
+                let chosen = if n.value >= 0 && n.value.to_u64() < n.names.len() { n.names[n.value.to_u64()].clone() } else { "–" }
+                caption(mut v, look, n.text, "", std.num.min(letters(chosen).len().to_f32() * 9.0 + 40.0, 276.0))
+                let style = v.style(ui.Style { bg: .Some(look.control), hover_bg: .Some(look.hover), radius: 8.0 })
+                v.row("choice", ui.Box { style, w: .Hug, max_w: 260.0, min_h: 34.0, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 6.0) }) { mut v =>
+                    v.text("chosen", visual(chosen), v.style(ui.Style { font: font_for(chosen, 14.0, ui.FACE_MEDIUM), color: .Some(look.text) }))
+                }
+                if n.enabled { v.on_click(.Open { node: at }) }
+            }
+        },
+        .Slider => {
+            let value = shown_value(s, at, n)
+            let detail = if n.names.is_empty() { "" } else { n.names[value.to_u64()].clone() }
+            entry(mut v, s, key, n.enabled) { mut v =>
+                caption(mut v, look, n.text, detail, 300.0)
+                if n.names.is_empty() { v.text("number", "$value", v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(look.muted) })) }
+                track(mut v, look, at, n.text, n, value, false)
+            }
+        },
+        .Band => {
+            let value = shown_value(s, at, n)
+            v.col(key, ui.Box { gap: 8.0, align: .Center, style: v.style(ui.Style { opacity: if n.enabled { 1.0 } else { 0.45 } }) }) { mut v =>
+                say(mut v, "gain", gain_text(value), 13.0, ui.FACE_REGULAR, look.muted, .Center, 340.0)
+                track(mut v, look, at, n.text, n, value, true)
+                say(mut v, "name", n.text, 13.0, ui.FACE_REGULAR, look.text, .Center, 340.0)
+            }
+        },
+        .Embed => v.col(key, ui.Box { gap: 10.0 }) { mut v => if !s.trees[EMBEDDED].is_empty() { children(s, EMBEDDED << 16 | 1, mut v, "page") } },
+        .Field => {
+            let style = field_style(mut v, look, n.text)
+            let w: ui.Sizing = if host != "line" { .Fill } else if v.width() < 640.0 { .Fixed { pt: 130.0 } } else { .Fixed { pt: 220.0 } }
+            if !n.enabled { v.text(key, n.text, style); return }
+            v.field(key, n.names[0], n.text, ui.FieldSpec { w, style }) { move text => .Field { node: at, text } }
+            if !n.names[1].is_empty() { v.on_key(.Enter, ui.Mods {}, .Tool { cmd: n.names[1].clone(), value: 0, text: "" }) }
+        },
+        .Record => record_button(mut v, look, n),
+        .Log => log_view(mut v, look, n),
+        .Plot => plot_view(mut v, look, n),
+        .Hint => {
+            let style = v.style(ui.Style { bg: .Some(look.card), radius: 12.0 })
+            v.col(key, ui.Box { style, pad: ui.Insets.xy(18.0, 13.0) }) { mut v => caption(mut v, look, n.text, "", 0.0) }
+        },
+        .Readout => v.col(key, ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            say(mut v, "status", n.text, 13.0, ui.FACE_REGULAR, look.muted, .Center, 340.0)
+            head(mut v, s, n.enabled)
+            v.row("angles", ui.Box { gap: 8.0 }) { mut v =>
+                for i in 0..3 {
+                    v.col_ix(i, ui.Box { gap: 2.0 }) { mut v =>
+                        say(mut v, "name", n.names[i], 13.0, ui.FACE_REGULAR, look.muted, .Center, 340.0)
+                        say(mut v, "value", "${std.text.fmt_f64_fixed(s.angles[i], 1)}°", 14.0, ui.FACE_REGULAR, look.text, .Center, 340.0)
+                    }
+                }
+            }
+        },
+        .Accent => entry(mut v, s, key, true) { mut v =>
+            caption(mut v, look, n.text, "", 290.0)
+            for i in 0..4 {
+                let color = preset(look.bright, i.to_i32())
+                let on = s.own_accent.is_empty() && n.value.to_u64() == i
+                let style = v.style(ui.Style { corners: .Circle, bg: .Some(color), border_w: if on { 3.0 } else { 0.0 }, border: .Some(look.text) })
+                v.rect("preset$i", ui.Box { style, w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 } })
+                v.on_click(.Preset { index: i.to_i32() })
+            }
+            let style = field_style(mut v, look, s.hex)
+            v.field("hex", "#rrggbb", s.hex, ui.FieldSpec { w: .Fixed { pt: 96.0 }, style }) { move text => .Hex { text } }
+        },
+        .Name => entry(mut v, s, key, true) { mut v =>
+            v.text("title", visual(n.text), v.style(ui.Style { font: font_for(n.text, 14.0, ui.FACE_REGULAR), color: .Some(look.text) }))
+            let style = field_style(mut v, look, s.name)
+            v.field("name", n.text, s.name, ui.FieldSpec { w: .Fill, style }) { move text => .Name { text } }
+            push_button(mut v, look, "send", Node { kind: .Button, text: n.names[0].clone(), style: "active", id: -50,
+                enabled: !s.name.is_empty() && s.name.len() <= 253 })
+        }
+    }
+}
+
+fn text_node(s: Screen, key: str, n: Node, mut v: ui.View<Msg>, host: str) {
+    let look = s.look
+    let (size, face, color): (f32, u8, ui.Color) = match n.style {
+        "title" => (23.0, ui.FACE_SEMIBOLD, look.text),
+        "percent" => (23.0, ui.FACE_SEMIBOLD, look.text),
+        "section" => (13.0, ui.FACE_SEMIBOLD, look.muted),
+        "muted" | "case" => (13.0, ui.FACE_REGULAR, look.muted),
+        "warn" => (14.0, ui.FACE_REGULAR, look.warn),
+        _ => (14.0, ui.FACE_REGULAR, look.text)
+    }
+    let style = v.style(ui.Style { font: font_for(n.text, size, face), color: .Some(color) })
+    if n.style == "percent" {
+        let left = host == "leftstats"
+        v.row(key, ui.Box { w: .Hug, gap: 9.0, align: .Center }) { mut v =>
+            if !left { battery_icon(mut v, look, leading_int(n.text)) }
+            v.text("level", n.text, style)
+            if left { battery_icon(mut v, look, leading_int(n.text)) }
+        }
+        return
+    }
+    let align: ui.TextAlign = if host == "leftstats" { if look.rtl { .Left } else { .Right } } else if host == "overview" { .Center } else { near(look) }
+    if host == "pair" { v.text(key, visual(n.text), style) }
+    else if host == "panel" { v.col(key, ui.Box { pad: ui.Insets.xy(18.0, 13.0) }) { mut v => say(mut v, "text", n.text, size, face, color, align, row_width(mut v, look)) } }
+    else { say(mut v, key, n.text, size, face, color, align, row_width(mut v, look)) }
+    if n.text.contains("°C") || n.text.contains("°F") { v.on_click(.Unit) }
+}
+
+// The list of a choice lies over the page, so it is never cut off by the window edge.
+fn choice_list(s: Screen, at: u64, mut v: ui.View<Msg>) {
+    let n = s.trees[at >> 16][(at & 65535) - 1]
+    let look = s.look
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, 0.45)) })
+    v.stack("list", ui.Box { style: shade, w: .Fill, h: .Fill }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Shut)
+        v.rect("outside", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.Shut)
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+            let sheet = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(look.card), radius: 14.0, clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.35 })
+            v.col("sheet", ui.Box { style: sheet, w: .Fixed { pt: 380.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+                let stop = n.text.find("\n") ?? n.text.len()
+                v.col("head", ui.Box { pad: ui.Insets.xy(20.0, 10.0) }) { mut v => say(mut v, "title", n.text[0..stop], 13.0, ui.FACE_SEMIBOLD, look.muted, near(look), 340.0) }
+                let height = std.num.min(n.names.len().to_f32() * 44.0, std.num.max(v.height() - 140.0, 88.0))
+                v.scroll("items", ui.Box { h: .Fixed { pt: height } }) { mut v =>
+                    for i in 0..n.names.len() {
+                        let on = n.value == i.to_i32()
+                        let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(look.line) })
+                        v.row_ix(i, ui.Box { style, h: .Fixed { pt: 44.0 }, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+                            say(mut v, "name", n.names[i], 14.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if on { look.accent } else { look.text }, near(look), 340.0)
+                        }
+                        let value = if n.values.is_empty() { i.to_i32() } else { n.values[i] }
+                        v.on_click(if !n.cmd.is_empty() { .Tool { cmd: n.cmd.clone(), value, text: "" } } else if n.key.is_empty() { .Act { code: n.id + i.to_i32() } } else { .Pref { key: n.key.clone(), value } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A tool over the page of the main window.
+fn sheet(s: Screen, mut v: ui.View<Msg>) {
+    let look = s.look
+    let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(look.bg) })
+    v.stack("sheet", ui.Box { style, w: .Fill, h: .Fill }) { mut v =>
+        if s.sheet != MAINTENANCE && s.open.is_none() { v.key(.Escape, ui.Mods {}, .CloseTool { tree: SHEET }) }
+        v.scroll("page${s.sheet}", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            tool_column(s, SHEET, mut v)
+        }
+    }
+}
+
+fn tool_column(s: Screen, tree: u64, mut v: ui.View<Msg>) {
+    let look = s.look
+    v.col("column", ui.Box { max_w: column_width(tree), gap: 10.0, pad: ui.Insets.xy(if look.compact { 16.0 } else { 28.0 }, if look.compact { 14.0 } else { 26.0 }) }) { mut v =>
+        if !s.trees[tree].is_empty() { children(s, tree << 16 | 1, mut v, "page") }
+        if tree == SHEET && s.sheet != MAINTENANCE {
+            push_to(mut v, look, "close", Node { kind: .Button, text: s.close_text.clone() }, .CloseTool { tree: SHEET })
+        }
+    }
+}
+
+fn column_width(tree: u64) -> f32 { if tree == CONSOLE { 1100.0 } else { 780.0 } }
+
+// Asks for a path where the desktop has no file dialog.
+fn path_sheet(s: Screen, mut v: ui.View<Msg>) {
+    let look = s.look
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, 0.45)) })
+    v.col("ask", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .PathDone { ok: false })
+        let card = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(look.card), radius: 14.0 })
+        v.col("card", ui.Box { style: card, max_w: 520.0, gap: 12.0, pad: ui.Insets.all(20.0) }) { mut v =>
+            say(mut v, "title", s.ask.name, 14.0, ui.FACE_SEMIBOLD, look.text, near(look), 460.0)
+            v.field("path", "/", s.path, ui.FieldSpec { w: .Fill, style: field_style(mut v, look, s.path) }) { move text => .Path { text } }
+            v.on_key(.Enter, ui.Mods {}, .PathDone { ok: true })
+            v.row("buttons", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+                push_to(mut v, look, "no", Node { kind: .Button, text: s.ask_texts[0].clone() }, .PathDone { ok: false })
+                push_to(mut v, look, "yes", Node { kind: .Button, text: s.ask_texts[1].clone(), style: "active" }, .PathDone { ok: true })
+            }
+        }
+    }
+}
+
+const POPUP_WIDTH: f32 = 300.0
+
+fn popup_height(s: Screen, p: Popup) -> f32 {
+    132.0 + if s.popup_names { 32.0 } else { 0.0 } + if p.cradle > 0 && p.cradle <= 100 { 28.0 } else { 0.0 }
+}
+
+fn level_text(value: i32) -> str { if value > 0 && value <= 100 { "$value %" } else { "–" } }
+
+fn popup_view(s: Screen, mut v: ui.View<Msg>) {
+    let .Some(p) = s.popup else { return }
+    let look = s.look
+    let style = v.style(ui.Style { bg: .Some(look.card), radius: 14.0, border_w: 1.0, border: .Some(look.line), opacity: s.popup_alpha })
+    v.col("popup", ui.Box { style, w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
+        if s.popup_names { v.text("name", p.name, v.style(ui.Style { font: font_for(p.name, 16.0, ui.FACE_SEMIBOLD), color: .Some(look.text) })) }
+        v.row("sides", ui.Box { w: .Hug, gap: 36.0 }) { mut v =>
+            for side in 0..2 {
+                let value = if side == 0 { p.left } else { p.right }
+                let place = if side == 0 { p.placement >> 4 } else { p.placement & 15 }
+                let missing = value <= 0 || value > 100 || place == 0
+                v.col_ix(side, ui.Box { w: .Fixed { pt: 80.0 }, gap: 4.0, align: .Center }) { mut v =>
+                    v.col("bud", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: if missing { 0.4 } else { 1.0 } }) }) { mut v =>
+                        v.image("picture", ui.Size { w: 56.0, h: 56.0 }, if side == 0 { s.left[1] } else { s.right[1] })
+                    }
+                    v.text("level", level_text(value), v.style(ui.Style { font: ui.Font.sized(23.0, ui.FACE_SEMIBOLD), color: .Some(look.text) }))
+                }
+            }
+        }
+        if p.cradle > 0 && p.cradle <= 100 {
+            say(mut v, "case", "${s.case_text}  ${level_text(p.cradle)}", 13.0, ui.FACE_REGULAR, look.muted, .Center, 250.0)
+        }
+    }
+    v.on_click(.Popped)
+}
+
+fn console_view(s: Screen, mut v: ui.View<Msg>) {
+    let look = s.look
+    let ground = v.style(ui.Style { direction: if look.rtl { .RightToLeft } else { .LeftToRight }, bg: .Some(look.bg), color: .Some(look.text) })
+    v.stack("root", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
+        v.scroll("page", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => tool_column(s, CONSOLE, mut v) }
+        if s.open is .Some(at) && at >> 16 == CONSOLE { choice_list(s, at, mut v) }
+        if s.ask.wanted && s.ask.command.starts_with("console") { path_sheet(s, mut v) }
+    }
+}
+
+pub fn draw(s: Screen, window: u8, mut v: ui.View<Msg>) {
+    if window == POPUP_WINDOW { popup_view(s, mut v) } else if window == CONSOLE_WINDOW { console_view(s, mut v) } else { main_view(s, mut v) }
+}
+
+const MAIN_WINDOW: u8 = 0
+const POPUP_WINDOW: u8 = 1
+const CONSOLE_WINDOW: u8 = 3
+
+fn main_view(s: Screen, mut v: ui.View<Msg>) {
+    let look = s.look
+    let ground = v.style(ui.Style { direction: if look.rtl { .RightToLeft } else { .LeftToRight }, bg: .Some(look.bg), color: .Some(look.text) })
+    v.stack("root", ui.Box { style: ground, w: .Fill, h: .Fill }) { mut v =>
+        v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if s.rail {
+                v.col("rail", ui.Box { w: .Fixed { pt: 66.0 }, h: .Fill, gap: 4.0, pad: ui.Insets { left: 10.0, right: 10.0, top: 24.0, bottom: 14.0 } }) { mut v =>
+                    for i in 0..s.trees[PAGE].len() {
+                        let n = s.trees[PAGE][i]
+                        if n.kind != .Nav || n.parent != 0 { continue }
+                        if n.value == 7 { v.space() }
+                        let on = n.equal
+                        let style = v.style(ui.Style { radius: 10.0, bg: .Some(if on { look.control } else { ui.Color.clear() }), hover_bg: .Some(look.card), opacity: if n.enabled { 1.0 } else { 0.4 } })
+                        v.col_ix(n.value.to_u64(), ui.Box { style, w: .Fixed { pt: 46.0 }, h: .Fixed { pt: 46.0 }, align: .Center, justify: .Center }) { mut v =>
+                            icon(mut v, "icon", n.value, if on { look.accent } else { look.muted })
+                        }
+                        if n.enabled { v.on_click(.Act { code: n.id }) }
+                        v.describe_click_label(n.text)
+                    }
+                }
+            }
+            v.scroll("page${s.page}", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                let side: f32 = if look.compact { 16.0 } else { 28.0 }
+                v.col("column", ui.Box { max_w: 780.0, gap: 10.0, pad: ui.Insets.xy(side, if look.compact { 14.0 } else { 26.0 }) }) { mut v =>
+                    if !s.trees[PAGE].is_empty() { children(s, 1, mut v, "page") }
+                }
+            }
+        }
+        if s.sheet != 0 { sheet(s, mut v) }
+        if s.open is .Some(at) && at >> 16 != CONSOLE { choice_list(s, at, mut v) }
+        if s.ask.wanted && !s.ask.command.starts_with("console") { path_sheet(s, mut v) }
+    }
+}
+
+// --- events ------------------------------------------------------------------------
+
+fn shell(s: Screen, mut sh: ui.app.Shell<u8, Msg>) {
+    if !s.hidden {
+        let theme: ui.tokens.Theme = if s.look.bright { .Light } else { .Dark }
+        sh.window_with(0u8, s.title, ui.app.WindowSpec { theme, kind: .Standard {
+            initial_size: ui.Size { w: 720.0, h: 690.0 }, min: .Some(ui.Size { w: 420.0, h: 360.0 }), close: .Ask } })
+        sh.on_close(.Close)
+    }
+    let theme: ui.tokens.Theme = if s.look.bright { .Light } else { .Dark }
+    if s.popup is .Some(p) {
+        sh.window_with(POPUP_WINDOW, "galaxy-buds-popup", ui.app.WindowSpec { theme, kind: .OverlayHud { size: ui.Size { w: POPUP_WIDTH, h: popup_height(s, p) } } })
+    }
+    if s.console {
+        sh.window_with(CONSOLE_WINDOW, s.console_title, ui.app.WindowSpec { theme, kind: .Standard {
+            initial_size: ui.Size { w: 820.0, h: 760.0 }, min: .Some(ui.Size { w: 520.0, h: 400.0 }), close: .Ask } })
+        sh.on_close(.CloseTool { tree: CONSOLE })
+    }
+    if s.pump >= 0 { sh.fd_quiet(s.pump) }
+    if s.drag.is_some() { sh.at("slide", s.drag_due, .Settle) }
+}
+
+fn valid(s: Screen, at: u64) -> bool { (at & 65535) != 0 && (at & 65535) <= s.trees[at >> 16].len() }
+
+// Hands over the value of a slider that came to rest.
+fn settle(mut s: Screen) {
+    if s.drag is .Some(held) && valid(s, held.0) {
+        let n = node_at(s, held.0)
+        if n.value != held.1 {
+            s.trees[held.0 >> 16][(held.0 & 65535) - 1].value = held.1
+            s.outbox.push(if n.key.is_empty() { .Act { code: n.id + held.1 - n.low } } else { .Pref { key: n.key.clone(), value: held.1 } })
+        }
+    }
+    s.drag = .None
+}
+
+// Drawing state changes here. Everything that reaches the rest of the program
+// waits in the outbox until the turn is over.
+fn on(mut s: Screen, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Open { node } => s.open = .Some(node),
+        .Shut => s.open = .None,
+        .Name { text } => s.name = text,
+        .Hex { text } => { s.hex = text.clone(); s.outbox.push(.Accent { color: text }) },
+        .Slide { node, value } => {
+            // Another slider taken at once must not swallow the last one.
+            if s.drag is .Some(held) && held.0 != node { settle(mut s) }
+            s.drag = .Some((node, value))
+            s.drag_due = s.now_ns + 350000000
+        },
+        .Settle => settle(mut s),
+        .Field { node, text } => {
+            if !valid(s, node) { return }
+            s.trees[node >> 16][(node & 65535) - 1].text = text.clone()
+            s.outbox.push(.Tool { cmd: s.trees[node >> 16][(node & 65535) - 1].cmd.clone(), value: 0, text })
+        },
+        .Path { text } => s.path = text,
+        other => { s.open = .None; s.outbox.push(move other) }
+    }
+}
+
+pub fn Pane.open() -> Pane needs { Pump, ui.WindowHost } {
+    Pump.memory_setup()
+    let runner = ui.app.Runner.open<u8, Msg>()
+    runner.set_quit_policy(.Explicit)
+    let look = base_look(false, preset(false, 3), rgb(0x1b1503))
+    Pane { runner: move runner, screen: Screen { look, ask: PathAsk {} } }
+}
+
+pub fn Pane.close(mut p: Pane) needs { ui.WindowHost } { p.runner.close() }
+
+// Records the tools again whose state changed.
+fn Pane.record_tools(mut p: Pane) needs { Glib, Native } {
+    for tree in EMBEDDED..4 {
+        // An open list and a slider in use keep their page.
+        if p.screen.open is .Some(at) && at >> 16 == tree || p.screen.drag is .Some(held) && held.0 >> 16 == tree { continue }
+        let state = take_state()
+        let due = state.trees[tree].open && state.trees[tree].dirty
+        let code = state.trees[tree].code
+        if due {
+            state.drawing = tree
+            state.trees[tree].dirty = false
+            state.trees[tree].fresh = true
+            state.trees[tree].nodes = [Node { kind: .Box, style: "page", gap: 10 }]
+        }
+        put_state(move state)
+        if !due { continue }
+        if code == MAINTENANCE { job_draw(tree << 16 | 1) } else { Native.tool_draw(code, tree << 16 | 1) }
+    }
+}
+
+// Takes over what was recorded and the settings that change its looks.
+fn Pane.refresh(mut p: Pane) needs { ui.WindowHost, Glib, Native, Pump } {
+    let first = take_state()
+    // The list of devices has no event of its own and comes with the page. All other
+    // tools report their changes.
+    if first.trees[PAGE].fresh { for i in EMBEDDED..4 { if first.trees[i].code == 12 { first.trees[i].dirty = true } } }
+    put_state(move first)
+    p.record_tools()
+    let state = take_state()
+    let fresh = state.trees[PAGE].fresh
+    let turned = fresh && p.screen.page != state.page
+    let recorded = false
+    // Only windows that show something new are drawn again.
+    let (main, console) = (turned, false)
+    for i in 0..4 {
+        if !state.trees[i].fresh { continue }
+        state.trees[i].fresh = false
+        recorded = true
+        let nodes = std.mem.replace(mut state.trees[i].nodes, [])
+        if nodes != p.screen.trees[i] {
+            for n in nodes {
+                p.screen.scripts |= script_bit(n.text) | script_bit(n.key)
+                for name in n.names { p.screen.scripts |= script_bit(name) }
+            }
+            p.screen.trees[i] = move nodes
+            if i == CONSOLE { console = true } else { main = true }
+        }
+        if turned && i < SHEET || !state.trees[i].open && i != PAGE {
+            if p.screen.open is .Some(at) && at >> 16 == i { p.screen.open = .None }
+            if p.screen.drag is .Some(held) && held.0 >> 16 == i { p.screen.drag = .None }
+        }
+    }
+    p.screen.page = state.page
+    p.screen.hidden = state.hidden
+    let sheet = if state.trees[SHEET].open { state.trees[SHEET].code } else { 0 }
+    if sheet != p.screen.sheet { p.screen.sheet = sheet; main = true }
+    p.screen.console = state.trees[CONSOLE].open
+    let popped = state.popup.is_some() && p.screen.popup.is_none()
+    if p.screen.popup != state.popup { p.runner.invalidate(POPUP_WINDOW) }
+    p.screen.popup = state.popup.clone()
+    let asking = state.ask.wanted && !p.screen.ask.wanted
+    if state.ask.wanted != p.screen.ask.wanted { main = true; console = true }
+    p.screen.ask = state.ask.clone()
+    put_state(move state)
+    if asking {
+        let home = Glib.flatpak_env(c"HOME")
+        let folder = if home is .Some(path) { path.to_str() ?? "" } else { "" }
+        p.screen.path = "$folder/${p.screen.ask.name}"
+        p.screen.ask.name = tr(if p.screen.ask.save { "Save as …" } else { "Open …" })
+        let state = take_state()
+        state.ask.name = p.screen.ask.name.clone()
+        put_state(move state)
+    }
+    if popped { p.screen.popup_names = pref("popupcompact") == 0 }
+    if main {
+        p.runner.invalidate(MAIN_WINDOW)
+        p.screen.readout = false
+        for n in p.screen.trees[PAGE] { if n.kind == .Readout { p.screen.readout = true } }
+    }
+    if console { p.runner.invalidate(CONSOLE_WINDOW) }
+    if !recorded && !popped { return }
+    let (look, hex) = current_look()
+    look.rtl = Glib.store_get(c"rtl") != 0
+    let rail = pref("norail") == 0
+    if look != p.screen.look || hex != p.screen.own_accent || rail != p.screen.rail { p.runner.invalidate_all() }
+    p.screen.look = look
+    if turned || hex != p.screen.own_accent { p.screen.hex = hex.clone() }
+    p.screen.own_accent = hex
+    p.screen.rail = rail
+    p.screen.close_text = tr("Close")
+    p.screen.case_text = tr("Case")
+    p.screen.ask_texts = [tr("Cancel"), tr("Apply")]
+    if fresh {
+        let named = false
+        for n in p.screen.trees[PAGE] {
+            if n.kind != .Name { continue }
+            named = true
+            if turned || !p.screen.naming { p.screen.name = n.key.clone() }
+        }
+        p.screen.naming = named
+    }
+}
+
+// The tools lay out drawings and logs themselves and need their width.
+fn Pane.measure(mut p: Pane) needs { Glib, ui.WindowHost } {
+    let side: f32 = if p.screen.look.compact { 32.0 } else { 56.0 }
+    let main = if p.runner.window(MAIN_WINDOW) is .Some(info) { info.w } else { 720.0 }
+    let other = if p.runner.window(CONSOLE_WINDOW) is .Some(info) { info.w } else { 820.0 }
+    let page = std.num.min(main - if p.screen.rail { 66.0 } else { 0.0 }, 780.0) - side
+    let widths: [i32; 4] = [page.to_i32(), page.to_i32(), (std.num.min(main, 780.0) - side).to_i32(), (std.num.min(other, column_width(CONSOLE)) - side).to_i32()]
+    let state = take_state()
+    for i in EMBEDDED..4 {
+        if state.widths[i] != widths[i] { state.widths[i] = widths[i]; state.trees[i].dirty = true }
+    }
+    put_state(move state)
+}
+
+fn Pane.load_fonts(mut p: Pane, window: u8) needs { Glib, Native, Pump, ui.WindowHost } {
+    let slot = window.to_u64()
+    if !p.runner.is_open(window) { p.fonts[slot] = -1; p.loaded[slot] = 0; return }
+    let language = pref("language")
+    // The same characters look different in Chinese, Japanese and Korean fonts.
+    if p.fonts[slot] != language { p.fonts[slot] = language; p.loaded[slot] = 0 }
+    let missing = p.screen.scripts & (p.loaded[slot] ^ p.screen.scripts)
+    if missing == 0 { return }
+    p.loaded[slot] |= missing
+    for script in 0..SCRIPTS {
+        if missing >> script & 1 == 0 { continue }
+        let name = std.bytes.Bytes.zeroed(256)
+        let n = Pump.font(script.to_i32(), language, mut name.slice_mut(0, 256))
+        if n <= 0 { continue }
+        let family = std.text.from_utf8_lossy(name.view_range(0, n.to_u64()))
+        let _ = p.runner.with_window(window) { mut w =>
+            for weight in 0..3 { let _ = w.font(ui.FACE_USER + (script * 3 + weight).to_u8(), family, weight.to_u8()) }
+        }
+    }
+    p.runner.invalidate(window)
+}
+
+fn Pane.load_artwork(mut p: Pane, product: i32) needs { Glib, Native, Pump, ui.WindowHost } {
+    let needs_upload: [bool; 2] = [false; 2]
+    for window in [MAIN_WINDOW, POPUP_WINDOW] {
+        let slot = window.to_u64()
+        if p.runner.is_open(window) { needs_upload[slot] = true }
+        else {
+            p.artwork[slot] = .None
+            p.screen.left[slot] = ui.ImageId.none()
+            p.screen.right[slot] = ui.ImageId.none()
+        }
+    }
+    if !needs_upload[0] && !needs_upload[1] { return }
+    let line = pref("lineart") != 0
+    let index = if line { if product == 1 { 1 } else { 0 } } else { picture_for_product(product) }
+    let ink: i32 = if !line { -1 } else if p.screen.look.bright { 28 } else { 237 }
+    if index < 0 { return }
+    for slot in 0..2 {
+        if p.artwork[slot] == .Some((index, ink)) { needs_upload[slot] = false }
+    }
+    if !needs_upload[0] && !needs_upload[1] { return }
+    // Images belong to their window, but both uploads can read the same decoded pixels.
+    let complete = true
+    // The asset packer checks the maximum edge for both formats.
+    let capacity: u64 = if line { 108 * 108 * 4 } else { 320 * 320 * 4 }
+    let square = std.bytes.Bytes.zeroed(capacity)
+    for side in 0..2 {
+        let right = side.to_i32()
+        let data = if line { Native.lineart_data(index, right) } else { Native.picture_data(index, right) }
+        let size = if line { Native.lineart_size(index, right) } else { Native.picture_size(index, right) }
+        // Line art takes the text colour and only keeps its coverage.
+        let edge = Pump.rgba(data, size, ink, mut square.slice_mut(0, capacity)).to_u64()
+        if edge == 0 { complete = false; continue }
+        for window in [MAIN_WINDOW, POPUP_WINDOW] {
+            let slot = window.to_u64()
+            if !needs_upload[slot] { continue }
+            let made = ui.ImageId.none()
+            let old = if right != 0 { p.screen.right[slot] } else { p.screen.left[slot] }
+            let _ = p.runner.with_window(window) { mut w =>
+                if !old.is_none() { w.release_image(old) }
+                made = w.upload_image(square.view_range(0, edge * edge * 4), edge, edge)
+            }
+            if made.is_none() { complete = false }
+            if right != 0 { p.screen.right[slot] = made } else { p.screen.left[slot] = made }
+        }
+    }
+    for window in [MAIN_WINDOW, POPUP_WINDOW] {
+        let slot = window.to_u64()
+        if !needs_upload[slot] { continue }
+        p.artwork[slot] = if complete { .Some((index, ink)) } else { .None }
+        p.runner.invalidate(window)
+    }
+}
+
+fn Pane.perform(mut p: Pane, msg: Msg) needs { Glib, Native, Pump } {
+    match msg {
+        .Act { code } => {
+            if code == -50 {
+                let state = take_state()
+                state.wanted_name = p.screen.name.clone()
+                put_state(move state)
+            }
+            set_action(code)
+        },
+        .Pref { key, value } => {
+            pref_set(key, value)
+            Pump.applied()
+            mark_tools()
+            set_action(-10)
+        },
+        .Preset { index } => {
+            pref_set("accent", index)
+            p.screen.hex = ""
+            Pump.accent_set("")
+            Pump.applied()
+            set_action(-10)
+        },
+        .Accent { color } => {
+            // Half-typed values stay in the field until they are complete.
+            let full = if color.starts_with("#") || color.is_empty() { color.clone() } else { "#$color" }
+            if hex_color(full).is_none() && !full.is_empty() { return }
+            Pump.accent_set(full)
+            Pump.applied()
+            set_action(-10)
+        },
+        .Popup => Pump.popup_demo(),
+        .Tool { cmd, value, text } => tool_send(cmd, value, text),
+        .CloseTool { tree } => close_tool(tree),
+        .PathDone { ok } => {
+            let state = take_state()
+            let command = state.ask.command.clone()
+            state.ask = PathAsk {}
+            put_state(move state)
+            tool_send(command, if ok && !p.screen.path.is_empty() { 1 } else { 0 }, p.screen.path)
+        },
+        .Popped => {
+            let state = take_state()
+            if state.popup is .Some(shown) {
+                let gone = shown.clone()
+                gone.until = std.num.min(gone.until, clock() + 400)
+                state.popup = .Some(gone)
+            }
+            put_state(move state)
+            set_action(-2)
+        },
+        .Unit => {
+            pref_set("fahrenheit", if pref("fahrenheit") != 0 { 0 } else { 1 })
+            set_action(-10)
+        },
+        .Close => set_action(if Native.close_to_tray() != 0 && Native.tray() != 0 { -9 } else { -1 }),
+        _ => ()
+    }
+}
+
+// The page shows one decimal.
+fn tenth(angle: f64) -> f64 { std.f64.floor(angle * 10.0 + 0.5) / 10.0 }
+
+test "angles change in steps of a tenth" {
+    assert tenth(12.34) == 12.3 && tenth(-0.04) == 0.0 && tenth(-1.26) == -1.3
+}
+
+// Longest sleep while nothing is due.
+const IDLE_MS: u64 = 60000
+
+// Fades the popup out during its last 400 ms. Returns when to look again, or -1.
+fn Pane.fade(mut p: Pane) -> i64 needs { ui.WindowHost, Glib } {
+    let .Some(popup) = p.screen.popup else { return -1 }
+    let now = clock()
+    if now >= popup.until {
+        let state = take_state()
+        state.popup = .None
+        put_state(move state)
+        p.screen.popup = .None
+        return -1
+    }
+    let left = popup.until - now
+    let alpha = if left >= 400 { 1.0 } else { left.to_f32() / 400.0 }
+    if alpha != p.screen.popup_alpha { p.screen.popup_alpha = alpha; p.runner.invalidate(POPUP_WINDOW) }
+    if left > 400 { (left - 400).to_i64() } else { 16 }
+}
+
+// Runs the windows until something happens that main.blood has to handle.
+// Returns 0 when it is `due` or the earbuds have news, -99 if no window opens.
+pub fn Pane.wait(mut p: Pane, due: u64) -> i32 needs { Glib, Native, Pump, ui.WindowHost } {
+    p.refresh()
+    while true {
+        while Glib.main_context_iteration(0u64, 0) != 0 {}
+        let action = get_action(false)
+        if action != 0 { return action }
+        let current = clock()
+        if Glib.woken() != 0 || due != 0 && current >= due { return 0 }
+        p.refresh()
+        if !wants_window() && p.runner.open_count() == 0 {
+            if p.used {
+                p.used = false
+                // Rebuild visible trees on demand, retaining only editable values.
+                p.screen.trees = [[], [], [], []]
+                p.screen.open = .None
+                p.screen.drag = .None
+                p.screen.readout = false
+                p.screen.scripts = 0
+                p.checked = .None
+                let idle = take_state()
+                idle.holding = false
+                for i in EMBEDDED..4 { if idle.trees[i].open { idle.trees[i].dirty = true } }
+                put_state(move idle)
+                Pump.memory_trim()
+            }
+            return wait_glib(due)
+        }
+        p.used = true
+        let fade = p.fade()
+        if p.screen.readout && !p.screen.hidden {
+            let angles = [tenth(Pump.angle(0)), tenth(Pump.angle(1)), tenth(Pump.angle(2))]
+            if angles != p.screen.angles {
+                p.screen.angles = angles
+                p.runner.invalidate(MAIN_WINDOW)
+            }
+        }
+        p.screen.pump = Pump.fd()
+        let timeout = Pump.timeout()
+        p.screen.now_ns = p.runner.now_ns()
+        let pause = if due != 0 { (due - current).to_i64() } else { -1 }
+        for limit in [timeout.to_i64(), fade] { if limit >= 0 && (pause < 0 || limit < pause) { pause = limit } }
+        // Ends the turn without a message, because every message draws all windows again.
+        p.runner.set_idle_wait_ms(if pause < 0 { IDLE_MS } else { pause.to_u64() })
+        // A window opens under the name the desktop file relies on and is renamed afterwards.
+        p.screen.title = if p.runner.is_open(MAIN_WINDOW) { "Galaxy Buds Manager" } else { "galaxy-buds-blood" }
+        p.screen.console_title = if p.runner.is_open(CONSOLE_WINDOW) { tr("Packet monitor") } else { "galaxy-buds-blood" }
+        let popping = p.screen.popup.is_some() && !p.runner.is_open(POPUP_WINDOW)
+        if popping { Pump.popup_place(std.num.clamp(pref("popuppos"), 0, 5)) }
+        let running = p.runner.next(mut p.screen, shell, { id, s, mut v => draw(s, id, mut v) }, on)
+        if popping { Pump.popup_place(-1) }
+        if !running { return -1 }
+        if p.runner.has_open_error(MAIN_WINDOW) { return -99 }
+        if p.runner.has_open_error(CONSOLE_WINDOW) { close_tool(CONSOLE) }
+        if p.runner.has_open_error(POPUP_WINDOW) {
+            let state = take_state()
+            state.popup = .None
+            put_state(move state)
+        }
+        let shown: u64 = 0
+        for window in [MAIN_WINDOW, POPUP_WINDOW, CONSOLE_WINDOW] { if p.runner.is_open(window) { shown |= 1 << window.to_u64() } }
+        // What was typed or received outside the pages.
+        p.screen.scripts |= script_bit(p.screen.name) | script_bit(p.screen.path)
+        if p.screen.popup is .Some(popup) { p.screen.scripts |= script_bit(popup.name) }
+        let media = Media { revision: Pump.revision(), product: picture_product(), bright: p.screen.look.bright, shown, scripts: p.screen.scripts }
+        if p.checked != .Some(media) {
+            p.checked = .Some(media)
+            for window in [MAIN_WINDOW, POPUP_WINDOW, CONSOLE_WINDOW] { p.load_fonts(window) }
+            p.load_artwork(media.product)
+        }
+        p.measure()
+        let events = move p.screen.outbox
+        p.screen.outbox = []
+        for msg in events { p.perform(msg) }
+        let state = take_state()
+        let copied = state.copy.clone()
+        state.copy = .None
+        // A list in a tool does not stop the page of main.blood.
+        let kept = state.holding
+        state.holding = p.screen.open is .Some(at) && at >> 16 == PAGE || p.screen.drag is .Some(held) && held.0 >> 16 == PAGE
+        // main.blood kept its page back meanwhile.
+        let released = kept && !state.holding
+        put_state(move state)
+        if released { Glib.wake() }
+        if copied is .Some(text) {
+            let window = if p.runner.is_open(CONSOLE_WINDOW) && p.screen.console { CONSOLE_WINDOW } else { MAIN_WINDOW }
+            let _ = p.runner.with_window(window) { mut w => let _ = w.clipboard_write(text) }
+        }
+    }
+    0
+}

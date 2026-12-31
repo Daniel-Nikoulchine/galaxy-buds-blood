@@ -1,252 +1,103 @@
 namespace buds.window
 
-// Window, widget and dialog layer. GTK, GLib, GDK and Cairo are called directly
-// through the FFI; native/linux.c keeps only symbol-name and varargs bridges.
+// State of the windows, GLib event loop, artwork and the maintenance page. Everything
+// visible is drawn with pkg/ui in pane.blood.
 
-@repr(C) @derive(Copy)
-struct RGBA {
-    red: f32
-    green: f32
-    blue: f32
-    alpha: f32
+// What a tool or the page of main.blood has recorded.
+struct Tree {
+    nodes: Vec<Node> = []
+    open: bool = false
+    code: i32 = 0
+    arg: str = ""
+    // Has to be recorded again.
+    dirty: bool = false
+    // Recorded, but not drawn yet.
+    fresh: bool = false
 }
 
-@derive(Copy)
-struct Texture {
-    data: u64
-    texture: u64
+// Numbers of the trees. Handles carry them in the upper bits.
+const PAGE: u64 = 0
+const EMBEDDED: u64 = 1
+const SHEET: u64 = 2
+const CONSOLE: u64 = 3
+// Rename, firmware and logs use the sheet as well.
+const MAINTENANCE: i32 = 100
+
+@derive(Eq)
+struct Popup {
+    name: str = ""
+    left: i32 = 0
+    right: i32 = 0
+    cradle: i32 = 0
+    placement: i32 = 0
+    until: u64 = 0
+}
+
+// A path typed by hand, for desktops without a file dialog.
+struct PathAsk {
+    command: str = ""
+    save: bool = false
+    name: str = ""
+    wanted: bool = false
 }
 
 struct AppState {
-    window: u64 = 0
-    scroll: u64 = 0
-    rail: u64 = 0
-    action: i32 = 0
-    hidden: i32 = 0
-    position: f64 = 0.0
-    held: u64 = 0
-    held_focus: u64 = 0
-    held_key: str = ""
-    embedding: bool = false
-    kept: bool = false
-    had_focus: bool = false
-    focused: u64 = 0
-    focus_epoch: u64 = 0
+    trees: Vec<Tree> = [Tree {}, Tree {}, Tree {}, Tree {}]
+    // Tree being recorded and the content width of each.
+    drawing: u64 = 0
+    widths: [i32; 4] = [600; 4]
+    page: u64 = 0
+    holding: bool = false
+    keep_embedded: bool = false
+    // Events for main.blood in the order they came.
+    actions: Vec<i32> = []
+    hidden: bool = false
     product: i32 = 3
-    textures: Vec<Texture> = []
-    dialog: u64 = 0
-    feedback: u64 = 0
-    submit: u64 = 0
-    cancel: u64 = 0
-    entry: u64 = 0
-    kind: u64 = 0
-    busy: bool = false
-    device_address: str = ""
+    popup: Option<Popup> = .None
+    ask: PathAsk
+    copy: Option<str> = .None
+    job: Job
     firmware_path: str = ""
-    firmware_set: bool = false
-    operation: i32 = 0
     wanted_name: str = ""
-    wanted_set: bool = false
+}
+
+// 0 rename, 1 check firmware, 2 install it, 3 read a log.
+struct Job {
+    operation: i32 = 0
+    title: str = ""
+    address: str = ""
+    name: str = ""
+    kind: i32 = 0
+    note: str = ""
+    busy: bool = false
+    done: bool = false
     log_path: str = ""
     partial: str = ""
 }
 
-struct SlideState {
-    range: u64 = 0
-    text: u64 = 0
-    names: Vec<str> = []
-    id: i32 = 0
-    low: i32 = 0
-    timer: u32 = 0
-}
-
-@derive(Copy)
-struct TickState {
-    elapsed: bool = false
-}
-
-@derive(Copy)
-struct FocusWatch {
-    object: u64 = 0
-    epoch: u64 = 0
-}
-
-extern service Gtk {
+extern service Glib {
     fn flatpak_env(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_getenv"
     fn set_prgname(name: std.ffi.CStr) = "g_set_prgname"
-    fn init_check() -> i32 = "gtk_init_check"
-    fn css_provider_new() -> u64 = "gtk_css_provider_new"
-    fn css_provider_load_from_string(provider: u64, text: std.ffi.CStr) = "gtk_css_provider_load_from_string"
-    fn display_get_default() -> u64 = "gdk_display_get_default"
-    fn style_add_provider(display: u64, provider: u64, priority: u32) = "gtk_style_context_add_provider_for_display"
-    fn window_new() -> u64 = "gtk_window_new"
-    fn window_set_title(window: u64, title: std.ffi.CStr) = "gtk_window_set_title"
-    fn window_set_default_size(window: u64, width: i32, height: i32) = "gtk_window_set_default_size"
-    fn window_get_focus(window: u64) -> u64 = "gtk_window_get_focus"
-    fn window_present(window: u64) = "gtk_window_present"
-    fn window_set_child(window: u64, child: u64) = "gtk_window_set_child"
-    fn window_destroy(window: u64) = "gtk_window_destroy"
-    fn window_set_transient_for(window: u64, parent: u64) = "gtk_window_set_transient_for"
-    fn window_set_modal(window: u64, modal: i32) = "gtk_window_set_modal"
-    fn scrolled_window_new() -> u64 = "gtk_scrolled_window_new"
-    fn scrolled_window_get_child(scroll: u64) -> u64 = "gtk_scrolled_window_get_child"
-    fn scrolled_window_set_child(scroll: u64, child: u64) = "gtk_scrolled_window_set_child"
-    fn scrolled_window_get_hadjustment(scroll: u64) -> u64 = "gtk_scrolled_window_get_hadjustment"
-    fn scrolled_window_get_vadjustment(scroll: u64) -> u64 = "gtk_scrolled_window_get_vadjustment"
-    fn adjustment_get_value(adjustment: u64) -> f64 = "gtk_adjustment_get_value"
-    fn adjustment_set_value(adjustment: u64, value: f64) = "gtk_adjustment_set_value"
-    fn box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
-    fn box_set_homogeneous(box: u64, homogeneous: i32) = "gtk_box_set_homogeneous"
-    fn box_append(box: u64, child: u64) = "gtk_box_append"
-    fn box_remove(box: u64, child: u64) = "gtk_box_remove"
-    fn widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
-    fn widget_has_css_class(widget: u64, name: std.ffi.CStr) -> i32 = "gtk_widget_has_css_class"
-    fn widget_set_hexpand(widget: u64, expand: i32) = "gtk_widget_set_hexpand"
-    fn widget_set_vexpand(widget: u64, expand: i32) = "gtk_widget_set_vexpand"
-    fn widget_set_sensitive(widget: u64, sensitive: i32) = "gtk_widget_set_sensitive"
-    fn widget_set_visible(widget: u64, visible: i32) = "gtk_widget_set_visible"
-    fn widget_get_visible(widget: u64) -> i32 = "gtk_widget_get_visible"
-    fn widget_set_direction(widget: u64, direction: i32) = "gtk_widget_set_direction"
-    fn widget_get_default_direction() -> i32 = "gtk_widget_get_default_direction"
-    fn widget_set_size_request(widget: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
-    fn widget_set_halign(widget: u64, align: i32) = "gtk_widget_set_halign"
-    fn widget_set_valign(widget: u64, align: i32) = "gtk_widget_set_valign"
-    fn widget_set_overflow(widget: u64, overflow: i32) = "gtk_widget_set_overflow"
-    fn widget_get_width(widget: u64) -> i32 = "gtk_widget_get_width"
-    fn widget_get_margin_start(widget: u64) -> i32 = "gtk_widget_get_margin_start"
-    fn widget_set_margin_start(widget: u64, margin: i32) = "gtk_widget_set_margin_start"
-    fn widget_set_margin_end(widget: u64, margin: i32) = "gtk_widget_set_margin_end"
-    fn widget_get_first_child(widget: u64) -> u64 = "gtk_widget_get_first_child"
-    fn widget_get_last_child(widget: u64) -> u64 = "gtk_widget_get_last_child"
-    fn widget_get_parent(widget: u64) -> u64 = "gtk_widget_get_parent"
-    fn widget_is_ancestor(widget: u64, ancestor: u64) -> i32 = "gtk_widget_is_ancestor"
-    fn widget_set_tooltip_text(widget: u64, text: std.ffi.CStr) = "gtk_widget_set_tooltip_text"
-    fn widget_set_cursor_from_name(widget: u64, name: std.ffi.CStr) = "gtk_widget_set_cursor_from_name"
-    fn widget_add_controller(widget: u64, controller: u64) = "gtk_widget_add_controller"
-    fn widget_get_color(widget: u64, mut color: RGBA) = "gtk_widget_get_color"
-    fn widget_grab_focus(widget: u64) -> i32 = "gtk_widget_grab_focus"
-    fn viewport_get_type() -> u64 = "gtk_viewport_get_type"
-    fn viewport_get_child(viewport: u64) -> u64 = "gtk_viewport_get_child"
-    fn text_get_type() -> u64 = "gtk_text_get_type"
-    fn text_grab_focus_without_selecting(widget: u64) -> i32 = "gtk_text_grab_focus_without_selecting"
-    fn label_new(text: std.ffi.CStr) -> u64 = "gtk_label_new"
-    fn label_set_xalign(label: u64, align: f32) = "gtk_label_set_xalign"
-    fn label_set_wrap(label: u64, wrap: i32) = "gtk_label_set_wrap"
-    fn label_set_wrap_mode(label: u64, mode: i32) = "gtk_label_set_wrap_mode"
-    fn label_set_natural_wrap_mode(label: u64, mode: i32) = "gtk_label_set_natural_wrap_mode"
-    fn label_set_text(label: u64, text: std.ffi.CStr) = "gtk_label_set_text"
-    fn button_new() -> u64 = "gtk_button_new"
-    fn button_new_with_label(text: std.ffi.CStr) -> u64 = "gtk_button_new_with_label"
-    fn button_set_child(button: u64, child: u64) = "gtk_button_set_child"
-    fn button_set_label(button: u64, text: std.ffi.CStr) = "gtk_button_set_label"
-    fn switch_new() -> u64 = "gtk_switch_new"
-    fn switch_set_active(widget: u64, active: i32) = "gtk_switch_set_active"
-    fn scale_new_with_range(orientation: i32, low: f64, high: f64, step: f64) -> u64 = "gtk_scale_new_with_range"
-    fn scale_set_has_origin(scale: u64, origin: i32) = "gtk_scale_set_has_origin"
-    fn range_set_round_digits(range: u64, digits: i32) = "gtk_range_set_round_digits"
-    fn range_set_value(range: u64, value: f64) = "gtk_range_set_value"
-    fn range_get_value(range: u64) -> f64 = "gtk_range_get_value"
-    fn range_set_inverted(range: u64, inverted: i32) = "gtk_range_set_inverted"
-    fn drop_down_set_selected(dropdown: u64, position: u32) = "gtk_drop_down_set_selected"
-    fn drop_down_get_selected(dropdown: u64) -> u32 = "gtk_drop_down_get_selected"
-    fn drop_down_new(model: u64, expression: u64) -> u64 = "gtk_drop_down_new"
-    fn string_list_new(items: u64) -> u64 = "gtk_string_list_new"
-    fn string_list_append(list: u64, text: std.ffi.CStr) = "gtk_string_list_append"
-    fn progress_bar_new() -> u64 = "gtk_progress_bar_new"
-    fn progress_bar_set_fraction(bar: u64, fraction: f64) = "gtk_progress_bar_set_fraction"
-    fn drawing_area_new() -> u64 = "gtk_drawing_area_new"
-    fn drawing_area_set_draw_func(area: u64, draw: u64, data: u64, destroy: u64) = "gtk_drawing_area_set_draw_func"
-    fn gesture_click_new() -> u64 = "gtk_gesture_click_new"
-    fn image_new_from_paintable(paintable: u64) -> u64 = "gtk_image_new_from_paintable"
-    fn image_set_pixel_size(image: u64, size: i32) = "gtk_image_set_pixel_size"
-    fn entry_new() -> u64 = "gtk_entry_new"
-    fn entry_set_placeholder_text(entry: u64, text: std.ffi.CStr) = "gtk_entry_set_placeholder_text"
-    fn entry_set_max_length(entry: u64, max: i32) = "gtk_entry_set_max_length"
-    fn editable_set_text(editable: u64, text: std.ffi.CStr) = "gtk_editable_set_text"
-    fn editable_get_text(editable: u64) -> std.ffi.CStr = "gtk_editable_get_text"
-    fn file_dialog_new() -> u64 = "gtk_file_dialog_new"
-    fn file_dialog_set_initial_name(dialog: u64, name: std.ffi.CStr) = "gtk_file_dialog_set_initial_name"
-    fn file_dialog_open(dialog: u64, parent: u64, cancellable: u64, callback: u64, data: u64) = "gtk_file_dialog_open"
-    fn file_dialog_save(dialog: u64, parent: u64, cancellable: u64, callback: u64, data: u64) = "gtk_file_dialog_save"
-    fn file_dialog_open_finish(dialog: u64, result: u64, error: u64) -> u64 = "gtk_file_dialog_open_finish"
-    fn file_dialog_save_finish(dialog: u64, result: u64, error: u64) -> u64 = "gtk_file_dialog_save_finish"
-    fn signal_connect_data(instance: u64, signal: std.ffi.CStr, handler: u64, data: u64, destroy: u64, flags: u32) -> u64 = "g_signal_connect_data"
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
     fn object_unref(object: u64) = "g_object_unref"
-    fn object_ref_sink(object: u64) -> u64 = "g_object_ref_sink"
-    fn object_set_data(object: u64, key: std.ffi.CStr, data: u64) -> u64 = "g_object_set_data"
-    fn object_get_data(object: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
-    fn object_set_data_full(object: u64, key: std.ffi.CStr, data: u64, destroy: u64) = "g_object_set_data_full"
-    fn popover_get_type() -> u64 = "gtk_popover_get_type"
-    fn widget_get_mapped(widget: u64) -> i32 = "gtk_widget_get_mapped"
-    fn widget_get_next_sibling(widget: u64) -> u64 = "gtk_widget_get_next_sibling"
-    fn type_check_instance_is_a(instance: u64, kind: u64) -> i32 = "g_type_check_instance_is_a"
-    fn idle_add(function: u64, data: u64) -> u32 = "g_idle_add"
-    fn timeout_add(interval: u32, function: u64, data: u64) -> u32 = "g_timeout_add"
-    fn source_remove(tag: u32) -> i32 = "g_source_remove"
+    fn timer(interval: u32) -> u64 = "buds_timer"
+    fn expired(source: u64) -> i32 = "g_source_is_destroyed"
+    fn destroy(source: u64) = "g_source_destroy"
+    fn unref(source: u64) = "g_source_unref"
+    fn wake() = "buds_wake"
+    fn woken() -> i32 = "buds_woken"
     fn main_context_iteration(context: u64, may_block: i32) -> i32 = "g_main_context_iteration"
     fn get_monotonic_time() -> i64 = "g_get_monotonic_time"
-    fn bytes_new_static(data: u64, size: u64) -> u64 = "g_bytes_new_static"
-    fn bytes_unref(bytes: u64) = "g_bytes_unref"
-    fn texture_new_from_bytes(bytes: u64, error: u64) -> u64 = "gdk_texture_new_from_bytes"
-    fn texture_get_width(texture: u64) -> i32 = "gdk_texture_get_width"
-    fn texture_get_height(texture: u64) -> i32 = "gdk_texture_get_height"
-    fn texture_download(texture: u64, data: u64, stride: u64) = "gdk_texture_download"
-    fn rgba_parse(mut color: RGBA, spec: std.ffi.CStr) -> i32 = "gdk_rgba_parse"
-    fn cairo_set_source_rgba(cr: u64, color: RGBA) = "gdk_cairo_set_source_rgba"
-    fn file_get_path(file: u64) -> Option<std.ffi.CStr> = "g_file_get_path"
-    fn g_free(pointer: u64) = "g_free"
     fn g_rename(old: std.ffi.CStr, new: std.ffi.CStr) -> i32 = "g_rename"
     fn g_unlink(path: std.ffi.CStr) -> i32 = "g_unlink"
     fn mkstemp_full(@ptr mut template: [u8], flags: i32, mode: i32) -> i32 = "g_mkstemp_full"
     fn subprocess_get_successful(child: u64) -> i32 = "g_subprocess_get_successful"
     fn subprocess_communicate_utf8_async(child: u64, input: u64, cancellable: u64, callback: u64, data: u64) = "g_subprocess_communicate_utf8_async"
     fn ascii_formatd(@ptr mut buffer: [u8], length: i32, format: std.ffi.CStr, value: f64) -> u64 = "g_ascii_formatd"
-    fn cairo_translate(cr: u64, x: f64, y: f64) = "cairo_translate"
-    fn cairo_scale(cr: u64, x: f64, y: f64) = "cairo_scale"
-    fn cairo_set_line_width(cr: u64, width: f64) = "cairo_set_line_width"
-    fn cairo_set_line_cap(cr: u64, cap: i32) = "cairo_set_line_cap"
-    fn cairo_set_line_join(cr: u64, join: i32) = "cairo_set_line_join"
-    fn cairo_move_to(cr: u64, x: f64, y: f64) = "cairo_move_to"
-    fn cairo_line_to(cr: u64, x: f64, y: f64) = "cairo_line_to"
-    fn cairo_curve_to(cr: u64, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64) = "cairo_curve_to"
-    fn cairo_rectangle(cr: u64, x: f64, y: f64, w: f64, h: f64) = "cairo_rectangle"
-    fn cairo_new_sub_path(cr: u64) = "cairo_new_sub_path"
-    fn cairo_close_path(cr: u64) = "cairo_close_path"
-    fn cairo_arc(cr: u64, xc: f64, yc: f64, radius: f64, angle1: f64, angle2: f64) = "cairo_arc"
-    fn cairo_fill(cr: u64) = "cairo_fill"
-    fn cairo_stroke(cr: u64) = "cairo_stroke"
-    fn image_surface_create(format: i32, width: i32, height: i32) -> u64 = "cairo_image_surface_create"
-    fn image_surface_get_data(surface: u64) -> u64 = "cairo_image_surface_get_data"
-    fn image_surface_get_stride(surface: u64) -> i32 = "cairo_image_surface_get_stride"
-    fn surface_mark_dirty(surface: u64) = "cairo_surface_mark_dirty"
-    fn mask_surface(cr: u64, surface: u64, x: f64, y: f64) = "cairo_mask_surface"
-    fn surface_destroy(surface: u64) = "cairo_surface_destroy"
 
-    @c_symbol("buds_cb_closing") fn closing_sym() -> std.ffi.CFn<fn(u64, u64) -> i32>
-    @c_symbol("buds_cb_clicked") fn clicked_sym() -> std.ffi.CFn<fn(u64, u64) -> ()>
-    @c_symbol("buds_cb_glyph") fn glyph_sym() -> std.ffi.CFn<fn(u64, u64, i32, i32, u64) -> ()>
-    @c_symbol("buds_cb_battery") fn battery_sym() -> std.ffi.CFn<fn(u64, u64, i32, i32, u64) -> ()>
-    @c_symbol("buds_cb_outline") fn outline_sym() -> std.ffi.CFn<fn(u64, u64, i32, i32, u64) -> ()>
-    @c_symbol("buds_cb_switch_unit") fn switch_unit_sym() -> std.ffi.CFn<fn(u64, i32, f64, f64, u64) -> ()>
-    @c_symbol("buds_cb_picked") fn picked_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
-    @c_symbol("buds_cb_moved") fn moved_sym() -> std.ffi.CFn<fn(u64, u64) -> ()>
-    @c_symbol("buds_cb_settled") fn settled_sym() -> std.ffi.CFn<fn(u64) -> i32>
-    @c_symbol("buds_cb_slide_destroy") fn slide_destroy_sym() -> std.ffi.CFn<fn(u64) -> ()>
-    @c_symbol("buds_cb_toggle") fn toggle_sym() -> std.ffi.CFn<fn(u64, i32, u64) -> i32>
-    @c_symbol("buds_cb_color_changed") fn color_changed_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
-    @c_symbol("buds_cb_center") fn center_sym() -> std.ffi.CFn<fn(u64) -> i32>
-    @c_symbol("buds_cb_resized") fn resized_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
-    @c_symbol("buds_cb_tick") fn tick_sym() -> std.ffi.CFn<fn(u64) -> i32>
-    @c_symbol("buds_cb_focus_destroy") fn focus_destroy_sym() -> std.ffi.CFn<fn(u64) -> ()>
-    @c_symbol("buds_cb_name_typed") fn name_typed_sym() -> std.ffi.CFn<fn(u64, u64) -> ()>
-    @c_symbol("buds_cb_name_sent") fn name_sent_sym() -> std.ffi.CFn<fn(u64, u64) -> ()>
-    @c_symbol("buds_cb_close_dialog") fn close_dialog_sym() -> std.ffi.CFn<fn(u64, u64) -> i32>
-    @c_symbol("buds_cb_dismiss") fn dismiss_sym() -> std.ffi.CFn<fn(u64, u64) -> ()>
     @c_symbol("buds_cb_completed") fn completed_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("buds_cb_log_saved") fn log_saved_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
-    @c_symbol("buds_cb_log_chosen") fn log_chosen_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
-    @c_symbol("buds_cb_chosen") fn chosen_sym() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
-    @c_symbol("buds_cb_run_job") fn run_job_sym() -> std.ffi.CFn<fn(u64, u64) -> ()>
 }
 
 extern service Native {
@@ -256,18 +107,14 @@ extern service Native {
     fn tools_init() = "buds_tools_init"
     fn close_to_tray() -> i32 = "buds_close_to_tray"
     fn tray() -> i32 = "buds_tray"
-    fn tools(code: i32, arg: [u8]) = "buds_tools"
-    fn ui_caption(text: std.ffi.CStr) -> u64 = "buds_ui_caption"
-    fn ui_hint(box: u64, title: std.ffi.CStr, text: std.ffi.CStr) -> u64 = "buds_ui_hint"
-    fn ui_pane(title: std.ffi.CStr, width: i32, height: i32) -> u64 = "buds_ui_pane"
-    fn ui_line(box: u64, label: std.ffi.CStr) -> u64 = "buds_ui_line"
-    fn ui_button(row: u64, label: std.ffi.CStr, clicked: u64, data: u64) -> u64 = "buds_ui_button"
-    fn ui_choices(items: [u8]) -> u64 = "buds_ui_choices"
-    fn accessible_label(widget: u64, label: std.ffi.CStr) = "buds_accessible_label"
+    fn tool_visit(code: i32, arg: [u8], open: i32) = "buds_tool_visit"
+    fn tool_draw(code: i32, page: u64) = "buds_tool_draw"
+    fn tool_event(command: [u8], value: i32, text: [u8]) = "buds_tool_event"
+    fn file_dialog(command: [u8], save: i32, name: [u8]) = "buds_file_dialog"
+    fn picture_index(id: i32, product: i32) -> i32 = "buds_picture_index"
     fn picture_count() -> i32 = "buds_picture_count"
     fn picture_id(index: i32) -> i32 = "buds_picture_id"
     fn picture_model(index: i32) -> i32 = "buds_picture_model"
-    fn picture_standard(index: i32) -> i32 = "buds_picture_standard"
     fn picture_name(index: i32) -> std.ffi.CStr = "buds_picture_name"
     fn picture_data(index: i32, right: i32) -> u64 = "buds_picture_data"
     fn picture_size(index: i32, right: i32) -> u64 = "buds_picture_size"
@@ -299,1356 +146,193 @@ fn pref_set(key: str, value: i32) needs { Native } {
     provide { std.mem.Arena } { Native.pref_set(cstr(key), value) }
 }
 
-fn bytes_eq(a: [u8], b: [u8]) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() {
-        if a[i] != b[i] { return false }
-    }
-    true
-}
-
-fn style_is(style: [u8], name: [u8]) -> bool {
-    bytes_eq(style, name)
-}
-
-fn ptr_int(value: i32) -> u64 {
-    value.to_i64().to_u64()
-}
-
-fn round_i32(value: f64) -> i32 {
-    let adjusted = if value >= 0.0 { value + 0.5 } else { value - 0.5 }
-    adjusted.to_i32()
-}
-
 fn nul_text(data: [u8]) -> str {
     let n: u64 = 0
     while n < data.len() && data[n] != 0 { n += 1 }
     std.text.from_utf8_lossy(data[0..n])
 }
 
-fn leading_int(text: str) -> i32 {
-    let b = std.bytes.of_str(text)
-    let n = b.len()
-    let i: u64 = 0
-    while i < n && (b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13) { i += 1 }
-    let sign: i32 = if i < n && b[i] == 45 { i += 1; -1 } else { if i < n && b[i] == 43 { i += 1 }; 1 }
-    let value: i32 = 0
-    while i < n && b[i] >= 48 && b[i] <= 57 {
-        value = value * 10 + (b[i].to_i32() - 48)
-        i += 1
-    }
-    value * sign
-}
-
 fn gain_text(value: i32) -> str {
     if value > 0 { "+${value} dB" } else if value < 0 { "${value} dB" } else { "0 dB" }
-}
-
-fn connect(instance: u64, signal: std.ffi.CStr, handler: u64, data: u64) needs { Gtk } {
-    let _ = Gtk.signal_connect_data(instance, signal, handler, data, 0u64, 0u32)
-}
-
-// --- widget helpers with short arena scopes --------------------------------
-
-fn new_label(text: str) -> u64 needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.label_new(cstr(text)) }
-}
-
-fn new_button(text: str) -> u64 needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.button_new_with_label(cstr(text)) }
-}
-
-fn set_label_text(label: u64, text: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.label_set_text(label, cstr(text)) }
-}
-
-fn set_button_label(button: u64, text: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.button_set_label(button, cstr(text)) }
-}
-
-fn set_tooltip(widget: u64, text: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.widget_set_tooltip_text(widget, cstr(text)) }
-}
-
-fn set_placeholder(entry: u64, text: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.entry_set_placeholder_text(entry, cstr(text)) }
-}
-
-fn set_editable_text(editable: u64, text: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.editable_set_text(editable, cstr(text)) }
-}
-
-fn set_window_title(window: u64, text: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.window_set_title(window, cstr(text)) }
-}
-
-fn set_initial_name(dialog: u64, name: str) needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.file_dialog_set_initial_name(dialog, cstr(name)) }
-}
-
-fn add_class_c(widget: u64, name: std.ffi.CStr) needs { Gtk } {
-    Gtk.widget_add_css_class(widget, name)
-}
-
-fn accessible_label(widget: u64, text: str) needs { Gtk, Native } {
-    provide { std.mem.Arena } { Native.accessible_label(widget, cstr(text)) }
-}
-
-fn caption(text: str) -> u64 needs { Gtk, Native } {
-    provide { std.mem.Arena } { Native.ui_caption(cstr(text)) }
-}
-
-fn hint_box(box: u64, title: str, text: str) -> u64 needs { Gtk, Native } {
-    provide { std.mem.Arena } { Native.ui_hint(box, cstr(title), cstr(text)) }
-}
-
-fn pane_box(title: str, width: i32, height: i32) -> u64 needs { Gtk, Native } {
-    provide { std.mem.Arena } { Native.ui_pane(cstr(title), width, height) }
-}
-
-fn line_box(box: u64, label: str) -> u64 needs { Gtk, Native } {
-    provide { std.mem.Arena } { Native.ui_line(box, cstr(label)) }
-}
-
-fn button_row(row: u64, label: str, clicked: u64, data: u64) -> u64 needs { Gtk, Native } {
-    provide { std.mem.Arena } { Native.ui_button(row, cstr(label), clicked, data) }
-}
-
-fn editable_text(editable: u64) -> str needs { Gtk } {
-    let raw = Gtk.editable_get_text(editable)
-    raw.to_str() ?? ""
 }
 
 // Resolved by the kernel, so it still works after an update replaced the file.
 const OWN_EXE: str = "/proc/self/exe"
 
-fn rename_file(old: str, new: str) -> i32 needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.g_rename(cstr(old), cstr(new)) }
+fn rename_file(old: str, new: str) -> i32 needs { Glib } {
+    provide { std.mem.Arena } { Glib.g_rename(cstr(old), cstr(new)) }
 }
 
-fn unlink_file(path: str) -> i32 needs { Gtk } {
-    provide { std.mem.Arena } { Gtk.g_unlink(cstr(path)) }
+fn unlink_file(path: str) -> i32 needs { Glib } {
+    provide { std.mem.Arena } { Glib.g_unlink(cstr(path)) }
 }
 
 // --- application state -----------------------------------------------------
 
-fn state_handle() -> u64 needs { Gtk } {
-    let display = Gtk.display_get_default()
-    if display == 0 { return 0 }
-    Gtk.object_get_data(display, c"buds-window-state")
+fn state_handle() -> u64 needs { Glib } { Glib.store_get(c"window") }
+
+fn take_state() -> AppState needs { Glib } { std.hot.box_take<AppState>(state_handle()) }
+
+fn put_state(move state: AppState) needs { Glib } { std.hot.box_put<AppState>(state_handle(), move state) }
+
+fn wants_window() -> bool needs { Glib } {
+    if state_handle() == 0 { return false }
+    let state = take_state()
+    let wanted = !state.hidden || state.popup.is_some() || state.trees[CONSOLE].open
+    put_state(move state)
+    wanted
 }
 
-fn take_state() -> AppState needs { Gtk } {
-    std.hot.box_take<AppState>(state_handle())
+const EVENTS: u64 = 64
+
+// Showing, hiding and redrawing twice in a row changes nothing.
+fn enqueue(mut list: Vec<i32>, code: i32) {
+    if code == 0 || list.len() >= EVENTS || (code is -2 | -9 | -10 && !list.is_empty() && list[list.len() - 1] == code) { return }
+    list.push(code)
 }
 
-fn put_state(move state: AppState) needs { Gtk } {
-    std.hot.box_put<AppState>(state_handle(), move state)
+test "events keep their order and repeated keys" {
+    let list: Vec<i32> = []
+    for code in [-3i32, -3, -10, -10, 7, -2] { enqueue(mut list, code) }
+    assert list == [-3, -3, -10, 7, -2]
 }
 
-fn set_action(code: i32) needs { Gtk } {
+@export("buds_next_click")
+pub fn next_click() -> i32 { provide { Glib } { get_action(true) } }
+
+fn set_action(code: i32) needs { Glib } {
     let handle = state_handle()
     if handle == 0 { return }
     let state = std.hot.box_take<AppState>(handle)
-    if state.action == 0 { state.action = code }
+    enqueue(mut state.actions, code)
+    // Language, colours and temperature unit also show in the tools.
+    if code == -10 { for i in EMBEDDED..4 { if state.trees[i].open { state.trees[i].dirty = true } } }
     std.hot.box_put<AppState>(handle, move state)
 }
 
-fn assign_action(code: i32) needs { Gtk } {
-    let handle = state_handle()
-    if handle == 0 { return }
-    let state = std.hot.box_take<AppState>(handle)
-    state.action = code
-    std.hot.box_put<AppState>(handle, move state)
-}
-
-fn get_action() -> i32 needs { Gtk } {
+// Takes the next event, or with `clicks` the next one of the shown page.
+fn get_action(clicks: bool) -> i32 needs { Glib } {
     let handle = state_handle()
     if handle == 0 { return 0 }
     let state = std.hot.box_take<AppState>(handle)
-    let code = state.action
+    let code: i32 = 0
+    for i in 0..state.actions.len() {
+        if clicks && state.actions[i] <= 0 { continue }
+        code = state.actions.remove(i) ?? 0
+        break
+    }
     std.hot.box_put<AppState>(handle, move state)
     code
 }
 
-// --- draw callbacks --------------------------------------------------------
-
-fn glyph_polygon(cr: u64, i: i32) needs { Gtk } {
-    if i == 0 {
-        Gtk.cairo_move_to(cr, 3.0, 10.0)
-        Gtk.cairo_line_to(cr, 12.0, 2.0)
-        Gtk.cairo_line_to(cr, 21.0, 10.0)
-        Gtk.cairo_line_to(cr, 21.0, 21.0)
-        Gtk.cairo_line_to(cr, 15.0, 21.0)
-        Gtk.cairo_line_to(cr, 15.0, 14.0)
-        Gtk.cairo_line_to(cr, 9.0, 14.0)
-        Gtk.cairo_line_to(cr, 9.0, 21.0)
-        Gtk.cairo_line_to(cr, 3.0, 21.0)
-        Gtk.cairo_close_path(cr)
-        Gtk.cairo_fill(cr)
-    } else if i == 1 {
-        Gtk.cairo_arc(cr, 12.0, 12.0, 10.0, 3.141592653589793, 6.283185307179586)
-        Gtk.cairo_line_to(cr, 22.0, 20.0)
-        Gtk.cairo_line_to(cr, 19.0, 20.0)
-        Gtk.cairo_line_to(cr, 19.0, 13.0)
-        Gtk.cairo_move_to(cr, 2.0, 12.0)
-        Gtk.cairo_line_to(cr, 2.0, 20.0)
-        Gtk.cairo_line_to(cr, 5.0, 20.0)
-        Gtk.cairo_line_to(cr, 5.0, 13.0)
-        Gtk.cairo_move_to(cr, 9.0, 15.0)
-        Gtk.cairo_line_to(cr, 9.0, 20.0)
-        Gtk.cairo_move_to(cr, 12.0, 12.0)
-        Gtk.cairo_line_to(cr, 12.0, 22.0)
-        Gtk.cairo_move_to(cr, 15.0, 15.0)
-        Gtk.cairo_line_to(cr, 15.0, 20.0)
-    } else if i == 2 {
-        for k in 0..5 {
-            let j = k.to_i32() - 2
-            let t: i32 = 10 - 4 * if j < 0 { -j } else { j }
-            let x: f64 = 12.0 + 4.0 * j.to_f64()
-            Gtk.cairo_move_to(cr, x, 12.0 - t.to_f64())
-            Gtk.cairo_line_to(cr, x, 12.0 + t.to_f64())
-        }
-    } else if i == 3 {
-        Gtk.cairo_move_to(cr, 9.0, 22.0)
-        Gtk.cairo_line_to(cr, 4.0, 17.0)
-        Gtk.cairo_arc(cr, 9.0, 13.0, 6.0, 2.4, 7.05)
-        Gtk.cairo_line_to(cr, 9.0, 22.0)
-        Gtk.cairo_new_sub_path(cr)
-        Gtk.cairo_arc(cr, 9.0, 13.0, 1.0, 0.0, 6.283185307179586)
-        Gtk.cairo_new_sub_path(cr)
-        Gtk.cairo_arc(cr, 10.0, 12.0, 9.0, -1.57, -0.1)
-        Gtk.cairo_new_sub_path(cr)
-        Gtk.cairo_arc(cr, 10.0, 12.0, 12.0, -1.57, -0.1)
-    } else if i == 4 {
-        Gtk.cairo_move_to(cr, 9.0, 2.0)
-        Gtk.cairo_line_to(cr, 19.0, 2.0)
-        Gtk.cairo_curve_to(cr, 24.0, 2.0, 24.0, 6.0, 19.0, 6.0)
-        Gtk.cairo_line_to(cr, 5.0, 6.0)
-        Gtk.cairo_curve_to(cr, 0.0, 6.0, 0.0, 10.0, 5.0, 10.0)
-        Gtk.cairo_line_to(cr, 7.0, 10.0)
-        Gtk.cairo_move_to(cr, 10.0, 16.0)
-        Gtk.cairo_line_to(cr, 10.0, 10.0)
-        Gtk.cairo_curve_to(cr, 10.0, 8.0, 13.0, 8.0, 13.0, 10.0)
-        Gtk.cairo_line_to(cr, 13.0, 13.0)
-        Gtk.cairo_line_to(cr, 19.0, 15.0)
-        Gtk.cairo_line_to(cr, 17.0, 22.0)
-        Gtk.cairo_line_to(cr, 12.0, 21.0)
-        Gtk.cairo_line_to(cr, 5.0, 16.0)
-        Gtk.cairo_line_to(cr, 7.0, 14.0)
-        Gtk.cairo_line_to(cr, 10.0, 16.0)
-    } else if i == 5 {
-        Gtk.cairo_move_to(cr, 6.0, 20.0)
-        Gtk.cairo_line_to(cr, 6.0, 13.0)
-        Gtk.cairo_curve_to(cr, 1.0, 11.0, 1.0, 4.0, 6.0, 2.0)
-        Gtk.cairo_line_to(cr, 6.0, 8.0)
-        Gtk.cairo_line_to(cr, 10.0, 8.0)
-        Gtk.cairo_line_to(cr, 10.0, 2.0)
-        Gtk.cairo_curve_to(cr, 15.0, 4.0, 15.0, 11.0, 10.0, 13.0)
-        Gtk.cairo_line_to(cr, 10.0, 20.0)
-        Gtk.cairo_curve_to(cr, 10.0, 22.7, 6.0, 22.7, 6.0, 20.0)
-        Gtk.cairo_close_path(cr)
-        Gtk.cairo_move_to(cr, 18.0, 12.0)
-        Gtk.cairo_line_to(cr, 18.0, 2.0)
-        Gtk.cairo_line_to(cr, 20.0, 2.0)
-        Gtk.cairo_line_to(cr, 20.0, 12.0)
-        Gtk.cairo_rectangle(cr, 16.0, 12.0, 6.0, 10.0)
-    } else if i == 6 {
-        Gtk.cairo_rectangle(cr, 3.0, 4.0, 8.0, 8.0)
-        Gtk.cairo_rectangle(cr, 3.0, 12.0, 8.0, 8.0)
-        Gtk.cairo_rectangle(cr, 11.0, 12.0, 8.0, 8.0)
-        Gtk.cairo_move_to(cr, 16.0, 2.0)
-        Gtk.cairo_line_to(cr, 21.0, 7.0)
-        Gtk.cairo_line_to(cr, 16.0, 12.0)
-        Gtk.cairo_line_to(cr, 11.0, 7.0)
-        Gtk.cairo_close_path(cr)
-    } else if i == 7 {
-        Gtk.cairo_move_to(cr, 6.0, 6.0)
-        Gtk.cairo_line_to(cr, 18.0, 17.0)
-        Gtk.cairo_line_to(cr, 12.0, 22.0)
-        Gtk.cairo_line_to(cr, 12.0, 2.0)
-        Gtk.cairo_line_to(cr, 18.0, 7.0)
-        Gtk.cairo_line_to(cr, 6.0, 18.0)
-        Gtk.cairo_new_sub_path(cr)
-        Gtk.cairo_arc(cr, 3.0, 12.0, 0.5, 0.0, 6.283185307179586)
-        Gtk.cairo_new_sub_path(cr)
-        Gtk.cairo_arc(cr, 21.0, 12.0, 0.5, 0.0, 6.283185307179586)
-    } else if i == 8 {
-        for j in 0..24 {
-            let r: f64 = if j % 3 == 0 { 8.0 } else { 10.4 }
-            let angle: f64 = j.to_f64() * 3.141592653589793 / 12.0
-            Gtk.cairo_line_to(cr, 12.0 + r * std.f64.cos(angle), 12.0 + r * std.f64.sin(angle))
-        }
-        Gtk.cairo_close_path(cr)
-        Gtk.cairo_new_sub_path(cr)
-        Gtk.cairo_arc(cr, 12.0, 12.0, 3.5, 0.0, 6.283185307179586)
-    } else if i == 9 {
-        if Gtk.widget_get_default_direction() == 2 {
-            Gtk.cairo_translate(cr, 24.0, 0.0)
-            Gtk.cairo_scale(cr, -1.0, 1.0)
-        }
-        Gtk.cairo_move_to(cr, 10.0, 6.0)
-        Gtk.cairo_line_to(cr, 16.0, 12.0)
-        Gtk.cairo_line_to(cr, 10.0, 18.0)
-    }
-}
-
-@c_fn("buds_cb_glyph")
-fn glyph_cb(area: u64, cr: u64, w: i32, h: i32, data: u64) needs { Gtk } {
-    let color = RGBA { red: 0.0f32, green: 0.0f32, blue: 0.0f32, alpha: 1.0f32 }
-    Gtk.widget_get_color(area, mut color)
-    Gtk.cairo_set_source_rgba(cr, color)
-    Gtk.cairo_translate(cr, w.to_f64() / 2.0 - 12.0, h.to_f64() / 2.0 - 12.0)
-    Gtk.cairo_set_line_width(cr, 1.6)
-    Gtk.cairo_set_line_cap(cr, 1)
-    Gtk.cairo_set_line_join(cr, 1)
-    glyph_polygon(cr, data.to_i32())
-    Gtk.cairo_stroke(cr)
-}
-
-@c_fn("buds_cb_battery")
-fn battery_cb(area: u64, cr: u64, w: i32, h: i32, data: u64) needs { Gtk } {
-    let level = std.num.clamp(data.to_i32(), 0, 100)
-    let color = RGBA { red: 0.0f32, green: 0.0f32, blue: 0.0f32, alpha: 1.0f32 }
-    Gtk.widget_get_color(area, mut color)
-    if level != 0 && level <= 20 {
-        let _ = Gtk.rgba_parse(mut color, c"#f0715f")
-    }
-    Gtk.cairo_set_source_rgba(cr, color)
-    Gtk.cairo_translate(cr, w.to_f64() / 2.0 - 5.5, h.to_f64() / 2.0 - 9.0)
-    Gtk.cairo_rectangle(cr, 3.0, 0.0, 5.0, 2.0)
-    Gtk.cairo_fill(cr)
-    Gtk.cairo_set_line_width(cr, 1.4)
-    Gtk.cairo_set_line_join(cr, 1)
-    Gtk.cairo_rectangle(cr, 0.7, 2.7, 9.6, 14.6)
-    Gtk.cairo_stroke(cr)
-    let fill: f64 = 11.0 * level.to_f64() / 100.0
-    Gtk.cairo_rectangle(cr, 2.5, 15.5 - fill, 6.0, fill)
-    Gtk.cairo_fill(cr)
-}
-
-@c_fn("buds_cb_outline")
-fn outline_cb(area: u64, cr: u64, w: i32, h: i32, data: u64) needs { Gtk } {
-    let texture = data
-    let tw = Gtk.texture_get_width(texture)
-    let th = Gtk.texture_get_height(texture)
-    let surface = Gtk.image_surface_create(0, tw, th)
-    Gtk.texture_download(texture, Gtk.image_surface_get_data(surface), Gtk.image_surface_get_stride(surface).to_u64())
-    Gtk.surface_mark_dirty(surface)
-    let scale_x: f64 = w.to_f64() * 0.8 / tw.to_f64()
-    let scale_y: f64 = h.to_f64() * 0.8 / th.to_f64()
-    let scale: f64 = if scale_x < scale_y { scale_x } else { scale_y }
-    Gtk.cairo_translate(cr, (w.to_f64() - tw.to_f64() * scale) / 2.0, (h.to_f64() - th.to_f64() * scale) / 2.0)
-    Gtk.cairo_scale(cr, scale, scale)
-    let color = RGBA { red: 0.0f32, green: 0.0f32, blue: 0.0f32, alpha: 1.0f32 }
-    Gtk.widget_get_color(area, mut color)
-    Gtk.cairo_set_source_rgba(cr, color)
-    Gtk.mask_surface(cr, surface, 0.0, 0.0)
-    Gtk.surface_destroy(surface)
-}
-
-fn battery_symbol(level: i32) -> u64 needs { Gtk } {
-    let icon = Gtk.drawing_area_new()
-    Gtk.widget_set_size_request(icon, 11, 18)
-    Gtk.drawing_area_set_draw_func(icon, Gtk.battery_sym().raw(), level.to_u32().to_u64(), 0u64)
-    icon
-}
-
-fn symbol(index: i32) -> u64 needs { Gtk } {
-    let icon = Gtk.drawing_area_new()
-    Gtk.widget_set_size_request(icon, 24, 24)
-    if index == 9 { add_class_c(icon, c"chevron") }
-    Gtk.drawing_area_set_draw_func(icon, Gtk.glyph_sym().raw(), index.to_u32().to_u64(), 0u64)
-    icon
-}
-
-// --- callbacks for interaction ---------------------------------------------
-
-@c_fn("buds_cb_closing")
-fn closing_cb(window: u64, data: u64) -> i32 needs { Gtk, Native } {
-    let trap = Native.close_to_tray() != 0 && Native.tray() != 0
-    assign_action(if trap { -9 } else { -1 })
-    1
-}
-
-@c_fn("buds_cb_clicked")
-fn clicked_cb(button: u64, id: u64) -> () needs { Gtk } {
-    assign_action(id.to_i32())
-}
-
-@c_fn("buds_cb_switch_unit")
-fn switch_unit_cb(gesture: u64, n: i32, x: f64, y: f64, data: u64) -> () needs { Gtk, Native } {
-    pref_set("fahrenheit", if pref("fahrenheit") != 0 { 0 } else { 1 })
-    assign_action(-10)
-}
-
-@c_fn("buds_cb_picked")
-fn picked_cb(object: u64, spec: u64, id: u64) -> () needs { Gtk } {
-    let i = Gtk.drop_down_get_selected(object)
-    if i != 0xffffffffu32 {
-        assign_action(id.to_i32() + i.to_i32())
-    }
-}
-
-@c_fn("buds_cb_moved")
-fn moved_cb(range: u64, data: u64) -> () needs { Gtk, Native } {
-    let handle = data
-    let state = std.hot.box_take<SlideState>(handle)
-    let i = round_i32(Gtk.range_get_value(range)) - state.low
-    let text_widget = state.text
-    let has_names = !state.names.is_empty()
-    let update = if text_widget != 0 {
-        if has_names {
-            tr(state.names[std.num.clamp(i, 0, state.names.len().to_i32() - 1).to_u64()])
-        } else {
-            gain_text(i + state.low)
-        }
-    } else { "" }
-    if state.timer != 0 {
-        let _ = Gtk.source_remove(state.timer)
-        state.timer = 0
-    }
-    state.timer = Gtk.timeout_add(350u32, Gtk.settled_sym().raw(), handle)
-    std.hot.box_put<SlideState>(handle, move state)
-    if text_widget != 0 {
-        set_label_text(text_widget, update)
-    }
-}
-
-@c_fn("buds_cb_settled")
-fn settled_cb(data: u64) -> i32 needs { Gtk } {
-    let state = std.hot.box_take<SlideState>(data)
-    state.timer = 0
-    let code = state.id + round_i32(Gtk.range_get_value(state.range)) - state.low
-    std.hot.box_put<SlideState>(data, move state)
-    assign_action(code)
-    0
-}
-
-@c_fn("buds_cb_slide_destroy")
-fn slide_destroy_cb(data: u64) -> () needs { Gtk } {
-    let state = std.hot.box_into_inner<SlideState>(data)
-    if state.timer != 0 { let _ = Gtk.source_remove(state.timer) }
-}
-
-@c_fn("buds_cb_toggle")
-fn toggle_cb(widget: u64, state: i32, id: u64) -> i32 needs { Gtk } {
-    assign_action(id.to_i32())
-    1
-}
-
-@c_fn("buds_cb_color_changed")
-fn color_changed_cb(object: u64, spec: u64, data: u64) -> () needs { Gtk, Native } {
-    let chosen = Gtk.drop_down_get_selected(object)
-    let handle = state_handle()
-    let state = std.hot.box_take<AppState>(handle)
-    let product = state.product
-    std.hot.box_put<AppState>(handle, move state)
-    let id: i32 = 0
-    let remaining = chosen
-    let count = Native.picture_count()
-    let i: i32 = 0
-    while remaining > 0 && i < count {
-        if Native.picture_model(i) == product {
-            let next = remaining - 1u32
-            if next == 0u32 { id = Native.picture_id(i) }
-            remaining = next
-        }
-        i += 1
-    }
-    pref_set("color", id)
-    assign_action(-10)
-}
-
-@c_fn("buds_cb_center")
-fn center_cb(data: u64) -> i32 needs { Gtk } {
-    let state = take_state()
-    let scroll = state.scroll
-    put_state(move state)
-    center_scroll(scroll)
-    0
-}
-
-@c_fn("buds_cb_resized")
-fn resized_cb(adjustment: u64, spec: u64, data: u64) -> () needs { Gtk } {
-    let _ = Gtk.idle_add(Gtk.center_sym().raw(), 0u64)
-}
-
-@c_fn("buds_cb_tick")
-fn tick_cb(data: u64) -> i32 {
-    let state = std.hot.box_take<TickState>(data)
-    state.elapsed = true
-    std.hot.box_put<TickState>(data, move state)
-    0
-}
-
-@c_fn("buds_cb_focus_destroy")
-fn focus_destroy_cb(data: u64) -> () needs { Gtk } {
-    let watch = std.hot.box_into_inner<FocusWatch>(data)
-    let handle = state_handle()
-    if handle == 0 { return }
-    let state = std.hot.box_take<AppState>(handle)
-    if state.focus_epoch == watch.epoch && state.held_focus == watch.object {
-        state.held_focus = 0
-    }
-    std.hot.box_put<AppState>(handle, move state)
-}
-
-// --- public widget API -----------------------------------------------------
-
-@export("buds_window")
-pub fn window_handle() -> u64 {
-    provide { Gtk } {
-        let handle = state_handle()
-        if handle == 0 { return 0 }
-        let state = std.hot.box_take<AppState>(handle)
-        let window = state.window
-        std.hot.box_put<AppState>(handle, move state)
-        window
-    }
-}
-
 @export("desktop_event")
 pub fn desktop_event(code: i32) {
-    provide { Gtk } { set_action(code) }
-}
-
-@export("buds_hide")
-pub fn hide(value: i32) {
-    provide { Gtk } {
-        let state = take_state()
-        state.hidden = value
-        let window = state.window
-        put_state(move state)
-        if value != 0 { Gtk.widget_set_visible(window, 0) } else { Gtk.window_present(window) }
-    }
-}
-
-@export("buds_visible")
-pub fn visible() -> i32 {
-    provide { Gtk } {
-        let handle = state_handle()
-        if handle == 0 { return 0 }
-        let state = std.hot.box_take<AppState>(handle)
-        let window = state.window
-        std.hot.box_put<AppState>(handle, move state)
-        if window == 0 { 0 } else { Gtk.widget_get_visible(window) }
-    }
-}
-
-fn attach(parent: u64, child: u64, style: [u8], expand: i32) needs { Gtk } {
-    if style.len() > 0 {
-        provide { std.mem.Arena } {
-            let name = std.text.from_utf8_lossy(style)
-            Gtk.widget_add_css_class(child, cstr(name))
-        }
-    }
-    let host = parent
-    if Gtk.widget_has_css_class(child, c"pair") != 0 ||
-       Gtk.widget_has_css_class(host, c"pair") != 0 ||
-       Gtk.widget_has_css_class(host, c"leftstats") != 0 ||
-       Gtk.widget_has_css_class(host, c"rightstats") != 0 {
-        Gtk.widget_set_direction(child, 1)
-    }
-    Gtk.widget_set_hexpand(child, if expand != 0 { 1 } else { 0 })
-    Gtk.box_append(host, child)
-}
-
-@export("buds_nav")
-pub fn nav(parent: u64, index: i32, label: [u8], id: i32, active: i32) {
-    provide { Gtk, Native } {
-        provide { std.mem.Arena } {
-            let name = tr(std.text.from_utf8_lossy(label))
-            let name_c = cstr(name)
-            let button = Gtk.button_new()
-            let icon = symbol(index)
-            if parent == 0 {
-                let state = take_state()
-                let rail = state.rail
-                put_state(move state)
-                if index == 7 {
-                    let space = Gtk.box_new(1, 0)
-                    Gtk.widget_set_vexpand(space, 1)
-                    Gtk.box_append(rail, space)
-                }
-                set_tooltip(button, name)
-                add_class_c(button, c"railitem")
-                if active != 0 { add_class_c(button, c"selected") }
-                Gtk.button_set_child(button, icon)
-                Gtk.box_append(rail, button)
-            } else {
-                set_tooltip(button, name)
-                let row = Gtk.box_new(0, 16)
-                Gtk.box_append(row, icon)
-                let text = Gtk.label_new(name_c)
-                Gtk.label_set_xalign(text, 0.0f32)
-                Gtk.widget_set_hexpand(text, 1)
-                Gtk.box_append(row, text)
-                Gtk.box_append(row, symbol(9))
-                Gtk.button_set_child(button, row)
-                add_class_c(button, c"menuitem")
-                Gtk.box_append(parent, button)
-            }
-            Native.accessible_label(button, name_c)
-            Gtk.widget_set_sensitive(button, if id != 0 { 1 } else { 0 })
-            connect(button, c"clicked", Gtk.clicked_sym().raw(), ptr_int(id))
-        }
-    }
-}
-
-@export("buds_init")
-pub fn init(css: [u8]) -> i32 {
-    provide { Gtk, Native } {
-        let app_id = Gtk.flatpak_env(c"FLATPAK_ID")
-        Gtk.set_prgname(if app_id is .Some(id) { id } else { c"galaxy-buds-blood" })
-        if Gtk.init_check() == 0 { return 0 }
-        let rules = std.text.from_utf8_lossy(css)
-        let provider = Gtk.css_provider_new()
-        provide { std.mem.Arena } { Gtk.css_provider_load_from_string(provider, cstr(rules)) }
-        let display = Gtk.display_get_default()
-        Gtk.style_add_provider(display, provider, 600u32)
-        Gtk.object_unref(provider)
-        let window = Gtk.window_new()
-        Native.tools_init()
-        Gtk.window_set_title(window, c"Galaxy Buds Manager")
-        Gtk.window_set_default_size(window, 720, 690)
-        connect(window, c"close-request", Gtk.closing_sym().raw(), 0u64)
-        let scroll = Gtk.scrolled_window_new()
-        let shell = Gtk.box_new(0, 0)
-        let rail = Gtk.box_new(1, 4)
-        add_class_c(rail, c"rail")
-        Gtk.widget_set_hexpand(scroll, 1)
-        let hadjustment = Gtk.scrolled_window_get_hadjustment(scroll)
-        connect(hadjustment, c"notify::page-size", Gtk.resized_sym().raw(), 0u64)
-        Gtk.box_append(shell, rail)
-        Gtk.box_append(shell, scroll)
-        Gtk.window_set_child(window, shell)
-        let state = AppState { window: window, scroll: scroll, rail: rail }
-        let handle = std.hot.box_new<AppState>(move state)
-        let _ = Gtk.object_set_data(display, c"buds-window-state", handle)
-        1
-    }
-}
-
-fn center_scroll(scroll: u64) needs { Gtk } {
-    if scroll == 0 { return }
-    let view = Gtk.scrolled_window_get_child(scroll)
-    let page = if view != 0 && Gtk.type_check_instance_is_a(view, Gtk.viewport_get_type()) != 0 {
-        Gtk.viewport_get_child(view)
-    } else { 0u64 }
-    let raw = (Gtk.widget_get_width(scroll) - 780) / 2
-    let margin = if raw > 0 { raw } else { 0 }
-    if page != 0 && Gtk.widget_get_margin_start(page) != margin {
-        Gtk.widget_set_margin_start(page, margin)
-        Gtk.widget_set_margin_end(page, margin)
-    }
-}
-
-@export("buds_begin")
-pub fn begin(reset: i32) -> u64 {
-    provide { Gtk, Native } {
-        let handle = state_handle()
-        let state = std.hot.box_take<AppState>(handle)
-        let window = state.window
-        let scroll = state.scroll
-        let rail = state.rail
-        let held = state.held
-        let now = Gtk.window_get_focus(window)
-        let had = held != 0 && now != 0 && Gtk.widget_is_ancestor(now, held) != 0
-        let adjustment = Gtk.scrolled_window_get_vadjustment(scroll)
-        let position = if reset != 0 { 0.0 } else { Gtk.adjustment_get_value(adjustment) }
-        state.kept = false
-        state.had_focus = had
-        state.held_focus = if had { now } else { 0u64 }
-        state.focus_epoch += 1u64
-        let epoch = state.focus_epoch
-        state.position = position
-        state.focused = 0u64
-        std.hot.box_put<AppState>(handle, move state)
-        if had {
-            let watch = std.hot.box_new<FocusWatch>(FocusWatch { object: now, epoch: epoch })
-            Gtk.object_set_data_full(now, c"buds-focus-watch", watch, Gtk.focus_destroy_sym().raw())
-        }
-        Gtk.widget_set_visible(rail, if pref("norail") != 0 { 0 } else { 1 })
-        while Gtk.widget_get_first_child(rail) != 0 {
-            Gtk.box_remove(rail, Gtk.widget_get_first_child(rail))
-        }
-        let root = Gtk.box_new(1, 10)
-        add_class_c(root, c"page")
-        Gtk.scrolled_window_set_child(scroll, root)
-        center_scroll(scroll)
-        root
-    }
-}
-
-@export("buds_box")
-pub fn box(parent: u64, horizontal: i32, gap: i32, style: [u8], expand: i32, equal: i32) -> u64 {
-    provide { Gtk } {
-        let widget = Gtk.box_new(if horizontal != 0 { 0 } else { 1 }, gap)
-        Gtk.box_set_homogeneous(widget, if equal != 0 { 1 } else { 0 })
-        attach(parent, widget, style, expand)
-        if Gtk.widget_has_css_class(widget, c"menu") != 0 || Gtk.widget_has_css_class(widget, c"panel") != 0 {
-            Gtk.widget_set_overflow(widget, 1)
-        }
-        if Gtk.widget_has_css_class(widget, c"pair") != 0 {
-            Gtk.widget_set_halign(widget, 3)
-        }
-        if Gtk.widget_has_css_class(widget, c"leftstats") != 0 || Gtk.widget_has_css_class(widget, c"rightstats") != 0 {
-            Gtk.widget_set_valign(widget, 3)
-        }
-        widget
-    }
-}
-
-fn celsius_to_fahrenheit(text: str) -> str needs { Gtk } {
-    let source = std.bytes.of_str(text)
-    let n = source.len()
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < n {
-        let mut_start = i
-        let negative = source[i] == 45
-        let j = if negative { i + 1 } else { i }
-        let digits_start = j
-        let k = j
-        while k < n && source[k] >= 48 && source[k] <= 57 { k += 1 }
-        if k > digits_start && k < n && source[k] == 44 {
-            let comma = k
-            let l = k + 1
-            let frac_start = l
-            while l < n && source[l] >= 48 && source[l] <= 57 { l += 1 }
-            if l > frac_start && l + 4 <= n &&
-               source[l] == 32 && source[l + 1] == 0xc2 && source[l + 2] == 0xb0 && source[l + 3] == 67 {
-                let number_bytes = std.bytes.Bytes.new()
-                for a in mut_start..comma { number_bytes.push_byte(source[a]) }
-                number_bytes.push_byte(46)
-                for a in (comma + 1)..l { number_bytes.push_byte(source[a]) }
-                let number = number_bytes.into_str() ?? "0"
-                let reading = std.num.parse_f64(number) ?? 0.0
-                let converted = reading * 1.8 + 32.0
-                let buffer: [u8; 24] = [0u8; 24]
-                Gtk.ascii_formatd(mut buffer, 24, c"%.1f", converted)
-                let len: u64 = 0
-                while len < 24 && buffer[len] != 0 { len += 1 }
-                let formatted = std.text.from_utf8_lossy(buffer[0..len]).replace(".", ",")
-                out.push_str(formatted)
-                out.push_str(" °F")
-                i = l + 4
-                continue
-            }
-        }
-        out.push_byte(source[i])
-        i += 1
-    }
-    out.to_str() ?? text.clone()
-}
-
-@export("buds_label")
-pub fn label(parent: u64, text: [u8], style: [u8], expand: i32) {
-    provide { Gtk, Native } {
-        let value = std.text.from_utf8_lossy(text)
-        let shown = if value.contains(" °C") && pref("fahrenheit") != 0 {
-            celsius_to_fahrenheit(value)
-        } else { value }
-        let label = new_label(tr(shown))
-        let host = parent
-        let align: f32 = if Gtk.widget_has_css_class(host, c"leftstats") != 0 { 1.0f32 }
-            else if Gtk.widget_has_css_class(host, c"overview") != 0 || Gtk.widget_has_css_class(host, c"band") != 0 { 0.5f32 }
-            else { 0.0f32 }
-        Gtk.label_set_xalign(label, align)
-        Gtk.label_set_wrap(label, 1)
-        Gtk.label_set_wrap_mode(label, 2)
-        Gtk.label_set_natural_wrap_mode(label, 1)
-        if style.len() == 7 && bytes_eq(style, b"percent") {
-            let left = Gtk.widget_has_css_class(host, c"leftstats") != 0
-            let row = Gtk.box_new(0, 9)
-            Gtk.widget_set_direction(row, 1)
-            Gtk.widget_set_halign(row, if left { 2 } else { 1 })
-            add_class_c(label, c"percent")
-            if !left { Gtk.box_append(row, battery_symbol(leading_int(shown))) }
-            Gtk.box_append(row, label)
-            if left { Gtk.box_append(row, battery_symbol(leading_int(shown))) }
-            Gtk.box_append(host, row)
-            return
-        }
-        if shown.contains("°C") || shown.contains("°F") {
-            let click = Gtk.gesture_click_new()
-            connect(click, c"pressed", Gtk.switch_unit_sym().raw(), 0u64)
-            Gtk.widget_add_controller(label, click)
-            Gtk.widget_set_cursor_from_name(label, c"pointer")
-        }
-        attach(parent, label, style, expand)
-    }
-}
-
-fn described(parent: u64, text: str, enabled: bool) -> (u64, u64) needs { Gtk, Native } {
-    let row = Gtk.box_new(0, 16)
-    add_class_c(row, c"line")
-    Gtk.widget_set_sensitive(row, if enabled { 1 } else { 0 })
-    let text_box = caption(text)
-    Gtk.box_append(row, text_box)
-    let second = Gtk.widget_get_last_child(text_box)
-    Gtk.box_append(parent, row)
-    (row, second)
-}
-
-@export("buds_row")
-pub fn row(parent: u64, text: [u8], enabled: i32) -> u64 {
-    provide { Gtk, Native } {
-        let (result, _second) = described(parent, std.text.from_utf8_lossy(text), enabled != 0)
-        result
-    }
-}
-
-@export("buds_choice")
-pub fn choice(parent: u64, text: [u8], options: [u8], selected: i32, id: i32) {
-    provide { Gtk, Native } {
-        let (row, _second) = described(parent, std.text.from_utf8_lossy(text), id != 0)
-        let widget = Native.ui_choices(options)
-        let count = std.text.from_utf8_lossy(options).split("\n").len().to_i32()
-        if selected < 0 {
-            Gtk.drop_down_set_selected(widget, 0xffffffffu32)
-        } else {
-            Gtk.drop_down_set_selected(widget, selected.to_u32())
-        }
-        connect(widget, c"notify::selected", Gtk.picked_sym().raw(), ptr_int(id))
-        Gtk.box_append(row, widget)
-        if id != 0 {
-            let state = take_state()
-            let action = state.action
-            if action >= id && action < id + count { state.focused = widget }
-            put_state(move state)
-        }
-    }
-}
-
-fn slide_start(widget: u64, handle: u64, value: i32, count: i32, id: i32) needs { Gtk } {
-    let state = std.hot.box_take<SlideState>(handle)
-    state.range = widget
-    std.hot.box_put<SlideState>(handle, move state)
-    Gtk.range_set_round_digits(widget, 0)
-    Gtk.range_set_value(widget, value.to_f64())
-    connect(widget, c"value-changed", Gtk.moved_sym().raw(), handle)
-    Gtk.object_set_data_full(widget, c"slide", handle, Gtk.slide_destroy_sym().raw())
-    if id != 0 {
-        let app = take_state()
-        let action = app.action
-        if action >= id && action < id + count { app.focused = widget }
-        put_state(move app)
-    }
-}
-
-@export("buds_slider")
-pub fn slider(parent: u64, title: [u8], names: [u8], selected: i32, id: i32) {
-    provide { Gtk, Native } {
-        let head = std.text.from_utf8_lossy(title)
-        let joined = std.text.from_utf8_lossy(names)
-        let list = joined.split("\n")
-        if list.is_empty() { return }
-        let count = list.len().to_i32()
-        let chosen = std.num.clamp(selected, 0, count - 1)
-        let text = "${head}\n${list[chosen.to_u64()]}"
-        let (row, text_widget) = described(parent, text, id != 0)
-        let state = std.hot.box_new<SlideState>(SlideState {
-            text: text_widget, names: move list, id: id, low: 0
-        })
-        let widget = Gtk.scale_new_with_range(0, 0.0, (count - 1).to_f64(), 1.0)
-        Gtk.widget_set_size_request(widget, 240, -1)
-        Gtk.widget_set_valign(widget, 3)
-        accessible_label(widget, tr(head))
-        slide_start(widget, state, chosen, count, id)
-        Gtk.box_append(row, widget)
-    }
-}
-
-@export("buds_band")
-pub fn band(parent: u64, label_text: [u8], value: i32, id: i32) {
-    provide { Gtk, Native } {
-        let name = tr(std.text.from_utf8_lossy(label_text))
-        let text = new_label(gain_text(value))
-        add_class_c(text, c"muted")
-        let widget = Gtk.scale_new_with_range(1, -10.0, 10.0, 1.0)
-        Gtk.range_set_inverted(widget, 1)
-        Gtk.scale_set_has_origin(widget, 0)
-        Gtk.widget_set_size_request(widget, -1, 180)
-        Gtk.widget_set_halign(widget, 3)
-        accessible_label(widget, name)
-        let column = Gtk.box_new(1, 8)
-        Gtk.widget_set_sensitive(column, if id != 0 { 1 } else { 0 })
-        Gtk.box_append(column, text)
-        Gtk.box_append(column, widget)
-        Gtk.box_append(column, new_label(name))
-        let state = std.hot.box_new<SlideState>(SlideState {
-            text: text, id: id, low: -10
-        })
-        slide_start(widget, state, value, 21, id)
-        Gtk.box_append(parent, column)
-    }
-}
-
-fn attach_held(parent: u64, held: u64) needs { Gtk } {
-    let old_parent = Gtk.widget_get_parent(held)
-    if old_parent != 0 { Gtk.box_remove(old_parent, held) }
-    Gtk.box_append(parent, held)
-    let handle = state_handle()
-    let state = std.hot.box_take<AppState>(handle)
-    state.kept = true
-    std.hot.box_put<AppState>(handle, move state)
-}
-
-fn release_held(held: u64) needs { Gtk } {
-    if held == 0 { return }
-    let parent = Gtk.widget_get_parent(held)
-    if parent != 0 { Gtk.box_remove(parent, held) }
-    Gtk.object_unref(held)
-}
-
-@export("buds_blood_embed")
-pub fn embed_widget() -> u64 {
-    provide { Gtk } {
-        let handle = state_handle()
-        if handle == 0 { return 0 }
-        let state = std.hot.box_take<AppState>(handle)
-        if !state.embedding {
-            std.hot.box_put<AppState>(handle, move state)
-            return 0
-        }
-        state.embedding = false
-        let held = Gtk.object_ref_sink(Gtk.box_new(1, 10))
-        state.held = held
-        std.hot.box_put<AppState>(handle, move state)
-        held
-    }
-}
-
-@export("buds_embed")
-pub fn embed(parent: u64, code: i32, arg: [u8]) {
-    provide { Gtk, Native } {
-        let text = std.text.from_utf8_lossy(arg)
-        let key = "${code} ${pref("language")} ${text}"
-        let handle = state_handle()
-        let state = std.hot.box_take<AppState>(handle)
-        let changed = state.held_key != key
-        let old_held = if changed { state.held } else { 0u64 }
-        if changed {
-            state.held = 0u64
-            state.held_key = ""
-            state.held_focus = 0u64
-            state.focus_epoch += 1u64
-        }
-        std.hot.box_put<AppState>(handle, move state)
-        if changed {
-            if old_held != 0 { release_held(old_held) }
-            let before = std.hot.box_take<AppState>(handle)
-            before.embedding = true
-            std.hot.box_put<AppState>(handle, move before)
-            Native.tools(code, text)
-            let after = std.hot.box_take<AppState>(handle)
-            after.embedding = false
-            after.held_key = key
-            let held = after.held
-            std.hot.box_put<AppState>(handle, move after)
-            if held != 0 { attach_held(parent, held) }
-        } else {
-            let current = std.hot.box_take<AppState>(handle)
-            let held = current.held
-            std.hot.box_put<AppState>(handle, move current)
-            if held != 0 { attach_held(parent, held) }
-        }
-    }
-}
-
-@export("buds_button")
-pub fn button(parent: u64, text: [u8], style: [u8], id: i32, expand: i32) {
-    provide { Gtk, Native } {
-        let value = std.text.from_utf8_lossy(text)
-        if style_is(style, b"switch") {
-            let widget = Gtk.switch_new()
-            Gtk.switch_set_active(widget, if value == "On" { 1 } else { 0 })
-            Gtk.widget_set_sensitive(widget, if id != 0 { 1 } else { 0 })
-            Gtk.widget_set_valign(widget, 3)
-            connect(widget, c"state-set", Gtk.toggle_sym().raw(), ptr_int(id))
-            Gtk.box_append(parent, widget)
-            return
-        }
-        let button = new_button(tr(value))
-        if style_is(style, b"item") {
-            let row = Gtk.box_new(0, 16)
-            Gtk.box_append(row, caption(value))
-            Gtk.box_append(row, symbol(9))
-            Gtk.button_set_child(button, row)
-        }
-        Gtk.widget_set_sensitive(button, if id != 0 { 1 } else { 0 })
-        Gtk.widget_set_valign(button, 3)
-        connect(button, c"clicked", Gtk.clicked_sym().raw(), ptr_int(id))
-        attach(parent, button, style, expand)
-        if style_is(style, b"back") { Gtk.widget_set_halign(button, 1) }
-        if id != 0 {
-            let state = take_state()
-            if id == state.action { state.focused = button }
-            put_state(move state)
-        }
-    }
-}
-
-@export("buds_level")
-pub fn level(parent: u64, value: i32) {
-    provide { Gtk } {
-        let bar = Gtk.progress_bar_new()
-        Gtk.progress_bar_set_fraction(bar, value.to_f64() / 100.0)
-        Gtk.box_append(parent, bar)
-    }
+    provide { Glib } { set_action(code) }
 }
 
 // --- device artwork --------------------------------------------------------
 
-fn picture_index(id: i32, product: i32) -> i32 needs { Native } {
-    let count = Native.picture_count()
-    let i: i32 = 0
-    while i < count {
-        if Native.picture_id(i) == id && Native.picture_model(i) == product { return i }
-        i += 1
-    }
-    -1
-}
-
-fn picture_product() -> i32 needs { Gtk } {
+fn picture_product() -> i32 needs { Glib } {
     let state = take_state()
     let product = state.product
     put_state(move state)
     product
 }
 
-fn picture_for_product() -> i32 needs { Gtk, Native } {
-    let product = picture_product()
+fn picture_for_product(product: i32) -> i32 needs { Glib, Native } {
     let selected = pref("color")
-    let key = "color${product}"
-    let direct = picture_index(selected, product)
-    if direct >= 0 { return direct }
-    let stored = picture_index(pref(key), product)
-    if stored >= 0 { return stored }
-    let count = Native.picture_count()
-    let i: i32 = 0
-    while i < count {
-        if Native.picture_model(i) == product && Native.picture_standard(i) != 0 { return i }
-        i += 1
+    if selected > 0 {
+        let direct = Native.picture_index(selected, product)
+        if direct >= 0 { return direct }
     }
-    -1
+    let saved = pref("color${product}")
+    if saved > 0 && saved != selected {
+        let stored = Native.picture_index(saved, product)
+        if stored >= 0 { return stored }
+    }
+    Native.picture_index(-1, product)
 }
 
 @export("buds_product")
 pub fn product(index: i32, color: i32) {
-    provide { Gtk, Native } {
+    provide { Glib, Native } {
         let state = take_state()
         state.product = index
         put_state(move state)
         let key = "color${index}"
-        if color > 0 && pref(key) != color && picture_index(color, index) >= 0 {
+        if color > 0 && pref(key) != color && Native.picture_index(color, index) >= 0 {
             pref_set(key, color)
         }
     }
 }
 
-@export("buds_blood_colors")
-pub fn colors_widget(row: u64) {
-    provide { Gtk, Native } {
-        let product = picture_product()
-        let names: Vec<str> = ["Automatic"]
-        let count = Native.picture_count()
-        let active: i32 = 0
-        let n: i32 = 1
-        let i: i32 = 0
-        while i < count {
-            if Native.picture_model(i) == product {
-                if Native.picture_id(i) == pref("color") { active = n }
-                let name = Native.picture_name(i)
-                names.push(name.to_str() ?? "")
-                n += 1
-            }
-            i += 1
-        }
-        let joined = std.text.join(names, "\n")
-        let widget = Native.ui_choices(std.bytes.of_str(joined))
-        Gtk.drop_down_set_selected(widget, active.to_u32())
-        connect(widget, c"notify::selected", Gtk.color_changed_sym().raw(), 0u64)
-        Gtk.box_append(row, widget)
-    }
-}
-
-fn texture_for(data: u64, size: u64) -> u64 needs { Gtk } {
-    let handle = state_handle()
-    let state = std.hot.box_take<AppState>(handle)
-    let i: u64 = 0
-    while i < state.textures.len() {
-        if state.textures[i].data == data {
-            let found = state.textures[i].texture
-            std.hot.box_put<AppState>(handle, move state)
-            return found
-        }
-        i += 1
-    }
-    let bytes = Gtk.bytes_new_static(data, size)
-    let texture = Gtk.texture_new_from_bytes(bytes, 0u64)
-    Gtk.bytes_unref(bytes)
-    state.textures.push(Texture { data: data, texture: texture })
-    std.hot.box_put<AppState>(handle, move state)
-    texture
-}
-
-fn make_bud_image(right: i32, pixels: i32) -> u64 needs { Gtk, Native } {
-    let product = picture_product()
-    if pref("lineart") != 0 {
-        let live = product == 1
-        let data = Native.lineart_data(if live { 1 } else { 0 }, right)
-        let size = Native.lineart_size(if live { 1 } else { 0 }, right)
-        let texture = texture_for(data, size)
-        let area = Gtk.drawing_area_new()
-        Gtk.widget_set_size_request(area, pixels, pixels)
-        Gtk.drawing_area_set_draw_func(area, Gtk.outline_sym().raw(), texture, 0u64)
-        return area
-    }
-    let index = picture_for_product()
-    let data = Native.picture_data(index, right)
-    let size = Native.picture_size(index, right)
-    let texture = texture_for(data, size)
-    let image = Gtk.image_new_from_paintable(texture)
-    Gtk.image_set_pixel_size(image, pixels)
-    image
-}
-
-@export("buds_blood_image")
-pub fn image_widget(right: i32, pixels: i32) -> u64 {
-    provide { Gtk, Native } { make_bud_image(right, pixels) }
-}
-
-@export("buds_image")
-pub fn image(parent: u64, right: i32) {
-    provide { Gtk, Native } {
-        Gtk.box_append(parent, make_bud_image(right, 92))
-    }
-}
-
-@export("buds_blood_chevron")
-pub fn chevron_widget() -> u64 {
-    provide { Gtk } { symbol(9) }
-}
-
-@export("buds_present")
-pub fn present() {
-    provide { Gtk, Native } {
-        let handle = state_handle()
-        let state = std.hot.box_take<AppState>(handle)
-        let hidden = state.hidden != 0
-        let window = state.window
-        let scroll = state.scroll
-        let kept = state.kept
-        let held_focus = state.held_focus
-        let focused = state.focused
-        let position = state.position
-        let old_held = if !kept { state.held } else { 0u64 }
-        if !kept {
-            state.held = 0u64
-            state.held_key = ""
-            state.held_focus = 0u64
-            state.focus_epoch += 1u64
-        }
-        std.hot.box_put<AppState>(handle, move state)
-        if !hidden && Gtk.widget_get_visible(window) == 0 {
-            Gtk.window_present(window)
-        }
-        if old_held != 0 { release_held(old_held) }
-        if kept && held_focus != 0 {
-            if Gtk.type_check_instance_is_a(held_focus, Gtk.text_get_type()) != 0 {
-                let _ = Gtk.text_grab_focus_without_selecting(held_focus)
-            } else {
-                let _ = Gtk.widget_grab_focus(held_focus)
-            }
-        } else if focused != 0 {
-            let _ = Gtk.widget_grab_focus(focused)
-        }
-        let adjustment = Gtk.scrolled_window_get_vadjustment(scroll)
-        Gtk.adjustment_set_value(adjustment, position)
-        let done = std.hot.box_take<AppState>(handle)
-        done.action = 0
-        std.hot.box_put<AppState>(handle, move done)
-    }
-}
-
-fn in_use(widget: u64) -> bool needs { Gtk } {
-    if Gtk.widget_has_css_class(widget, c"dragging") != 0 { return true }
-    let slide = Gtk.object_get_data(widget, c"slide")
-    if slide != 0 {
-        // The value of a released slider is sent after a short delay.
-        let state = std.hot.box_take<SlideState>(slide)
-        let waiting = state.timer != 0
-        std.hot.box_put<SlideState>(slide, move state)
-        if waiting { return true }
-    }
-    if Gtk.widget_get_mapped(widget) != 0 && Gtk.type_check_instance_is_a(widget, Gtk.popover_get_type()) != 0 { return true }
-    let child = Gtk.widget_get_first_child(widget)
-    while child != 0 {
-        if in_use(child) { return true }
-        child = Gtk.widget_get_next_sibling(child)
-    }
-    false
-}
-
-// 1 while a slider is in use or a list is open. Rebuilding the page now would
-// take the widget away from the user, so the event is only marked as handled.
-@export("buds_hold")
-pub fn hold() -> i32 {
-    provide { Gtk } {
-        let state = take_state()
-        let scroll = state.scroll
-        put_state(move state)
-        if scroll == 0 || !in_use(scroll) { return 0 }
-        assign_action(0)
-        1
-    }
-}
-
+// Waits without any window until the earbuds have news, an event comes in or it is `due`.
 @export("buds_wait")
-pub fn wait(live: i32) -> i32 {
-    provide { Gtk } {
-        let timed = live != 0
-        let tick_handle = if timed {
-            std.hot.box_new<TickState>(TickState { elapsed: false })
-        } else { 0u64 }
-        let timer = if timed {
-            Gtk.timeout_add(80u32, Gtk.tick_sym().raw(), tick_handle)
-        } else { 0u32 }
-        let result: i32 = 0
-        let elapsed = false
-        while true {
-            let action = get_action()
-            if action != 0 { result = action; break }
-            if timed {
-                let tick = std.hot.box_take<TickState>(tick_handle)
-                elapsed = tick.elapsed
-                std.hot.box_put<TickState>(tick_handle, move tick)
-            }
-            if elapsed { break }
-            let _ = Gtk.main_context_iteration(0u64, 1)
-        }
-        // The timer may have fired in the same turn as the action.
-        if timed && !elapsed {
-            let tick = std.hot.box_take<TickState>(tick_handle)
-            elapsed = tick.elapsed
-            std.hot.box_put<TickState>(tick_handle, move tick)
-        }
-        if timed && timer != 0u32 && !elapsed {
-            let _ = Gtk.source_remove(timer)
-        }
-        if timed { std.hot.box_drop<TickState>(tick_handle) }
-        result
+pub fn wait(due: u64) -> i32 { provide { Glib } { wait_glib(due) } }
+
+fn wait_glib(due: u64) -> i32 needs { Glib } {
+    let start = clock()
+    if due != 0 && start >= due {
+        while Glib.main_context_iteration(0u64, 0) != 0 {}
+        return get_action(false)
     }
+    let timer = if due != 0 { Glib.timer(std.num.min(due - start, 3600000).to_u32()) } else { 0u64 }
+    let result: i32 = 0
+    while true {
+        let action = get_action(false)
+        if action != 0 { result = action; break }
+        if Glib.woken() != 0 { break }
+        // A popup or a tool asks for a window.
+        if wants_window() { break }
+        if timer != 0 && Glib.expired(timer) != 0 { break }
+        let _ = Glib.main_context_iteration(0u64, 1)
+    }
+    if timer != 0 {
+        Glib.destroy(timer)
+        Glib.unref(timer)
+    }
+    result
 }
 
 @export("buds_now")
-pub fn now() -> u64 {
-    provide { Gtk } { (Gtk.get_monotonic_time() / 1000i64).to_u64() }
-}
+pub fn now() -> u64 { provide { Glib } { clock() } }
 
-// --- rename page and maintenance dialogs -----------------------------------
+fn clock() -> u64 needs { Glib } { (Glib.get_monotonic_time() / 1000i64).to_u64() }
 
-@c_fn("buds_cb_name_typed")
-fn name_typed_cb(editable: u64, button: u64) -> () needs { Gtk } {
-    let length = Gtk.editable_get_text(editable).len()
-    Gtk.widget_set_sensitive(button, if length > 0 && length <= 253 { 1 } else { 0 })
-}
+// --- maintenance -------------------------------------------------------------
 
-@c_fn("buds_cb_name_sent")
-fn name_sent_cb(button: u64, field: u64) -> () needs { Gtk } {
-    let value = editable_text(field)
-    let state = take_state()
-    state.wanted_name = value
-    state.wanted_set = true
-    put_state(move state)
-    assign_action(-50)
-}
-
-@export("buds_blood_rename")
-pub fn rename_widget(name: std.ffi.CStr) {
-    provide { Gtk, Native } {
-        let value = name.to_str() ?? ""
-        let box = pane_box("Rename earbuds", 560, 460)
-        let _ = hint_box(box, "Important information for OneUI users",
-            "If your device is running Samsung OneUI, you should use Samsung's official method to rename your earbuds in the system settings. Otherwise, there will be connection issues while setting a new name.")
-        let card = Gtk.box_new(1, 0)
-        add_class_c(card, c"panel")
-        Gtk.box_append(box, card)
-        let row = line_box(card, "New device name")
-        let field = Gtk.entry_new()
-        Gtk.widget_set_hexpand(field, 1)
-        Gtk.widget_set_valign(field, 3)
-        set_placeholder(field, tr("Enter new name …"))
-        set_editable_text(field, value)
-        Gtk.box_append(row, field)
-        let button = button_row(row, "Rename earbuds", Gtk.name_sent_sym().raw(), field)
-        add_class_c(button, c"active")
-        Gtk.widget_set_sensitive(button, if !value.is_empty() { 1 } else { 0 })
-        connect(field, c"changed", Gtk.name_typed_sym().raw(), button)
-        let _ = hint_box(box, "Important",
-            "The official apps allow renaming only on Samsung phones, so you may need this app to restore the name. Other devices may only notice the new name after pairing again.")
-    }
-}
-
-@export("buds_blood_firmware")
-pub fn firmware_widget(path: std.ffi.CStr) {
-    provide { Gtk } {
-        let value = path.to_str() ?? ""
+@export("buds_firmware_chosen")
+pub fn firmware_chosen(path: [u8]) {
+    provide { Glib } {
         let state = take_state()
-        state.firmware_path = value
-        state.firmware_set = true
+        state.firmware_path = std.text.from_utf8_lossy(path)
         put_state(move state)
-        assign_action(-51)
+        set_action(-51)
     }
 }
 
-fn lock_dialog(value: bool) needs { Gtk } {
+fn job_note(text: str, busy: bool) needs { Glib } {
     let state = take_state()
-    state.busy = value
-    let cancel = state.cancel
-    let submit = state.submit
-    let entry = state.entry
-    let kind = state.kind
+    state.job.note = text.clone()
+    state.job.busy = busy
+    state.trees[SHEET].dirty = true
     put_state(move state)
-    let sensitive = if value { 0 } else { 1 }
-    Gtk.widget_set_sensitive(cancel, sensitive)
-    Gtk.widget_set_sensitive(submit, sensitive)
-    Gtk.widget_set_sensitive(entry, sensitive)
-    Gtk.widget_set_sensitive(kind, sensitive)
 }
 
-fn finish_dialog() needs { Gtk } {
+// Refused while a transfer is running.
+fn job_close() needs { Glib } {
     let state = take_state()
-    if state.busy {
-        put_state(move state)
-        return
-    }
-    let dialog = state.dialog
-    state.dialog = 0u64
-    state.device_address = ""
+    if state.job.busy { put_state(move state); return }
+    state.job = Job {}
     state.firmware_path = ""
-    state.firmware_set = false
+    state.trees[SHEET] = Tree { fresh: true }
     put_state(move state)
-    if dialog != 0 { Gtk.window_destroy(dialog) }
-    assign_action(-11)
-}
-
-@c_fn("buds_cb_close_dialog")
-fn close_dialog_cb(window: u64, user: u64) -> i32 needs { Gtk } {
-    finish_dialog()
-    1
-}
-
-@c_fn("buds_cb_dismiss")
-fn dismiss_cb(button: u64, data: u64) -> () needs { Gtk } {
-    finish_dialog()
+    set_action(-11)
 }
 
 @c_fn("buds_cb_completed")
-fn completed_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native } {
+fn completed_cb(source: u64, result: u64, data: u64) -> () needs { Glib, Native } {
+    let _ = data
     let out = std.bytes.Bytes.zeroed(65536)
     let err = std.bytes.Bytes.zeroed(65536)
     let fail = std.bytes.Bytes.zeroed(4096)
@@ -1657,291 +341,164 @@ fn completed_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native }
     let out_text = nul_text(out.view_of())
     let err_text = nul_text(err.view_of())
     let fail_text = nul_text(fail.view_of())
-    let successful = Gtk.subprocess_get_successful(source) != 0
-    lock_dialog(false)
     let state = take_state()
-    let operation = state.operation
-    let feedback = state.feedback
-    let submit = state.submit
-    let cancel = state.cancel
-    let entry = state.entry
+    let operation = state.job.operation
     put_state(move state)
-    if !done || !successful {
-        let message = if !fail_text.is_empty() { fail_text }
-            else if !err_text.is_empty() { err_text }
-            else { tr("Operation failed. Check the input and connection.") }
-        set_label_text(feedback, message)
+    if !done || Glib.subprocess_get_successful(source) == 0 {
+        job_note(if !fail_text.is_empty() { fail_text } else if !err_text.is_empty() { err_text }
+            else { tr("Operation failed. Check the input and connection.") }, false)
     } else if operation == 1 {
-        let state = take_state()
-        state.operation = 2
-        put_state(move state)
-        let message = "${out_text}\n${tr("Only use firmware you trust. A wrong file or an interruption can damage the earbuds permanently. Put both earbuds down with at least 50 % charge.")}"
-        set_label_text(feedback, message)
-        set_button_label(submit, tr("Install firmware"))
-        add_class_c(submit, c"danger")
+        job_note("${out_text}\n${tr("Only use firmware you trust. A wrong file or an interruption can damage the earbuds permanently. Put both earbuds down with at least 50 % charge.")}", false)
+        let checked = take_state()
+        checked.job.operation = 2
+        put_state(move checked)
     } else {
-        let message = tr(if operation == 0 { "Earbuds renamed" }
-            else { "Transfer confirmed. Wait for the earbuds to restart." })
-        set_label_text(feedback, message)
-        Gtk.widget_set_visible(submit, 0)
-        Gtk.widget_set_sensitive(entry, 0)
-        set_button_label(cancel, tr("Close"))
+        job_note(tr(if operation == 0 { "Earbuds renamed" } else { "Transfer confirmed. Wait for the earbuds to restart." }), false)
+        let finished = take_state()
+        finished.job.done = true
+        put_state(move finished)
     }
-    Gtk.object_unref(source)
+    Glib.object_unref(source)
 }
 
 @c_fn("buds_cb_log_saved")
-fn log_saved_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native } {
+fn log_saved_cb(source: u64, result: u64, data: u64) -> () needs { Glib, Native } {
+    let _ = data
     let out = std.bytes.Bytes.zeroed(1)
     let err = std.bytes.Bytes.zeroed(4096)
     let fail = std.bytes.Bytes.zeroed(4096)
     let done = Native.communicate_finish(source, result, 0,
         mut out.slice_mut(0, 1), mut err.slice_mut(0, 4096), mut fail.slice_mut(0, 4096)) != 0
     let err_text = nul_text(err.view_of())
-    let successful = Gtk.subprocess_get_successful(source) != 0
     let state = take_state()
-    let log_path = state.log_path.clone()
-    let partial = state.partial.clone()
+    let path = state.job.log_path.clone()
+    let partial = state.job.partial.clone()
     put_state(move state)
-    let mut_ok = if done && successful { rename_file(partial, log_path) == 0 } else { false }
-    if !mut_ok { let _ = unlink_file(partial) }
-    lock_dialog(false)
-    let state = take_state()
-    let feedback = state.feedback
-    let log_path_now = state.log_path.clone()
-    put_state(move state)
-    let message = if mut_ok {
-        "${tr("Saved to")}\n${log_path_now}"
-    } else if !err_text.is_empty() {
-        err_text
-    } else {
-        tr("The log could not be read.")
-    }
-    set_label_text(feedback, message)
-    Gtk.object_unref(source)
+    let ok = done && Glib.subprocess_get_successful(source) != 0 && rename_file(partial, path) == 0
+    if !ok { let _ = unlink_file(partial) }
+    job_note(if ok { "${tr("Saved to")}\n${path}" } else if !err_text.is_empty() { err_text } else { tr("The log could not be read.") }, false)
+    Glib.object_unref(source)
 }
 
-@c_fn("buds_cb_log_chosen")
-fn log_chosen_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native } {
-    let file = Gtk.file_dialog_save_finish(source, result, 0u64)
-    lock_dialog(false)
-    let has_path: bool = false
-    let log_path: str = ""
-    if file != 0 {
-        let path = Gtk.file_get_path(file)
-        if path is .Some(value) {
-            has_path = true
-            log_path = value.to_str() ?? ""
-            Gtk.g_free(value.as_ptr())
-        }
-        Gtk.object_unref(file)
-    }
-    let state = take_state()
-    state.log_path = log_path.clone()
-    put_state(move state)
-    if !has_path { return }
-    let template = "${log_path}.XXXXXX"
-    let raw: Vec<u8> = std.bytes.of_str(template)
+fn job_save_log(path: str) needs { Glib, Native } {
+    let raw: Vec<u8> = std.bytes.of_str("${path}.XXXXXX")
     raw.push(0u8)
-    let fd = Gtk.mkstemp_full(mut raw, 2, 384)
-    let len: u64 = 0
-    while len < raw.len() && raw[len] != 0 { len += 1 }
-    let partial = std.text.from_utf8_lossy(raw[0..len])
+    let fd = Glib.mkstemp_full(mut raw, 2, 384)
+    let partial = nul_text(raw)
     let state = take_state()
-    state.partial = partial.clone()
-    let device = state.device_address.clone()
-    let kind_widget = state.kind
+    state.job.log_path = path.clone()
+    state.job.partial = partial.clone()
+    let device = state.job.address.clone()
+    let kind = state.job.kind
     put_state(move state)
-    let coredump = if Gtk.drop_down_get_selected(kind_widget) != 0u32 { 1 } else { 0 }
     let errbuf = std.bytes.Bytes.zeroed(4096)
     let child = if fd >= 0 {
-        provide { std.mem.Arena } {
-            Native.spawn_log(cstr(OWN_EXE), cstr(device), coredump, fd, mut errbuf.slice_mut(0, 4096))
-        }
+        provide { std.mem.Arena } { Native.spawn_log(cstr(OWN_EXE), cstr(device), kind, fd, mut errbuf.slice_mut(0, 4096)) }
     } else { 0u64 }
     if child == 0 {
         if fd >= 0 { let _ = unlink_file(partial) }
-        let state = take_state()
-        let feedback = state.feedback
-        put_state(move state)
-        set_label_text(feedback, tr("The file could not be written."))
+        job_note(tr("The file could not be written."), false)
         return
     }
-    lock_dialog(true)
-    let state = take_state()
-    let feedback = state.feedback
-    put_state(move state)
-    set_label_text(feedback, tr("Dumping data …"))
-    Gtk.subprocess_communicate_utf8_async(child, 0u64, 0u64, Gtk.log_saved_sym().raw(), 0u64)
+    job_note(tr("Dumping data …"), true)
+    Glib.subprocess_communicate_utf8_async(child, 0u64, 0u64, Glib.log_saved_sym().raw(), 0u64)
 }
 
-fn execute_job() needs { Gtk, Native } {
+fn job_run() needs { Glib, Native } {
     let state = take_state()
-    let operation = state.operation
-    let device = state.device_address.clone()
-    let firmware = state.firmware_path.clone()
-    let entry = state.entry
-    let feedback = state.feedback
+    let operation = state.job.operation
+    let device = state.job.address.clone()
+    let value = if operation == 0 { state.job.name.clone() } else { state.firmware_path.clone() }
     put_state(move state)
-    let value = if operation == 0 {
-        let typed = editable_text(entry)
-        if typed.is_empty() { return }
-        typed
-    } else { firmware }
+    if value.is_empty() { return }
     let errbuf = std.bytes.Bytes.zeroed(4096)
     let child = provide { std.mem.Arena } {
         Native.spawn_job(cstr(OWN_EXE), operation, cstr(device), cstr(value), mut errbuf.slice_mut(0, 4096))
     }
-    if child == 0 {
-        set_label_text(feedback, nul_text(errbuf.view_of()))
-        return
-    }
-    lock_dialog(true)
-    set_label_text(feedback, tr(if operation == 2 {
-        "Transfer running. Do not disconnect."
-    } else { "Please wait …" }))
-    Gtk.subprocess_communicate_utf8_async(child, 0u64, 0u64, Gtk.completed_sym().raw(), 0u64)
+    if child == 0 { job_note(nul_text(errbuf.view_of()), false); return }
+    job_note(tr(if operation == 2 { "Transfer running. Do not disconnect." } else { "Please wait …" }), true)
+    Glib.subprocess_communicate_utf8_async(child, 0u64, 0u64, Glib.completed_sym().raw(), 0u64)
 }
 
-@c_fn("buds_cb_chosen")
-fn chosen_cb(source: u64, result: u64, data: u64) -> () needs { Gtk, Native } {
-    let file = Gtk.file_dialog_open_finish(source, result, 0u64)
-    lock_dialog(false)
-    if file == 0 { return }
-    let path = Gtk.file_get_path(file)
-    Gtk.object_unref(file)
-    let has_path: bool = false
+fn job_event(command: str, value: i32, text: str) needs { Glib, Native } {
     let state = take_state()
-    if path is .Some(value) {
-        has_path = true
-        state.firmware_path = value.to_str() ?? ""
-        state.firmware_set = true
-        Gtk.g_free(value.as_ptr())
-    } else {
-        state.firmware_path = ""
-        state.firmware_set = false
-    }
+    let open = state.trees[SHEET].open && state.trees[SHEET].code == MAINTENANCE && !state.job.busy
+    let operation = state.job.operation
+    let kind = state.job.kind
+    if open && command == "job-name" { state.job.name = text.clone() }
+    if open && command == "job-kind" { state.job.kind = value }
+    if open && command == "job-file" && value == 1 { state.firmware_path = text.clone() }
     put_state(move state)
-    if has_path { execute_job() }
+    if !open { return }
+    match command {
+        "job-close" => job_close(),
+        "job-file" => if value == 1 { job_run() },
+        "job-log" => if value == 1 { job_save_log(text) },
+        "job-run" => {
+            if operation == 3 { choose_file("job-log", true, if kind != 0 { "buds-coredump.bin" } else { "buds-trace.bin" }) }
+            else if operation == 1 { choose_file("job-file", false, "") }
+            else { job_run() }
+        },
+        _ => ()
+    }
 }
 
-@c_fn("buds_cb_run_job")
-fn run_job_cb(button: u64, data: u64) -> () needs { Gtk, Native } {
+fn job_draw(page: u64) needs { Glib, Native } {
     let state = take_state()
-    let operation = state.operation
-    let kind = state.kind
-    let dialog = state.dialog
+    let operation = state.job.operation
+    let (busy, done) = (state.job.busy, state.job.done)
+    let title = state.job.title.clone()
+    let note = state.job.note.clone()
+    let name = state.job.name.clone()
+    let kind = state.job.kind
     put_state(move state)
+    let _ = record(Node { kind: .Label, parent: page, text: title, style: "title" })
+    let card = record(Node { kind: .Box, parent: page, style: "panel" })
+    let _ = record(Node { kind: .Label, parent: card, text: note })
+    if operation == 0 && !done {
+        let line = record(Node { kind: .Box, parent: card, style: "block", across: true })
+        let _ = record(Node { kind: .Field, parent: line, text: name, names: [tr("New device name"), "job-run"], cmd: "job-name", enabled: !busy })
+    }
     if operation == 3 {
-        let target = Gtk.file_dialog_new()
-        let name = if Gtk.drop_down_get_selected(kind) != 0u32 { "buds-coredump.bin" } else { "buds-trace.bin" }
-        set_initial_name(target, name)
-        lock_dialog(true)
-        Gtk.file_dialog_save(target, dialog, 0u64, Gtk.log_chosen_sym().raw(), 0u64)
-        Gtk.object_unref(target)
-        return
+        let _ = record(Node { kind: .Choice, parent: card, text: "Trace / Core-Dump", names: ["Trace", "Core-Dump"], value: kind, cmd: "job-kind", enabled: !busy })
     }
-    if operation != 1 {
-        execute_job()
-        return
+    let bar = record(Node { kind: .Box, parent: page, gap: 8, across: true })
+    if !done {
+        let label = tr(if operation == 3 { "Save as …" } else if operation == 2 { "Install firmware" } else if operation == 1 { "Choose file" } else { "Rename earbuds" })
+        let _ = record(Node { kind: .Button, parent: bar, text: label, style: if operation == 2 { "danger" } else { "active" }, cmd: "job-run", enabled: !busy })
     }
-    let chooser = Gtk.file_dialog_new()
-    lock_dialog(true)
-    Gtk.file_dialog_open(chooser, dialog, 0u64, Gtk.chosen_sym().raw(), 0u64)
-    Gtk.object_unref(chooser)
+    let _ = record(Node { kind: .Button, parent: bar, text: tr(if done { "Close" } else { "Cancel" }), cmd: "job-close", enabled: !busy })
 }
 
-fn kind_dropdown() -> u64 needs { Gtk } {
-    let list = Gtk.string_list_new(0u64)
-    Gtk.string_list_append(list, c"Trace")
-    Gtk.string_list_append(list, c"Core-Dump")
-    Gtk.drop_down_new(list, 0u64)
-}
-
-// 1 while the dialog waits for the user, 2 while a transfer is running.
+// 1 while the page waits for the user, 2 while a transfer is running.
 @export("buds_modal")
-pub fn modal() -> i32 {
-    provide { Gtk } {
-        let handle = state_handle()
-        if handle == 0 { return 0 }
-        let state = std.hot.box_take<AppState>(handle)
-        let dialog = state.dialog
-        let busy = state.busy
-        std.hot.box_put<AppState>(handle, move state)
-        if dialog == 0 { 0 } else if busy { 2 } else { 1 }
-    }
+pub fn modal() -> i32 { provide { Glib } { job_state() } }
+
+fn job_state() -> i32 needs { Glib } {
+    if state_handle() == 0 { return 0 }
+    let state = take_state()
+    let open = state.trees[SHEET].open && state.trees[SHEET].code == MAINTENANCE
+    let busy = state.job.busy
+    put_state(move state)
+    if !open { 0 } else if busy { 2 } else { 1 }
 }
 
 @export("buds_maintenance")
 pub fn maintenance(mac: [u8], name: [u8], firmware: i32) {
-    provide { Gtk, Native } {
-        let handle = state_handle()
-        let state = std.hot.box_take<AppState>(handle)
-        if state.dialog != 0 {
-            std.hot.box_put<AppState>(handle, move state)
-            return
-        }
-        let window = state.window
-        state.operation = firmware
-        state.device_address = std.text.from_utf8_lossy(mac)
-        let title = std.text.from_utf8_lossy(name)
-        let dialog = Gtk.window_new()
-        state.dialog = dialog
-        let wanted_set = state.wanted_set
+    provide { Glib, Native } {
+        if job_state() != 0 { return }
+        close_tool(SHEET)
+        let state = take_state()
         let wanted = state.wanted_name.clone()
-        let firmware_set = state.firmware_set
+        state.wanted_name = ""
+        let start = firmware == 0 && !wanted.is_empty() || firmware == 1 && !state.firmware_path.is_empty()
+        state.job = Job { operation: firmware, address: std.text.from_utf8_lossy(mac), title: std.text.from_utf8_lossy(name), name: wanted }
+        state.trees[SHEET] = Tree { open: true, code: MAINTENANCE, dirty: true }
+        state.hidden = false
         put_state(move state)
-
-        Gtk.window_set_transient_for(dialog, window)
-        Gtk.window_set_modal(dialog, 1)
-        set_window_title(dialog, title)
-        Gtk.window_set_default_size(dialog, 480, -1)
-        connect(dialog, c"close-request", Gtk.close_dialog_sym().raw(), 0u64)
-        let box = Gtk.box_new(1, 14)
-        add_class_c(box, c"page")
-        Gtk.window_set_child(dialog, box)
-        let prompt = tr(if firmware == 3 {
-            "Read a log from the earbuds. Trace data may contain Bluetooth addresses."
-        } else if firmware != 0 {
-            "Check a local firmware file. Installing requires a separate confirmation."
-        } else { "New device name" })
-        let feedback = new_label(prompt)
-        Gtk.label_set_wrap(feedback, 1)
-        Gtk.box_append(box, feedback)
-        let entry = Gtk.entry_new()
-        Gtk.entry_set_max_length(entry, 253)
-        Gtk.box_append(box, entry)
-        Gtk.widget_set_visible(entry, if firmware == 0 { 1 } else { 0 })
-        let kind = kind_dropdown()
-        Gtk.box_append(box, kind)
-        Gtk.widget_set_visible(kind, if firmware == 3 { 1 } else { 0 })
-        let submit = new_button(tr(if firmware == 3 { "Save as …" }
-            else if firmware != 0 { "Choose file" } else { "Rename earbuds" }))
-        let cancel = new_button(tr("Cancel"))
-        Gtk.box_append(box, submit)
-        Gtk.box_append(box, cancel)
-        connect(submit, c"clicked", Gtk.run_job_sym().raw(), 0u64)
-        connect(cancel, c"clicked", Gtk.dismiss_sym().raw(), 0u64)
-
-        let updated = take_state()
-        updated.feedback = feedback
-        updated.entry = entry
-        updated.kind = kind
-        updated.submit = submit
-        updated.cancel = cancel
-        put_state(move updated)
-
-        Gtk.window_present(dialog)
-        if firmware == 0 && wanted_set {
-            set_editable_text(entry, wanted)
-            let cleared = take_state()
-            cleared.wanted_name = ""
-            cleared.wanted_set = false
-            put_state(move cleared)
-            execute_job()
-        }
-        if firmware == 1 && firmware_set {
-            execute_job()
-        }
+        job_note(tr(if firmware == 3 { "Read a log from the earbuds. Trace data may contain Bluetooth addresses." }
+            else if firmware != 0 { "Check a local firmware file. Installing requires a separate confirmation." }
+            else { "New device name" }), false)
+        if start { job_run() }
     }
 }

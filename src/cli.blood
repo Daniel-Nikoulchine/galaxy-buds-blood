@@ -93,7 +93,7 @@ fn cli_value(command: str, value: str) -> Option<u8> {
 
 fn until_ready(mut s: Session) needs { Linux, Transport } {
     while s.link != .Idle && (!s.status.ready || s.pending != 0) {
-        Linux.wait(1)
+        Linux.wait(s.due())
         s.receive(Linux.now())
     }
 }
@@ -121,6 +121,32 @@ fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { s
             let .Some(v) = cli_value(cmd, args[start + 1]) else { std.sys.Stdio.eprintln(usage()); return 2 }
             v
         } else { std.sys.Stdio.eprintln(usage()); return 2 }
+    if !numbered && !simulated && (cmd == "--noise" || cmd == "--eq") {
+        let target = args[start + 1]
+        let key = if cmd == "--noise" { "noise" } else { "equalizer" }
+        let action = if cmd == "--noise" { "noise-$target" } else { "eq-$target" }
+        let buf = std.bytes.Bytes.zeroed(8192)
+        let count = Linux.live_status(mut buf.slice_mut(0, 8192))
+        if count > 2 {
+            let sent = provide { std.mem.Arena } { Linux.existing_action(std.ffi.CStr.from_str(action) ?? c"") }
+            if sent != 0 {
+                let deadline = Linux.now() + 4000
+                while Linux.now() < deadline {
+                    let n = Linux.live_status(mut buf.slice_mut(0, 8192))
+                    if n <= 0 { break }
+                    let json = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64()))
+                    let doc = std.json.Doc.parse(json) ?? std.json.Doc.new()
+                    if doc.root().get(key) is .Some(field) && (field.as_str() ?? "") == target {
+                        std.sys.Stdio.write_out("$json\n")?
+                        return 0
+                    }
+                    Linux.wait(Linux.now() + 25)
+                }
+                std.sys.Stdio.eprintln("Change not confirmed.")
+                return 1
+            }
+        }
+    }
     if !numbered && !simulated && cmd == "--status" {
         let buf = std.bytes.Bytes.zeroed(8192)
         let count = Linux.live_status(mut buf.slice_mut(0, 8192))
@@ -156,13 +182,13 @@ fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { s
     if cmd == "--diagnose" {
         let warmup = Linux.now() + 1000
         while s.link == .Live && Linux.now() < warmup {
-            Linux.wait(1)
+            Linux.wait(sooner(s.due(), warmup))
             s.receive(Linux.now())
         }
         s.apply(.ReadInfo, devices, Linux.now())
         let deadline = Linux.now() + 4000
         while s.link == .Live && Linux.now() < deadline {
-            Linux.wait(1)
+            Linux.wait(sooner(s.due(), deadline))
             s.receive(Linux.now())
             if !s.info.hardware.is_empty() && (!s.info.sku.is_empty() || s.status.model is .Buds | .Plus) { break }
         }
@@ -175,13 +201,13 @@ fn cli(args: Vec<str>) -> u8 needs { Linux, Transport, std.sys.Stdio } fails { s
         s.track(Linux.now())
         let deadline = Linux.now() + 4000
         while s.link == .Live && Linux.now() < deadline && s.orientation.is_none() {
-            Linux.wait(1)
+            Linux.wait(sooner(s.due(), deadline))
             s.receive(Linux.now())
         }
         let result = s.orientation
         if s.link == .Live {
             s.track(Linux.now())
-            Linux.wait(1)
+            Linux.wait(Linux.now() + 80)
             s.receive(Linux.now())
         }
         let .Some(q) = result else { std.sys.Stdio.eprintln("No position data received."); return 1 }

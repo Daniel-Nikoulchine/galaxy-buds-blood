@@ -3,6 +3,9 @@ namespace buds
 // D-Bus, the tray and touch gestures share the same command names.
 fn action_event(name: str) -> i32 {
     match name {
+        "noise-off" => -30, "noise-anc" => -31, "noise-ambient" => -32, "noise-adaptive" => -33,
+        "eq-normal" => -34, "eq-bass" => -35, "eq-soft" => -36,
+        "eq-dynamic" => -37, "eq-clear" => -38, "eq-treble" => -39,
         "show" => -2, "noise" => -3, "eq" => -4, "touch" => -5,
         "connect" => -6, "disconnect" => -7, "quit" => -8, "hide" => -9,
         "ambient-up" => -12, "ambient-down" => -13, "find" => -14,
@@ -12,6 +15,11 @@ fn action_event(name: str) -> i32 {
         "find-start" => -26, "find-stop" => -27, "toggle" => -28,
         _ => 0
     }
+}
+
+// Commands for the earbuds that wait for the reply to the one before.
+fn is_shortcut(code: i32) -> bool {
+    code is -3 | -4 | -5 | -12 | -13 | -14 | -15 | -16 | -17 | -19 | -21 | -23 | -24 | -25 | -26 || code <= -30 && code >= -44
 }
 
 extern service DesktopActions {

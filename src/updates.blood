@@ -1,0 +1,308 @@
+namespace buds
+
+// Firmware updates: the catalog of the original project, downloads and local files.
+struct Updates {
+    open: bool = false
+    model: str = ""
+    build: str = ""
+    catalog: str = ""
+    fetched: i64 = 0
+    request: u64 = 0
+    cached_file: str = ""
+    cached_build: str = ""
+    fetching: str = ""
+    // Build and caption of every offered firmware.
+    offers: Vec<(str, str)> = []
+    note: str = ""
+    // Temporary file of the running download.
+    file: str = ""
+}
+
+extern service UpdatesCb {
+    @c_symbol("buds_updates_downloaded")
+    fn downloaded() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("buds_updates_loaded")
+    fn loaded() -> std.ffi.CFn<fn(u64, u64, u64)>
+}
+
+fn updates_take() -> Updates needs { Board } {
+    let handle = Board.store_get(c"updates")
+    if handle == 0 { return Updates {} }
+    std.hot.box_take<Updates>(handle)
+}
+
+fn updates_put(move state: Updates) needs { Board } {
+    let handle = Board.store_get(c"updates")
+    if handle == 0 { Board.store_set(c"updates", std.hot.box_new<Updates>(move state)) }
+    else { std.hot.box_put<Updates>(handle, move state) }
+}
+
+fn updates_note(text: str) needs { Board } {
+    let state = updates_take()
+    state.note = page_tr(text)
+    updates_put(move state)
+}
+
+fn build_month(code: i32) -> str needs { ToolsNative } {
+    let date = ToolsNative.g_date_time_new_utc(code / 100, code % 100, 1, 0, 0, 0.0)
+    if date == 0 { return "" }
+    let formatted = ToolsNative.g_date_time_format(date, c"%B %Y")
+    ToolsNative.g_date_time_unref(date)
+    let .Some(text) = formatted else { return "" }
+    let month = text.to_str() ?? ""
+    ToolsNative.g_free(text.as_ptr())
+    month
+}
+
+fn updates_fill() needs { ToolsNative, Board } {
+    let state = updates_take()
+    let text = state.catalog.clone()
+    let doc = std.json.Doc.parse(text) ?? std.json.Doc.new()
+    updates_put(move state)
+    updates_apply(doc)
+}
+
+fn updates_apply(doc: std.json.Doc) needs { ToolsNative, Board } {
+    let state = updates_take()
+    state.offers = []
+    let root = doc.root()
+    if root.is_array() {
+        for i in 0..std.num.min(root.len(), 500) {
+            let .Some(node) = root.at(i) else { continue }
+            if !node.is_object() { continue }
+            let build = if node.get("buildName") is .Some(x) { x.as_str() ?? "" } else { "" }
+            let model = if node.get("model") is .Some(x) { x.as_str() ?? "" } else { "" }
+            if build.is_empty() || model != state.model { continue }
+            let code = catalog_build(build, state.build, tool_pref_cstr(c"downgrade"))
+            if code < 0 { continue }
+            let about = if code > 0 { "${build}\n${build_month(code)}, rev${build[11..12]} (${model})" } else { build.clone() }
+            state.offers.push((build, about))
+        }
+    }
+    state.note = if state.offers.is_empty() { page_tr("No updates found") } else { "" }
+    updates_put(move state)
+}
+
+// Follows redirects, but never away from HTTPS.
+fn tool_curl_args(seconds: std.ffi.CStr, size: std.ffi.CStr, url: u64) -> u64 needs { ToolsNative, std.Unsafe } {
+    let args: Vec<u64> = [c"curl".as_ptr(), c"-q".as_ptr(), c"-fsSL".as_ptr(), c"--proto".as_ptr(), c"=https".as_ptr(),
+        c"--proto-redir".as_ptr(), c"=https".as_ptr(), c"--max-time".as_ptr(), seconds.as_ptr(),
+        c"--max-filesize".as_ptr(), size.as_ptr(), url, 0]
+    let argv = ToolsNative.g_malloc0(args.len() * 8)
+    for i in 0..args.len() { tool_write_ptr(argv, i, args[i]) }
+    argv
+}
+
+// BUILD-XXXXXX, the names this program gives to its downloads.
+fn download_name(name: str) -> bool {
+    if name.len() < 12 || name.byte(name.len() - 7) != 45 { return false }
+    let build = name[0..name.len() - 7]
+    for i in name.len() - 6..name.len() {
+        let c = name.byte(i)
+        if !std.text.is_ascii_digit(c) && !std.text.is_ascii_upper(c) && !std.text.is_ascii_upper(c - (if c >= 97 { 32 } else { 0 })) { return false }
+    }
+    allowed_build(std.bytes.of_str(build), [], true)
+}
+
+test "only downloaded firmware is cleaned up" {
+    assert download_name("R177XXU0AYF1-a8Z0pQ")
+    assert !download_name("notes.txt") && !download_name("R177XXU0AYF1-a8Z0p.") && !download_name("r177xxu0ayf1-a8Z0pQ")
+}
+
+fn tool_clean_downloads(dir: str) needs { ToolsNative } {
+    let path = tool_dup(dir)
+    let list = ToolsNative.g_dir_open(path, 0, 0)
+    ToolsNative.g_free(path)
+    if list == 0 { return }
+    let old: Vec<str> = []
+    while ToolsNative.g_dir_read_name(list) is .Some(entry) {
+        let name = entry.to_str() ?? ""
+        if download_name(name) { old.push(name) }
+    }
+    ToolsNative.g_dir_close(list)
+    for name in old {
+        let file = tool_dup("${dir}/${name}")
+        let _ = ToolsNative.g_remove(file)
+        ToolsNative.g_free(file)
+    }
+}
+
+fn updates_download(build: str) needs { ToolsNative, Board, UpdatesCb, std.Unsafe } {
+    let state = updates_take()
+    let busy = !state.file.is_empty()
+    let cached = if state.cached_build == build { state.cached_file.clone() } else { "" }
+    updates_put(move state)
+    if busy { return }
+    if !cached.is_empty() {
+        let path = tool_dup(cached)
+        let exists = ToolsNative.g_file_test(path, 1) != 0
+        ToolsNative.g_free(path)
+        if exists {
+            // The installer still verifies CRCs and the signature before flashing.
+            ToolsNative.tool_firmware_chosen(cached)
+            return
+        }
+    }
+    let cache = ToolsNative.g_get_user_cache_dir().to_str() ?? ""
+    let dir = "${cache}/galaxy-buds-blood"
+    let dir_ptr = tool_dup(dir)
+    let made = ToolsNative.g_mkdir_with_parents(dir_ptr, 448) == 0
+    ToolsNative.g_free(dir_ptr)
+    if !made { updates_note("The file could not be written."); return }
+    tool_clean_downloads(dir)
+    let template = tool_dup("${dir}/${build}-XXXXXX")
+    let fd = ToolsNative.g_mkstemp(template)
+    let file = tool_str_from_raw(template)
+    if fd < 0 {
+        ToolsNative.g_free(template)
+        updates_note("The file could not be written.")
+        return
+    }
+    let launcher = ToolsNative.g_subprocess_launcher_new(0)
+    ToolsNative.g_subprocess_launcher_take_stdout_fd(launcher, fd)
+    let url_ptr = tool_dup("https://fw.timschneeberger.me/v3/firmware/download/${build}")
+    let argv = tool_curl_args(c"120", c"67108864", url_ptr)
+    let process = ToolsNative.g_subprocess_launcher_spawnv(launcher, argv, 0)
+    ToolsNative.g_free(argv)
+    ToolsNative.g_free(url_ptr)
+    ToolsNative.g_object_unref(launcher)
+    if process == 0 {
+        let _ = ToolsNative.g_remove(template)
+        ToolsNative.g_free(template)
+        updates_note("curl is missing.")
+        return
+    }
+    ToolsNative.g_free(template)
+    let started = updates_take()
+    started.file = file
+    started.fetching = build.clone()
+    updates_put(move started)
+    updates_note("Downloading …")
+    ToolsNative.g_subprocess_wait_check_async(process, 0, std.ffi.CFn.raw(UpdatesCb.downloaded()), 0)
+    ToolsNative.g_object_unref(process)
+}
+
+@c_fn("buds_updates_downloaded")
+pub fn updates_downloaded(source: u64, result: u64, data: u64) {
+    let _ = data
+    provide { ToolsNative, Board, std.Unsafe } {
+        let ok = ToolsNative.g_subprocess_wait_check_finish(source, result, 0) != 0
+        let state = updates_take()
+        let file = state.file.clone()
+        let open = state.open
+        state.file = ""
+        updates_put(move state)
+        if ok {
+            let done = updates_take()
+            done.cached_build = done.fetching.clone()
+            done.cached_file = file.clone()
+            done.note = "${page_tr("Saved to")} ${file}"
+            updates_put(move done)
+            // Do not open the installer after the user has left the page.
+            if open { ToolsNative.tool_firmware_chosen(file) }
+        } else {
+            let path = tool_dup(file)
+            let _ = ToolsNative.g_remove(path)
+            ToolsNative.g_free(path)
+            updates_note("Download failed.")
+        }
+        Board.changed()
+    }
+}
+
+fn updates_refresh() needs { ToolsNative, Board, UpdatesCb, std.Unsafe } {
+    let state = updates_take()
+    let model = state.model.clone()
+    state.request += 1
+    let token = state.request
+    state.cached_file = ""
+    state.cached_build = ""
+    updates_put(move state)
+    updates_note("Loading catalog …")
+    let url_ptr = tool_dup("https://fw.timschneeberger.me/v3/firmware/${model}")
+    let argv = tool_curl_args(c"15", c"1048576", url_ptr)
+    let process = ToolsNative.g_subprocess_newv(argv, 20, 0)
+    ToolsNative.g_free(argv)
+    ToolsNative.g_free(url_ptr)
+    if process == 0 { updates_note("curl is missing."); return }
+    ToolsNative.g_subprocess_communicate_utf8_async(process, 0, 0, std.ffi.CFn.raw(UpdatesCb.loaded()), token)
+    ToolsNative.g_object_unref(process)
+}
+
+@c_fn("buds_updates_loaded")
+pub fn updates_loaded(source: u64, result: u64, data: u64) {
+    let _ = data
+    provide { ToolsNative, Board, std.Unsafe } {
+        let cell = ToolsNative.g_malloc0(8)
+        let done = ToolsNative.g_subprocess_communicate_utf8_finish(source, result, cell, 0, 0) != 0
+        let pointer = tool_read_u64(cell)
+        ToolsNative.g_free(cell)
+        let text = tool_str_from_raw(pointer)
+        if pointer != 0 { ToolsNative.g_free(pointer) }
+        let current = updates_take()
+        let stale = current.request != data
+        updates_put(move current)
+        if stale { return }
+        let doc = std.json.Doc.parse(text) ?? std.json.Doc.new()
+        if done && ToolsNative.g_subprocess_get_successful(source) != 0 && doc.root().is_array() {
+            let state = updates_take()
+            state.fetched = ToolsNative.g_get_monotonic_time()
+            state.catalog = text.clone()
+            let busy = !state.file.is_empty()
+            updates_put(move state)
+            updates_apply(doc)
+            if busy { updates_note("Downloading …") }
+        } else { updates_note("Firmware catalog not reachable.") }
+        Board.changed()
+    }
+}
+
+fn updates_visit(open: bool, arg: str) needs { ToolsNative, Board, UpdatesCb, std.Unsafe } {
+    let state = updates_take()
+    state.open = open
+    if open {
+        let at = arg.find("\t") ?? arg.len()
+        let model = arg[0..at].clone()
+        let cached = state.model == model && !state.catalog.is_empty() && ToolsNative.g_get_monotonic_time() - state.fetched < 300000000
+        state.model = model
+        state.build = if at < arg.len() { arg[at + 1..arg.len()].clone() } else { "" }
+        if cached { updates_put(move state); updates_fill(); return }
+        state.catalog = ""
+        state.offers = []
+    }
+    updates_put(move state)
+    if open { updates_refresh() }
+}
+
+fn updates_event(command: str, value: i32, text: str) needs { ToolsNative, Board, UpdatesCb, std.Unsafe } {
+    if command == "refresh" { updates_refresh() }
+    if command == "open" { Board.file("updates-file", 0, "") }
+    if command == "file" && value == 1 { ToolsNative.tool_firmware_chosen(text) }
+    if command == "downgrade" {
+        tool_pref_set_ptr(c"downgrade".as_ptr(), value)
+        let state = updates_take()
+        let loaded = !state.catalog.is_empty()
+        updates_put(move state)
+        if loaded { updates_fill() }
+    }
+    if command.starts_with("install:") { updates_download(command[8..command.len()]) }
+}
+
+fn updates_draw(page: u64) needs { ToolsNative, Board } {
+    let state = updates_take()
+    let offers = state.offers.clone()
+    let note = state.note.clone()
+    let idle = if state.file.is_empty() { 1 } else { 0 }
+    updates_put(move state)
+    let bar = page_bar(page)
+    Board.button(bar, "Refresh", "", "updates-refresh", 1)
+    Board.button(bar, "Open …", "", "updates-open", 1)
+    let card = page_card(page, "")
+    if !note.is_empty() { Board.label(card, note, "muted", 0) }
+    for offer in offers {
+        let row = Board.row(card, offer.1, 1)
+        Board.button(row, "Install", "", "updates-install:${offer.0}", idle)
+    }
+    let row = Board.row(page_card(page, ""), "Allow firmware downgrading\nDisable version checks and show older firmwares in list (may cause unexpected issues; advanced users only)", 1)
+    Board.switch(row, tool_pref_cstr(c"downgrade"), "updates-downgrade")
+}

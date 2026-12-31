@@ -27,15 +27,14 @@ fn script_code(name: str) -> i32 {
     }
 }
 
-@export("buds_script_code")
 pub fn lookup_script_command(name: [u8]) -> i32 { script_code(std.text.from_utf8_lossy(name)) }
 
 extern service Lua {
-    fn string(vm: u64, data: [u8]) -> u64 = "lua_pushlstring"
-    fn integer(vm: u64, value: i64) = "lua_pushinteger"
-    fn boolean(vm: u64, value: i32) = "lua_pushboolean"
-    fn table(vm: u64, array: i32, fields: i32) = "lua_createtable"
-    fn assign(vm: u64, index: i32) = "lua_rawset"
+    fn string(vm: u64, data: [u8]) -> u64 = "buds_lua_pushlstring"
+    fn integer(vm: u64, value: i64) = "buds_lua_pushinteger"
+    fn boolean(vm: u64, value: i32) = "buds_lua_pushboolean"
+    fn table(vm: u64, array: i32, fields: i32) = "buds_lua_createtable"
+    fn assign(vm: u64, index: i32) = "buds_lua_rawset"
 }
 
 // Report is a flat object. Missing sensor values stay absent in Lua.

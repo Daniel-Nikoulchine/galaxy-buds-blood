@@ -61,6 +61,33 @@ fn sensor(data: [u8], base: u64, right: bool) -> str {
     "$temp °C    ·    $volts V    ·    $current mA"
 }
 
+// Little-endian IEEE 754 double as a rounded integer. Blood has no bit cast.
+fn scaled_double(data: [u8], at: u64, scale: f64) -> i64 {
+    let bits: u64 = 0
+    for i in 0..8 { bits = bits | (data[at + i].to_u64() << (8 * i)) }
+    let exponent = ((bits >> 52) & 2047).to_i64()
+    // Zero, denormals, infinity and values no sensor can report.
+    if exponent == 0 || exponent > 1023 + 30 { return 0 }
+    let value = ((bits & 0xfffffffffffff) | 0x10000000000000).to_f64()
+    let shift = exponent - 1075
+    while shift < 0 && value > 0.0001 { value = value / 2.0; shift += 1 }
+    let rounded = (value * scale + 0.5).to_i64()
+    if shift < 0 { 0 } else if (bits >> 63) != 0 { -rounded } else { rounded }
+}
+
+// The first Galaxy Buds send doubles in °C, V and mA.
+fn old_sensor(data: [u8], right: bool) -> str {
+    let temp = scaled_double(data, if right { 41 } else { 33 }, 10.0)
+    let offset: u64 = if right { 81 } else { 57 }
+    let volts = scaled_double(data, offset, 100.0)
+    let current = scaled_double(data, offset + 8, 10.0)
+    if volts == 0 && current == 0 {
+        if temp == 0 { return "No readings" }
+        return "${decimal(temp, 10)} °C"
+    }
+    "${decimal(temp, 10)} °C    ·    ${decimal(volts, 100)} V    ·    ${decimal(current, 10)} mA"
+}
+
 fn firmware(m: Model, p: [u8]) -> str {
     let model = match m {
         .Plus => "R175", .Live => "R180", .Pro => "R190", .Two => "R177",
@@ -107,7 +134,14 @@ fn Info.decode(mut info: Info, m: Model, id: u8, data: [u8]) {
             info.hardware = "rev${value >> 4}.${value & 15}"
             let at: u64 = if m == .Buds { 5 } else if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On { 23 } else { 6 }
             if data.len() >= at + 12 { info.address = "Local address: {0}, Peer address: {1}\t${mac(data[at..at+6])}\t${mac(data[at+6..at+12])}" }
-            if m == .Buds { if data.len() > 4 { info.touch_version = hex_byte(data[4]) }; return }
+            if m == .Buds {
+                if data.len() > 4 { info.touch_version = hex_byte(data[4]) }
+                if data.len() >= 97 {
+                    info.left = old_sensor(data, false)
+                    info.right = old_sensor(data, true)
+                }
+                return
+            }
             let length: u64 = if m is .Three | .ThreePro | .ThreeFE | .Four | .FourPro | .On { 20 } else { 3 }
             if data.len() > length + 2 { info.touch_version = hex_byte(data[length+2]) }
             if length == 3 && info.build.is_empty() { info.build = firmware(m, data) }
@@ -145,4 +179,20 @@ test "packed Buds2 firmware version and invalid dates" {
     assert firmware(.Two, [1, 0, 1, 0x73, 10]) == "R177XXU0AVDA"
     assert firmware(.Two, [1, 0, 1, 0x7f, 10]).is_empty()
     assert firmware(.Two, [1, 0, 1, 0x72, 255]).is_empty()
+}
+
+test "the first Galaxy Buds report their sensors as doubles" {
+    let bytes = Vec.filled<u8>(101, 0)
+    let values: Vec<(u64, u8)> = [(33, 154), (34, 153), (35, 153), (36, 153), (37, 153), (38, 25), (39, 56), (40, 64), (47, 224), (48, 191), (57, 51), (58, 51), (59, 51), (60, 51), (61, 51), (62, 51), (63, 16), (64, 64), (71, 248), (72, 191), (81, 203), (82, 161), (83, 69), (84, 182), (85, 243), (86, 253), (87, 15), (88, 64), (95, 40), (96, 64)]
+    for entry in values { bytes[entry.0] = entry.1 }
+    let info = Info {}
+    info.decode(.Buds, 38, bytes)
+    assert info.left == "24,1 °C    ·    4,05 V    ·    -1,5 mA"
+    assert info.right == "-0,5 °C    ·    4,00 V    ·    12,0 mA"
+    // NaN and infinity are no readings.
+    let broken: Vec<u8> = [0, 0, 0, 0, 0, 0, 248, 127]
+    assert scaled_double(broken, 0, 100.0) == 0
+    let short = Info {}
+    short.decode(.Buds, 38, bytes.slice(0, 96))
+    assert short.left.is_empty()
 }

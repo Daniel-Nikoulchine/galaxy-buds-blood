@@ -8,14 +8,22 @@ fn word(p: [u8], i: u64) -> u64 {
     p[i].to_u64() | (p[i+1].to_u64() << 8) | (p[i+2].to_u64() << 16) | (p[i+3].to_u64() << 24)
 }
 
-fn crc32(p: [u8]) -> u32 {
-    let v: u32 = 0xffffffff
-    for byte in p {
-        v = v ^ byte.to_u32()
+// The remainder of every byte value.
+fn crc32_table() -> Vec<u32> {
+    let table = Vec.with_capacity<u32>(256)
+    for i in 0..256 {
+        let v = i.to_u32()
         for _ in 0..8 {
             v = if (v & 1) == 1 { (v >> 1) ^ 0xedb88320 } else { v >> 1 }
         }
+        table.push(v)
     }
+    table
+}
+
+fn crc32(table: [u32], p: [u8]) -> u32 {
+    let v: u32 = 0xffffffff
+    for byte in p { v = (v >> 8) ^ table[((v ^ byte.to_u32()) & 255).to_u64()] }
     v ^ 0xffffffff
 }
 
@@ -24,6 +32,7 @@ fn parse_image(p: [u8]) -> Option<Image> {
     let count = word(p,8)
     if count == 0 || count > 112 || 16 + 16 * count > p.len() { return .None }
     let parts: Vec<Segment> = []
+    let crcs = crc32_table()
     let table = std.bytes.Bytes.new()
     table.push_bytes(p[p.len()-4..])
     table.push_byte(count.to_u8())
@@ -37,7 +46,7 @@ fn parse_image(p: [u8]) -> Option<Image> {
         for other in parts {
             if other.id.to_u64() == id || (pos < other.pos+other.size && other.pos < pos+size) { return .None }
         }
-        if crc32(p[pos..pos+size]) != crc { return .None }
+        if crc32(crcs, p[pos..pos+size]) != crc { return .None }
         parts.push(Segment { id: id.to_u8(), pos, size, crc })
         table.push_byte(id.to_u8())
         table.push_u32_le(size.to_u32())
@@ -167,7 +176,7 @@ fn flash(d: Device, image: Image, file: [u8]) -> u8 needs { Linux, Transport, st
     if Transport.send(request(false, if old { 40 } else { 34 }, [])) == 0 { return 1 }
     let limit = Linux.now() + 5000
     while s.link == .Live && Linux.now() < limit {
-        Linux.wait(1)
+        Linux.wait(sooner(s.due(), limit))
         s.receive(Linux.now())
         if (old && !s.info.build_text.is_empty()) || (!old && !s.info.sku.is_empty()) { break }
     }
@@ -187,7 +196,7 @@ fn flash(d: Device, image: Image, file: [u8]) -> u8 needs { Linux, Transport, st
     let deadline = Linux.now() + 30000
     let buf = std.bytes.Bytes.zeroed(8192)
     while Linux.now() < deadline {
-        Linux.wait(1)
+        Linux.wait(deadline)
         let count = Transport.receive(mut buf.slice_mut(0,8192))
         if count < 0 { break }
         let frames = s.stream.feed(false,buf.view_range(0,count.to_u64()))
@@ -211,13 +220,13 @@ fn flash(d: Device, image: Image, file: [u8]) -> u8 needs { Linux, Transport, st
 }
 
 test "FOTA segment CRC, negotiation, split offsets, last fragment, invalid index" {
-    assert crc32(b"123456789") == 0xcbf43926
+    assert crc32(crc32_table(), b"123456789") == 0xcbf43926
     let bytes = std.bytes.Bytes.new()
     bytes.push_u32_le(0xcafecafe)
     bytes.push_u32_le(39)
     bytes.push_u32_le(1)
     bytes.push_u32_le(5)
-    bytes.push_u32_le(crc32(b"SM-R177"))
+    bytes.push_u32_le(crc32(crc32_table(), b"SM-R177"))
     bytes.push_u32_le(28)
     bytes.push_u32_le(7)
     bytes.push_str("SM-R177")

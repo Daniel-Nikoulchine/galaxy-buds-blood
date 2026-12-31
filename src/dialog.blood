@@ -1,0 +1,124 @@
+namespace buds
+
+// File dialogs of the desktop portal. They run outside the program and answer
+// through buds_file_result: 1 with a path, 0 if cancelled, -1 without a portal.
+struct FileRequest {
+    command: str
+    bus: u64
+    watch: u32 = 0
+    // The reply to the call and the answer may arrive in either order.
+    asked: bool = false
+    done: bool = false
+}
+
+extern service DialogHost {
+    fn result(command: [u8], state: i32, path: [u8]) = "buds_file_result"
+    fn text(source: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
+    // The path as the file system has it, which need not be UTF-8.
+    fn from_uri(uri: std.ffi.CStr, host: u64, error: u64) -> Option<std.ffi.CStr> = "g_filename_from_uri"
+    @c_symbol("buds_dialog_answered")
+    fn answered() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64)>
+    @c_symbol("buds_dialog_requested")
+    fn requested() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("buds_dialog_missing")
+    fn missing() -> std.ffi.CFn<fn(u64) -> i32>
+}
+
+// `handle` is the box of the request. Once both sides have answered it is gone, and a
+// late callback finds nothing.
+fn dialog_release(handle: u64) needs { Dbus } {
+    let over = std.hot.try_with_box(handle, { r: FileRequest => r.done && !r.asked }) ?? false
+    if !over { return }
+    let .Some(request) = std.hot.try_box_into_inner<FileRequest>(handle) else { return }
+    if request.bus != 0 { Dbus.unref(request.bus) }
+}
+
+fn dialog_finish(handle: u64, state: i32, path: [u8]) needs { Dbus, DialogHost } {
+    let .Some(request) = std.hot.try_box_take<FileRequest>(handle) else { return }
+    let first = !request.done
+    request.done = true
+    if request.watch != 0 { Dbus.unsubscribe(request.bus, request.watch) }
+    request.watch = 0
+    let command = request.command.clone()
+    let _ = std.hot.try_box_put<FileRequest>(handle, move request)
+    if first { DialogHost.result(command, state, path) }
+    dialog_release(handle)
+}
+
+@c_fn("buds_dialog_answered")
+pub fn dialog_answered(_bus: u64, _sender: u64, _path: u64, _iface: u64, _name: u64, args: u64, handle: u64) {
+    provide { Dbus, DialogHost, std.Unsafe, std.mem.Arena } {
+        if Dbus.is_type(args, c"(ua{sv})") == 0 { return }
+        let code = Dbus.child(args, 0)
+        let accepted = Dbus.uint(code) == 0
+        Dbus.drop(code)
+        let results = Dbus.child(args, 1)
+        let uris = if accepted { Dbus.lookup(results, c"uris", c"as") } else { 0 }
+        Dbus.drop(results)
+        let uri = ""
+        if uris != 0 {
+            if Dbus.count(uris) != 0 { uri = dbus_text(uris, 0) }
+            Dbus.drop(uris)
+        }
+        if DialogHost.from_uri(std.ffi.CStr.from_str(uri) ?? c"", 0, 0) is .Some(file) {
+            let pointer = std.ffi.Ptr<u8>.from_raw(file.as_ptr())
+            let path: Vec<u8> = []
+            for i in 0..file.len() { path.push(pointer.read_at(i)) }
+            dialog_finish(handle, 1, path)
+            Dbus.free(file.as_ptr())
+        } else {
+            dialog_finish(handle, 0, "")
+        }
+    }
+}
+
+@c_fn("buds_dialog_requested")
+pub fn dialog_requested(bus: u64, result: u64, handle: u64) {
+    provide { Dbus, DialogHost } {
+        let reply = Dbus.call_finish(bus, result, 0)
+        let done = std.hot.try_with_box_mut(handle, { mut r: FileRequest => r.asked = false; r.done }) ?? true
+        // The answer itself arrives as a signal.
+        if reply == 0 && !done { dialog_finish(handle, -1, "") } else { dialog_release(handle) }
+        if reply != 0 { Dbus.drop(reply) }
+    }
+}
+
+@c_fn("buds_dialog_missing")
+pub fn dialog_missing(handle: u64) -> i32 {
+    provide { Dbus, DialogHost } { dialog_finish(handle, -1, "") }
+    0
+}
+
+fn dialog_option(key: std.ffi.CStr, value: str) -> u64 needs { Dbus, std.mem.Arena } {
+    Dbus.new_entry(Dbus.new_string(key), Dbus.new_variant(Dbus.new_string(std.ffi.CStr.from_str(value) ?? c"")))
+}
+
+@export("buds_file_dialog")
+pub fn file_dialog(command: [u8], save: i32, name: [u8]) {
+    provide { Dbus, DialogHost, std.mem.Arena } {
+        let bus = Dbus.connection(SESSION_BUS, 0, 0)
+        let handle = std.hot.box_new(FileRequest { command: std.text.from_utf8_lossy(command), bus })
+        if bus == 0 {
+            let _ = Dbus.idle(std.ffi.CFn.raw(DialogHost.missing()), handle)
+            return
+        }
+        let count = Dbus.store_get(c"dialogs") + 1
+        Dbus.store_set(c"dialogs", count)
+        let token = "budsfile${count}"
+        // The portal answers on a path made from our bus name, ":1.42" as "1_42".
+        let me = (Dbus.unique_name(bus).to_str() ?? "").replace(":", "").replace(".", "_")
+        let path = "/org/freedesktop/portal/desktop/request/${me}/${token}"
+        let watch = Dbus.subscribe(bus, PORTAL, c"org.freedesktop.portal.Request", c"Response",
+            std.ffi.CStr.from_str(path) ?? c"/", .None, 0, std.ffi.CFn.raw(DialogHost.answered()), handle, 0)
+        let _ = std.hot.try_with_box_mut(handle, { mut r: FileRequest => r.watch = watch; r.asked = true })
+        let options: Vec<u64> = [dialog_option(c"handle_token", token)]
+        if save != 0 && !name.is_empty() { options.push(dialog_option(c"current_name", std.text.from_utf8_lossy(name))) }
+        let args = Dbus.new_tuple([
+            Dbus.new_string(c""),
+            Dbus.new_string(DialogHost.text(if save != 0 { c"Save as …" } else { c"Open …" })),
+            Dbus.new_array(c"{sv}", options, options.len()),
+        ], 3)
+        Dbus.call(bus, PORTAL, PORTAL_PATH, c"org.freedesktop.portal.FileChooser", if save != 0 { c"SaveFile" } else { c"OpenFile" },
+            args, .Some(c"(o)"), 0, 10000, 0, std.ffi.CFn.raw(DialogHost.requested()), handle)
+    }
+}

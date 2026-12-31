@@ -4,11 +4,10 @@ namespace buds
 fn checksum(data: [u8]) -> u16 {
     let crc: u32 = 0
     for byte in data {
-        crc = crc ^ (byte.to_u32() << 8)
-        for _ in 0..8 {
-            let polynomial: u32 = if (crc & 32768) != 0 { 0x1021 } else { 0 }
-            crc = ((crc << 1) ^ polynomial) & 65535
-        }
+        // All eight steps of the division by 0x1021 at once.
+        let x = (crc >> 8) ^ byte.to_u32()
+        x = x ^ (x >> 4)
+        crc = ((crc << 8) ^ (x << 12) ^ (x << 5) ^ x) & 65535
     }
     crc.to_u16()
 }
@@ -51,8 +50,10 @@ fn Stream.feed(mut stream: Stream, legacy: bool, input: [u8]) -> Vec<Packet> {
     let start: u8 = if stream.alternative { 0xfc } else if legacy { 0xfe } else { 0xfd }
     let end: u8 = if stream.alternative { 0xcc } else if legacy { 0xee } else { 0xdd }
     let packets: Vec<Packet> = []
-    for byte in input { stream.pending.push(byte) }
-    let buf = stream.pending.view_of()
+    // Mostly whole packets arrive, then nothing has to be joined.
+    let joined = std.bytes.Bytes.new()
+    if !stream.pending.is_empty() { joined.push_bytes(stream.pending); joined.push_bytes(input) }
+    let buf = if stream.pending.is_empty() { input } else { joined.view_of() }
     let i: u64 = 0
     while i < buf.len() {
         if buf[i] != start { i += 1; continue }
@@ -73,13 +74,21 @@ fn Stream.feed(mut stream: Stream, legacy: bool, input: [u8]) -> Vec<Packet> {
             i += 1
             continue
         }
+        let data = std.bytes.Bytes.new()
+        data.push_bytes(buf[i + 4..next - 3])
         packets.push(Packet {
-            id: buf[i + 3], data: stream.pending.slice(i + 4, next - 3),
+            id: buf[i + 3], data: data.into_vec(),
             fragment: !legacy && (flags & 32) != 0
         })
         i = next
     }
-    stream.pending = stream.pending.slice(i, stream.pending.len())
+    if i == buf.len() {
+        stream.pending.clear()
+    } else {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(buf[i..])
+        stream.pending = rest.into_vec()
+    }
     packets
 }
 
@@ -90,6 +99,9 @@ test "CRC-16/XMODEM and both wire headers" {
     let old = request(true, 134, [1, 7])
     assert old[0] == 254 && old[2] == 5 && old[8] == 238
     assert request(true, 0, Vec.filled<u8>(253, 0)).is_empty()
+    // The length field has ten bits.
+    assert request(false, 0, Vec.filled<u8>(1020, 0)).len() == 1027
+    assert request(false, 0, Vec.filled<u8>(1021, 0)).is_empty()
 }
 
 test "split, concatenated, damaged and embedded SOM packets" {

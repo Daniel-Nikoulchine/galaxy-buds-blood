@@ -21,11 +21,14 @@ fn unit_quaternion(x: f64, y: f64, z: f64, w: f64) -> Quaternion {
     Quaternion { x: x/n, y: y/n, z: z/n, w: w/n }
 }
 
-fn smooth_rotation(a: Quaternion, b: Quaternion) -> Quaternion {
+// How far the pose follows within the time passed. The sensor rate does not matter.
+fn follow(seconds: f64) -> f64 { 1.0 - std.f64.exp(-seconds/0.09) }
+
+fn smooth_rotation(a: Quaternion, b: Quaternion, share: f64) -> Quaternion {
     // q and -q represent the same pose. Interpolate along the shorter arc.
     let sign: f64 = if a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w < 0.0 { -1.0 } else { 1.0 }
-    unit_quaternion(a.x + 0.35*(sign*b.x - a.x), a.y + 0.35*(sign*b.y - a.y),
-        a.z + 0.35*(sign*b.z - a.z), a.w + 0.35*(sign*b.w - a.w))
+    unit_quaternion(a.x + share*(sign*b.x - a.x), a.y + share*(sign*b.y - a.y),
+        a.z + share*(sign*b.z - a.z), a.w + share*(sign*b.w - a.w))
 }
 
 fn relative_rotation(a: Quaternion, r: Quaternion) -> Quaternion {
@@ -35,14 +38,14 @@ fn relative_rotation(a: Quaternion, r: Quaternion) -> Quaternion {
         a.w*r.w + a.x*r.x + a.y*r.y + a.z*r.z)
 }
 
-fn HeadPose.update(mut pose: HeadPose, raw: Quaternion, reset: bool) {
+fn HeadPose.update(mut pose: HeadPose, raw: Quaternion, seconds: f64, reset: bool) {
     pose.raw = raw
     if pose.centered == 0 {
         pose.reference = raw
         pose.smooth = raw
         pose.centered = 1
     }
-    pose.smooth = smooth_rotation(pose.smooth, raw)
+    pose.smooth = smooth_rotation(pose.smooth, raw, follow(seconds))
     if reset { pose.reference = pose.smooth }
     let q = relative_rotation(pose.smooth, pose.reference)
     pose.relative = q
@@ -53,20 +56,20 @@ fn HeadPose.update(mut pose: HeadPose, raw: Quaternion, reset: bool) {
 }
 
 @export("buds_update_pose")
-pub fn update_pose(mut pose: HeadPose, x: i64, y: i64, z: i64, w: i64, reset: i32, osc: i32, opentrack: i32) needs { TrackingOutput } {
-    pose.update(unit_quaternion(x.to_f64(), y.to_f64(), z.to_f64(), w.to_f64()), reset != 0)
+pub fn update_pose(mut pose: HeadPose, x: i64, y: i64, z: i64, w: i64, seconds: f64, reset: i32, osc: i32, opentrack: i32) needs { TrackingOutput } {
+    pose.update(unit_quaternion(x.to_f64(), y.to_f64(), z.to_f64(), w.to_f64()), seconds, reset != 0)
     publish_pose(pose, osc, opentrack)
 }
 
 test "head tracking handles sign flips, zero samples and recentering" {
     let pose = HeadPose {}
-    pose.update(unit_quaternion(0.0,0.0,0.0,0.0), false)
-    pose.update(Quaternion { w: -1.0 }, false)
+    pose.update(unit_quaternion(0.0,0.0,0.0,0.0), 0.04, false)
+    pose.update(Quaternion { w: -1.0 }, 0.04, false)
     assert pose.yaw == 0.0
     let turn = unit_quaternion(0.0,0.0,1.0,1.0)
-    pose.update(turn, false)
+    pose.update(turn, 0.0388, false)
     assert pose.yaw < -0.5 && pose.yaw > -0.6
-    pose.update(turn, true)
+    pose.update(turn, 0.04, true)
     assert pose.yaw < 0.000001 && pose.yaw > -0.000001
 }
 
@@ -104,6 +107,21 @@ fn publish_pose(pose: HeadPose, osc: i32, opentrack: i32) needs { TrackingOutput
         for value in angles { packet.push_u64_le(std.f64.to_bits(value)) }
         TrackingOutput.send(4242, packet)
     }
+}
+
+test "the pose follows time, not the number of samples" {
+    let slow = HeadPose {}
+    let fast = HeadPose {}
+    slow.update(Quaternion {}, 0.0, false)
+    fast.update(Quaternion {}, 0.0, false)
+    let turn = unit_quaternion(0.0,0.0,0.1,1.0)
+    slow.update(turn, 0.1, false)
+    for _ in 0..10 { fast.update(turn, 0.01, false) }
+    assert std.f64.abs(slow.yaw - fast.yaw) < 0.002
+    // A sample that arrives at once does not count.
+    let before = fast.yaw
+    fast.update(Quaternion {}, 0.0, false)
+    assert std.f64.abs(fast.yaw - before) < 0.000001
 }
 
 test "OSC aligns type tags and encodes floats in network order" {

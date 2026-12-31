@@ -13,7 +13,18 @@ struct Route {
     output: Port
 }
 
-fn pw_link(move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+extern service PipeWire {
+    fn link(source: u32, sink: u32, remove_link: i32) -> i32 = "buds_route_link"
+}
+
+fn pw_link(move args: Vec<str>) -> Option<str> needs { std.sys.Process, PipeWire } {
+    if args.len() >= 2 {
+        let start: u64 = if args[0] == "-d" { 1 } else { 0 }
+        let source = std.num.parse_u64(args[start]) ?? 0
+        let sink = std.num.parse_u64(args[start + 1]) ?? 0
+        let result = PipeWire.link(source.to_u32(), sink.to_u32(), start.to_i32())
+        if result >= 0 { return if result == 1 { .Some("") } else { .None } }
+    }
     let cmd = std.sys.command("pw-link")
     cmd.args = move args
     try {
@@ -33,7 +44,7 @@ fn port_line(line: str) -> Option<Port> {
     .Some(Port { id, name: name.clone() })
 }
 
-fn ports(flag: str) -> Vec<Port> needs { std.sys.Process } {
+fn ports(flag: str) -> Vec<Port> needs { std.sys.Process, PipeWire } {
     let result: Vec<Port> = []
     let .Some(list) = pw_link([flag.clone()]) else { return result }
     for line in list.lines() {
@@ -57,7 +68,7 @@ fn still_present(list: Vec<Port>, expected: Port) -> bool {
     false
 }
 
-fn restore_routes(mut routes: Vec<Route>) needs { std.sys.Process } {
+fn restore_routes(mut routes: Vec<Route>) needs { std.sys.Process, PipeWire } {
     if routes.is_empty() { return }
     let inputs = ports("-Ii")
     let outputs = ports("-Io")
@@ -78,7 +89,7 @@ fn restore_routes(mut routes: Vec<Route>) needs { std.sys.Process } {
     routes.clear()
 }
 
-fn route_audio(address: str) -> Vec<Route> needs { std.sys.Process } {
+fn route_audio(address: str) -> Vec<Route> needs { std.sys.Process, PipeWire } {
     let routes: Vec<Route> = []
     if address.len() != 17 { return routes }
     let mac = address.replace(":", "_")
@@ -126,6 +137,8 @@ fn route_audio(address: str) -> Vec<Route> needs { std.sys.Process } {
 test "PipeWire port parsing preserves spaces and rejects reused IDs" {
     let .Some(port) = port_line("  41  My Player:L") else { assert false; return }
     assert port.name == "My Player:L"
+    assert still_present([Port { id: 41, name: "My Player:L" }], port)
     assert !still_present([Port { id: 41, name: "Other:L" }], port)
+    assert !still_present([Port { id: 42, name: "My Player:L" }], port)
     assert port_line("41bogus").is_none()
 }

@@ -1,1220 +1,490 @@
 namespace buds
 
-extern service ConsoleGtk {
-    fn gtk_window_present(window: u64) = "gtk_window_present"
-    fn gtk_scrolled_window_new() -> u64 = "gtk_scrolled_window_new"
-    fn gtk_scrolled_window_set_child(sc: u64, child: u64) = "gtk_scrolled_window_set_child"
-    fn gtk_box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
-    fn gtk_box_append(box: u64, child: u64) = "gtk_box_append"
-    fn gtk_widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
-    fn gtk_widget_remove_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_remove_css_class"
-    fn gtk_widget_has_css_class(widget: u64, name: std.ffi.CStr) -> i32 = "gtk_widget_has_css_class"
-    fn gtk_widget_set_valign(widget: u64, align: i32) = "gtk_widget_set_valign"
-    fn gtk_widget_set_hexpand(widget: u64, expand: i32) = "gtk_widget_set_hexpand"
-    fn gtk_widget_set_vexpand(widget: u64, expand: i32) = "gtk_widget_set_vexpand"
-    fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
-    fn gtk_widget_set_sensitive(widget: u64, sensitive: i32) = "gtk_widget_set_sensitive"
-    fn gtk_widget_get_root(widget: u64) -> u64 = "gtk_widget_get_root"
-    fn gtk_label_new(text: u64) -> u64 = "gtk_label_new"
-    fn gtk_label_set_text(label: u64, text: u64) = "gtk_label_set_text"
-    fn gtk_label_set_selectable(label: u64, selectable: i32) = "gtk_label_set_selectable"
-    fn gtk_button_set_label(button: u64, label: u64) = "gtk_button_set_label"
-    fn gtk_entry_new() -> u64 = "gtk_entry_new"
-    fn gtk_entry_set_placeholder_text(entry: u64, text: u64) = "gtk_entry_set_placeholder_text"
-    fn gtk_entry_set_max_length(entry: u64, length: i32) = "gtk_entry_set_max_length"
-    fn gtk_editable_get_text(editable: u64) -> std.ffi.CStr = "gtk_editable_get_text"
-    fn gtk_editable_set_text(editable: u64, text: u64) = "gtk_editable_set_text"
-    fn gtk_switch_new() -> u64 = "gtk_switch_new"
-    fn gtk_switch_set_active(switch: u64, active: i32) = "gtk_switch_set_active"
-    fn gtk_switch_get_active(switch: u64) -> i32 = "gtk_switch_get_active"
-    fn gtk_text_view_new() -> u64 = "gtk_text_view_new"
-    fn gtk_text_view_get_buffer(view: u64) -> u64 = "gtk_text_view_get_buffer"
-    fn gtk_text_view_set_monospace(view: u64, value: i32) = "gtk_text_view_set_monospace"
-    fn gtk_text_view_set_editable(view: u64, value: i32) = "gtk_text_view_set_editable"
-    fn gtk_text_view_set_wrap_mode(view: u64, mode: i32) = "gtk_text_view_set_wrap_mode"
-    fn gtk_text_view_scroll_mark_onscreen(view: u64, mark: u64) = "gtk_text_view_scroll_mark_onscreen"
-    fn gtk_text_buffer_get_line_count(buffer: u64) -> i32 = "gtk_text_buffer_get_line_count"
-    fn gtk_text_buffer_get_start_iter(buffer: u64, iter: u64) = "gtk_text_buffer_get_start_iter"
-    fn gtk_text_buffer_get_iter_at_line(buffer: u64, iter: u64, line: i32) = "gtk_text_buffer_get_iter_at_line"
-    fn gtk_text_buffer_delete(buffer: u64, start: u64, end: u64) = "gtk_text_buffer_delete"
-    fn gtk_text_buffer_get_end_iter(buffer: u64, iter: u64) = "gtk_text_buffer_get_end_iter"
-    fn gtk_text_buffer_insert(buffer: u64, iter: u64, text: u64, length: i32) = "gtk_text_buffer_insert"
-    fn gtk_text_buffer_set_text(buffer: u64, text: u64, length: i32) = "gtk_text_buffer_set_text"
-    fn gtk_text_buffer_get_mark(buffer: u64, name: std.ffi.CStr) -> u64 = "gtk_text_buffer_get_mark"
-    fn gtk_text_buffer_create_mark(buffer: u64, name: std.ffi.CStr, iter: u64, left: i32) -> u64 = "gtk_text_buffer_create_mark"
-    fn gtk_text_buffer_move_mark(buffer: u64, mark: u64, iter: u64) = "gtk_text_buffer_move_mark"
-    fn gtk_string_list_new(strings: u64) -> u64 = "gtk_string_list_new"
-    fn gtk_string_list_append(list: u64, text: u64) = "gtk_string_list_append"
-    fn gtk_drop_down_new(model: u64, expression: u64) -> u64 = "gtk_drop_down_new"
-    fn gtk_drop_down_set_selected(drop: u64, selected: i32) = "gtk_drop_down_set_selected"
-    fn gtk_drop_down_get_selected(drop: u64) -> i32 = "gtk_drop_down_get_selected"
-    fn gtk_widget_set_visible(widget: u64, visible: i32) = "gtk_widget_set_visible"
-    fn gtk_widget_get_next_sibling(widget: u64) -> u64 = "gtk_widget_get_next_sibling"
-    fn gtk_widget_get_parent(widget: u64) -> u64 = "gtk_widget_get_parent"
-    fn gtk_widget_grab_focus(widget: u64) -> i32 = "gtk_widget_grab_focus"
-    fn gtk_widget_get_display(widget: u64) -> u64 = "gtk_widget_get_display"
-    fn gtk_event_controller_key_new() -> u64 = "gtk_event_controller_key_new"
-    fn gtk_event_controller_set_propagation_phase(controller: u64, phase: i32) = "gtk_event_controller_set_propagation_phase"
-    fn gtk_event_controller_get_widget(controller: u64) -> u64 = "gtk_event_controller_get_widget"
-    fn gtk_widget_add_controller(widget: u64, controller: u64) = "gtk_widget_add_controller"
-    fn gdk_display_map_keycode(display: u64, code: u32, @ptr mut keys: [u64], @ptr mut values: [u64], @ptr mut count: [i32]) -> i32 = "gdk_display_map_keycode"
-    fn gdk_keyval_to_lower(keyval: u32) -> u32 = "gdk_keyval_to_lower"
-    fn gdk_keyval_name(keyval: u32) -> Option<std.ffi.CStr> = "gdk_keyval_name"
-    fn gtk_file_dialog_new() -> u64 = "gtk_file_dialog_new"
-    fn gtk_file_dialog_set_initial_name(dialog: u64, name: u64) = "gtk_file_dialog_set_initial_name"
-    fn gtk_file_dialog_save(dialog: u64, parent: u64, cancellable: u64, callback: std.ffi.CFn<fn(u64, u64, u64)>, data: u64) = "gtk_file_dialog_save"
-    fn gtk_file_dialog_save_finish(dialog: u64, result: u64, error: u64) -> u64 = "gtk_file_dialog_save_finish"
-    fn gtk_file_dialog_open(dialog: u64, parent: u64, cancellable: u64, callback: std.ffi.CFn<fn(u64, u64, u64)>, data: u64) = "gtk_file_dialog_open"
-    fn gtk_file_dialog_open_finish(dialog: u64, result: u64, error: u64) -> u64 = "gtk_file_dialog_open_finish"
-    fn g_signal_connect(instance: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64)>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
-    fn g_signal_connect_notify(instance: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64, u64)>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
-    fn g_signal_connect_key(instance: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u32, u32, u32, u64) -> i32>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
-    fn g_object_get_data(obj: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
-    fn g_object_set_data_full(obj: u64, key: std.ffi.CStr, data: u64, destroy: std.ffi.CFn<fn(u64)>) = "g_object_set_data_full"
-    fn g_object_set_data(obj: u64, key: std.ffi.CStr, data: u64) = "g_object_set_data"
-    fn g_object_ref(obj: u64) -> u64 = "g_object_ref"
-    fn g_get_monotonic_time() -> i64 = "g_get_monotonic_time"
-    fn g_timeout_add(interval: u32, function: std.ffi.CFn<fn(u64) -> i32>, data: u64) -> u32 = "g_timeout_add"
-    fn g_object_unref(obj: u64) = "g_object_unref"
-    fn g_malloc0(size: u64) -> u64 = "g_malloc0"
-    fn g_free(ptr: u64) = "g_free"
-    fn g_strdup(text: std.ffi.CStr) -> std.ffi.CStr = "g_strdup"
-    fn g_strndup(@ptr text: [u8], size: u64) -> std.ffi.CStr = "g_strndup"
-    fn g_strlcpy_raw(dest: u64, src: u64, size: u64) -> u64 = "g_strlcpy"
-    fn g_file_get_path(file: u64) -> u64 = "g_file_get_path"
-    fn g_file_set_contents_full(filename: u64, contents: u64, length: i64, flags: i32, mode: i32, error: u64) -> i32 = "g_file_set_contents_full"
-    fn g_error_free(error: u64) = "g_error_free"
-    fn g_byte_array_new() -> u64 = "g_byte_array_new"
-    fn g_byte_array_unref(array: u64) = "g_byte_array_unref"
-    fn g_byte_array_set_size(array: u64, length: u32) = "g_byte_array_set_size"
-    fn g_byte_array_append(array: u64, @ptr data: [u8], length: u32) = "g_byte_array_append"
-    fn g_byte_array_free(array: u64, free_segment: i32) -> u64 = "g_byte_array_free"
-    fn g_byte_array_new_take(data: u64, length: u32) -> u64 = "g_byte_array_new_take"
-    fn g_ptr_array_new() -> u64 = "g_ptr_array_new"
-    fn g_ptr_array_add(array: u64, data: u64) = "g_ptr_array_add"
-    fn g_ptr_array_free(array: u64, free_segment: i32) -> u64 = "g_ptr_array_free"
-    fn g_subprocess_newv(argv: u64, flags: i32, error: u64) -> u64 = "g_subprocess_newv"
-    fn g_subprocess_communicate_utf8_async(subprocess: u64, input: u64, cancellable: u64, callback: std.ffi.CFn<fn(u64, u64, u64)>, data: u64) = "g_subprocess_communicate_utf8_async"
-    fn g_subprocess_communicate_utf8_finish(subprocess: u64, result: u64, out: u64, err: u64, error: u64) -> i32 = "g_subprocess_communicate_utf8_finish"
-    fn g_utf8_make_valid(@ptr text: [u8], length: i64) -> std.ffi.CStr = "g_utf8_make_valid"
-}
+// Developer console with the packet monitor, and the hidden system settings.
 
-extern service ConsoleBuds {
-    fn text(source: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
-    fn monitor_line(outgoing: i32, id: i32, data: [u8], mut out: [u8]) -> i32 = "buds_monitor_line"
-    fn parse_message(key: [u8], payload: [u8], mut out: [u8]) -> i32 = "buds_parse_message"
-    fn developer_settings(box: u64) = "buds_developer_settings"
-    fn window() -> u64 = "buds_window"
-    fn pref(key: std.ffi.CStr) -> i32 = "buds_abi_pref"
-    fn pref_set(key: std.ffi.CStr, value: i32) = "buds_abi_pref_set"
-    fn pref_text(group: std.ffi.CStr, key: std.ffi.CStr) -> u64 = "buds_abi_pref_text"
-    fn pref_set_text(group: std.ffi.CStr, key: std.ffi.CStr, value: std.ffi.CStr) = "buds_abi_pref_set_text"
-    fn ui_caption(text: std.ffi.CStr) -> u64 = "buds_abi_ui_caption"
-    fn ui_hint(box: u64, title: std.ffi.CStr, text: std.ffi.CStr) -> u64 = "buds_abi_ui_hint"
-    fn ui_line(box: u64, text: std.ffi.CStr) -> u64 = "buds_abi_ui_line"
-    fn ui_note(box: u64, text: std.ffi.CStr) -> u64 = "buds_abi_ui_note"
-    fn ui_button(row: u64, label: std.ffi.CStr, clicked: u64, data: u64) -> u64 = "buds_abi_ui_button"
-    fn ui_selector(row: u64, key: std.ffi.CStr, items: u64) -> u64 = "buds_abi_ui_selector"
-    fn ui_card(box: u64, title: std.ffi.CStr) -> u64 = "buds_abi_ui_card"
-    fn ui_pane(title: std.ffi.CStr, width: i32, height: i32) -> u64 = "buds_abi_ui_pane"
-}
-
-extern service ConsoleDesktop {
+extern service ConsoleNative {
     fn event(code: i32) = "desktop_event"
-}
-
-extern service ConsoleCb {
-    @c_symbol("buds_console_free_state")
-    fn con_free_state() -> std.ffi.CFn<fn(u64)>
-    @c_symbol("buds_console_free_hidden")
-    fn free_hidden() -> std.ffi.CFn<fn(u64)>
-    @c_symbol("buds_console_free_data")
-    fn con_free_data() -> std.ffi.CFn<fn(u64)>
-    @c_symbol("buds_console_disarm")
-    fn disarm() -> std.ffi.CFn<fn(u64) -> i32>
-    @c_symbol("buds_console_clear")
-    fn clear() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_save")
-    fn save() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_open_file")
-    fn open_file() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_saved")
-    fn saved() -> std.ffi.CFn<fn(u64, u64, u64)>
+    fn timeout(interval: u32, function: std.ffi.CFn<fn(u64) -> i32>, data: u64) -> u32 = "g_timeout_add"
+    fn clock() -> i64 = "g_get_monotonic_time"
+    fn write(path: std.ffi.CStr, @ptr contents: [u8], length: i64, flags: i32, mode: i32, error: u64) -> i32 = "g_file_set_contents_full"
     @c_symbol("buds_console_printed")
     fn printed() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_console_picked")
-    fn picked() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_console_send_message")
-    fn send_message() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_send_command")
-    fn send_command() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_pane_closed")
-    fn pane_closed() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_closed")
-    fn closed() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_read_field")
-    fn read_field() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_write_field")
-    fn write_field() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_simple")
-    fn simple() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_power")
-    fn power() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_hidden_closed")
-    fn hidden_closed() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_action_changed")
-    fn action_changed() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_console_adapt")
-    fn adapt() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_console_param_changed")
-    fn param_changed() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_record")
-    fn record() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_console_recorded")
-    fn recorded() -> std.ffi.CFn<fn(u64, u32, u32, u32, u64) -> i32>
+    @c_symbol("buds_console_disarm")
+    fn disarm() -> std.ffi.CFn<fn(u64) -> i32>
 }
 
-@repr(C) @derive(Copy)
-struct ConsoleState {
-    view: u64
-    monitor: u64
-    scroll_switch: u64
-    smep_switch: u64
-    reply_switch: u64
-    id_entry: u64
-    data_entry: u64
-    hint: u64
-    capture: u64
-    capture_len: u64
-    request: u64
+const LOG_ROWS: u64 = 15
+const LOG_LINES: u64 = 2000
+const CAPTURE_LIMIT: u64 = 33554432
+const WARNING: str = "Arbitrary messages can erase settings or damage the earbuds."
+
+struct Console {
+    open: bool = false
+    address: str = ""
+    lines: Vec<str> = []
+    wrapped: Vec<Vec<str>> = []
+    line_bytes: u64 = 0
+    // Everything received since the console was opened, for "Save capture".
+    capture: std.bytes.Bytes = std.bytes.Bytes.new()
+    follow: bool = true
+    // Rows between the end of the log and the end of the view.
+    back: u64 = 0
+    columns: u64 = 100
+    id: str = ""
+    data: str = ""
+    reply: bool = false
+    smep: bool = false
+    note: str = ""
+    // Line for the session, fetched by main.blood after event -20.
+    request: str = ""
 }
 
-@repr(C) @derive(Copy)
-struct ConsoleHiddenState {
-    hidden_box: u64
-    answer: u64
-    command_entry: u64
-    values: [u64; 5]
-    writes: [u64; 5]
-    asked: i32
+struct Hidden {
+    open: bool = false
+    answer: str = ""
+    command: str = ""
+    values: Vec<str> = ["", "", "", "", ""]
+    known: Vec<bool> = [false, false, false, false, false]
+    // Field whose answer is awaited.
+    asked: Option<u64> = .None
+    // Button that asks "Really do it", and since when.
+    armed: str = ""
+    armed_at: i64 = 0
 }
 
-@repr(C) @derive(Copy)
-struct ConsoleErrorParts {
-    domain: u32
-    code: i32
-    message: u64
+fn console_take() -> Console needs { Board } {
+    let handle = Board.store_get(c"console")
+    if handle == 0 { return Console {} }
+    std.hot.box_take<Console>(handle)
 }
 
-fn con_cptr_to_str(ptr: u64) -> str needs { std.Unsafe } {
-    let bytes = std.bytes.Bytes.new()
-    let p = std.ffi.Ptr.from_raw<u8>(ptr)
-    let i: u64 = 0
-    while true {
-        let b = p.read_at(i)
-        if b == 0 { break }
-        bytes.push_byte(b)
-        i += 1
+fn console_put(move state: Console) needs { Board } {
+    let handle = Board.store_get(c"console")
+    if handle == 0 { Board.store_set(c"console", std.hot.box_new<Console>(move state)) }
+    else { std.hot.box_put<Console>(handle, move state) }
+}
+
+fn hidden_take() -> Hidden needs { Board } {
+    let handle = Board.store_get(c"hidden")
+    if handle == 0 { return Hidden {} }
+    std.hot.box_take<Hidden>(handle)
+}
+
+fn hidden_put(move state: Hidden) needs { Board } {
+    let handle = Board.store_get(c"hidden")
+    if handle == 0 { Board.store_set(c"hidden", std.hot.box_new<Hidden>(move state)) }
+    else { std.hot.box_put<Hidden>(handle, move state) }
+}
+
+// --- log ------------------------------------------------------------------------
+
+fn starts_letter(byte: u8) -> bool { byte < 0x80 || byte >= 0xc0 }
+
+// Cuts a line into rows of at most `columns` letters.
+fn log_rows(line: str, columns: u64) -> Vec<str> {
+    let list: Vec<str> = []
+    let from: u64 = 0
+    let count: u64 = 0
+    for i in 0..line.len() {
+        if !starts_letter(line.byte(i)) { continue }
+        if count == columns { list.push(line[from..i].clone()); from = i; count = 0 }
+        count += 1
     }
-    std.text.from_utf8_lossy(bytes.view_of())
+    list.push(line[from..line.len()].clone())
+    list
 }
 
-fn con_cptr_len(ptr: u64) -> u64 needs { std.Unsafe } {
-    let p = std.ffi.Ptr.from_raw<u8>(ptr)
-    let i: u64 = 0
-    while p.read_at(i) != 0 { i += 1 }
-    i
+test "log lines wrap between letters" {
+    assert log_rows("abcde", 2) == ["ab", "cd", "e"]
+    assert log_rows("← öä", 3) == ["← ö", "ä"] && log_rows("", 3) == [""]
 }
 
-fn con_cstr_text(text: std.ffi.CStr) -> str needs { std.Unsafe } {
-    con_cptr_to_str(std.ffi.CStr.as_ptr(text))
-}
-
-fn con_dup_text(text: str) -> std.ffi.CStr needs { ConsoleGtk } {
-    if text.is_empty() { return ConsoleGtk.g_strdup(c"") }
-    ConsoleGtk.g_strndup(text, text.len())
-}
-
-fn con_free_text(text: std.ffi.CStr) needs { ConsoleGtk } {
-    ConsoleGtk.g_free(std.ffi.CStr.as_ptr(text))
-}
-
-fn con_translated(text: str) -> str needs { ConsoleGtk, ConsoleBuds, std.Unsafe } {
-    let input = con_dup_text(text)
-    let result = con_cstr_text(ConsoleBuds.text(input))
-    con_free_text(input)
-    result
-}
-
-fn con_set_label_text(label: u64, text: str) needs { ConsoleGtk } {
-    let c = con_dup_text(text)
-    ConsoleGtk.gtk_label_set_text(label, std.ffi.CStr.as_ptr(c))
-    con_free_text(c)
-}
-
-fn con_set_button_text(button: u64, text: str) needs { ConsoleGtk } {
-    let c = con_dup_text(text)
-    ConsoleGtk.gtk_button_set_label(button, std.ffi.CStr.as_ptr(c))
-    con_free_text(c)
-}
-
-fn con_set_entry_text(entry: u64, text: str) needs { ConsoleGtk } {
-    let c = con_dup_text(text)
-    ConsoleGtk.gtk_editable_set_text(entry, std.ffi.CStr.as_ptr(c))
-    con_free_text(c)
-}
-
-fn con_state_ptr() -> std.ffi.MutPtr<ConsoleState> needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let raw = ConsoleGtk.g_object_get_data(ConsoleBuds.window(), c"buds.console.state")
-    if raw == 0 {
-        raw = ConsoleGtk.g_malloc0(std.mem.size_of<ConsoleState>())
-        ConsoleGtk.g_object_set_data_full(ConsoleBuds.window(), c"buds.console.state", raw, ConsoleCb.con_free_state())
+// The rows in view, and how far back it can really go.
+fn Console.log_view(mut c: Console, columns: u64, back: u64) -> (Vec<str>, u64) {
+    let found: Vec<str> = []
+    if c.columns != columns { c.columns = columns; c.wrapped = [] }
+    while c.wrapped.len() < c.lines.len() { c.wrapped.push([]) }
+    let i = c.lines.len()
+    while i > 0 && found.len() < back + LOG_ROWS {
+        i -= 1
+        if c.wrapped[i].is_empty() { c.wrapped[i] = log_rows(c.lines[i], columns) }
+        let rows = c.wrapped[i]
+        let j = rows.len()
+        while j > 0 { j -= 1; found.push(rows[j].clone()) }
     }
-    std.ffi.MutPtr.from_raw<ConsoleState>(raw)
+    let most = if found.len() > LOG_ROWS { found.len() - LOG_ROWS } else { 0 }
+    let start = std.num.min(back, most)
+    let view: Vec<str> = []
+    let k = std.num.min(found.len(), start + LOG_ROWS)
+    while k > start { k -= 1; view.push(found[k].clone()) }
+    (move view, start)
 }
 
-fn con_hidden_ptr() -> std.ffi.MutPtr<ConsoleHiddenState> needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let raw = ConsoleGtk.g_object_get_data(ConsoleBuds.window(), c"buds.console.hidden")
-    if raw == 0 {
-        raw = ConsoleGtk.g_malloc0(std.mem.size_of<ConsoleHiddenState>())
-        let p = std.ffi.MutPtr.from_raw<ConsoleHiddenState>(raw)
-        p.write(ConsoleHiddenState {
-            hidden_box: 0, answer: 0, command_entry: 0,
-            values: [0, 0, 0, 0, 0], writes: [0, 0, 0, 0, 0], asked: -1
-        })
-        ConsoleGtk.g_object_set_data_full(ConsoleBuds.window(), c"buds.console.hidden", raw, ConsoleCb.free_hidden())
+test "the log view stops at the oldest line" {
+    let lines: Vec<str> = []
+    for i in 0..20 { lines.push("$i") }
+    let c = Console { lines: move lines }
+    let (last, at) = c.log_view(10, 0)
+    assert last.len() == LOG_ROWS && last[0] == "5" && last[14] == "19" && at == 0
+    let (first, top) = c.log_view(10, 99)
+    assert first[0] == "0" && top == 5
+    let (narrow, _) = c.log_view(1, 0)
+    assert narrow[14] == "9" && narrow[13] == "1"
+}
+
+fn Console.append(mut c: Console, text: str) {
+    for line in text.trim_end().split("\n") {
+        c.lines.push(line.clone())
+        c.line_bytes += line.len()
+        if !c.follow { c.back += log_rows(line, c.columns).len() }
     }
-    std.ffi.MutPtr.from_raw<ConsoleHiddenState>(raw)
-}
-
-fn con_load_console() -> ConsoleState needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    con_state_ptr().read()
-}
-
-fn con_save_console(state: ConsoleState) needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    con_state_ptr().write(state)
-}
-
-fn con_load_hidden() -> ConsoleHiddenState needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    con_hidden_ptr().read()
-}
-
-fn con_save_hidden(state: ConsoleHiddenState) needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    con_hidden_ptr().write(state)
-}
-
-fn con_ui_line(box: u64, text: str) -> u64 needs { ConsoleGtk, ConsoleBuds } {
-    let c = con_dup_text(text)
-    let result = ConsoleBuds.ui_line(box, c)
-    con_free_text(c)
-    result
-}
-
-fn con_ui_hint(box: u64, title: str, text: str) -> u64 needs { ConsoleGtk, ConsoleBuds } {
-    let t = con_dup_text(title)
-    let body = con_dup_text(text)
-    let result = ConsoleBuds.ui_hint(box, t, body)
-    con_free_text(t)
-    con_free_text(body)
-    result
-}
-
-fn con_ui_note(box: u64, text: str) -> u64 needs { ConsoleGtk, ConsoleBuds } {
-    let c = con_dup_text(text)
-    let result = ConsoleBuds.ui_note(box, c)
-    con_free_text(c)
-    result
-}
-
-fn con_ui_button(row: u64, label: str, callback: std.ffi.CFn<fn(u64, u64)>, data: u64) -> u64 needs { ConsoleGtk, ConsoleBuds } {
-    let c = con_dup_text(label)
-    let result = ConsoleBuds.ui_button(row, c, std.ffi.CFn.raw(callback), data)
-    con_free_text(c)
-    result
-}
-
-fn con_ui_card(box: u64, title: str) -> u64 needs { ConsoleGtk, ConsoleBuds } {
-    let c = con_dup_text(title)
-    let result = ConsoleBuds.ui_card(box, c)
-    con_free_text(c)
-    result
-}
-
-fn con_ui_pane(title: str, width: i32, height: i32) -> u64 needs { ConsoleGtk, ConsoleBuds } {
-    let c = con_dup_text(title)
-    let result = ConsoleBuds.ui_pane(c, width, height)
-    con_free_text(c)
-    result
-}
-
-fn con_field(row: u64, placeholder: str) -> u64 needs { ConsoleGtk } {
-    let entry = ConsoleGtk.gtk_entry_new()
-    let c = con_dup_text(placeholder)
-    ConsoleGtk.gtk_entry_set_placeholder_text(entry, std.ffi.CStr.as_ptr(c))
-    con_free_text(c)
-    ConsoleGtk.gtk_widget_set_hexpand(entry, 1)
-    ConsoleGtk.gtk_widget_set_valign(entry, 3)
-    ConsoleGtk.gtk_box_append(row, entry)
-    entry
-}
-
-fn con_toggle(row: u64, label: str, active: bool) -> u64 needs { ConsoleGtk, ConsoleBuds, std.Unsafe } {
-    let label_text = con_translated(label)
-    let c = con_dup_text(label_text)
-    ConsoleGtk.gtk_box_append(row, ConsoleGtk.gtk_label_new(std.ffi.CStr.as_ptr(c)))
-    con_free_text(c)
-    let widget = ConsoleGtk.gtk_switch_new()
-    ConsoleGtk.gtk_switch_set_active(widget, if active { 1 } else { 0 })
-    ConsoleGtk.gtk_widget_set_valign(widget, 3)
-    ConsoleGtk.gtk_box_append(row, widget)
-    widget
-}
-
-fn con_group(box: u64) -> u64 needs { ConsoleGtk } {
-    let panel = ConsoleGtk.gtk_box_new(1, 0)
-    ConsoleGtk.gtk_widget_add_css_class(panel, c"panel")
-    ConsoleGtk.gtk_box_append(box, panel)
-    panel
-}
-
-fn con_submit_text(text: str) needs { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-    let st = con_load_console()
-    if st.request == 0 { st.request = ConsoleGtk.g_malloc0(2200) }
-    let c = con_dup_text(text)
-    let _ = ConsoleGtk.g_strlcpy_raw(st.request, std.ffi.CStr.as_ptr(c), 2200)
-    con_free_text(c)
-    con_save_console(st)
-    ConsoleDesktop.event(-20)
-}
-
-fn con_append_ptr(text_ptr: u64) needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let st = con_load_console()
-    if st.monitor == 0 { return }
-    let start = ConsoleGtk.g_malloc0(256)
-    let end = ConsoleGtk.g_malloc0(256)
-    if ConsoleGtk.gtk_text_buffer_get_line_count(st.monitor) > 2000 {
-        ConsoleGtk.gtk_text_buffer_get_start_iter(st.monitor, start)
-        ConsoleGtk.gtk_text_buffer_get_iter_at_line(st.monitor, end, 500)
-        ConsoleGtk.gtk_text_buffer_delete(st.monitor, start, end)
+    let drop: u64 = 0
+    let keep: u64 = if c.lines.len() > LOG_LINES { 1500 } else { c.lines.len() }
+    while c.lines.len() - drop > keep || c.line_bytes > 4194304 {
+        c.line_bytes -= c.lines[drop].len()
+        drop += 1
     }
-    ConsoleGtk.gtk_text_buffer_get_end_iter(st.monitor, end)
-    ConsoleGtk.gtk_text_buffer_insert(st.monitor, end, text_ptr, -1)
-    if st.scroll_switch != 0 && ConsoleGtk.gtk_switch_get_active(st.scroll_switch) != 0 {
-        let mark = ConsoleGtk.gtk_text_buffer_get_mark(st.monitor, c"tail")
-        ConsoleGtk.gtk_text_buffer_get_end_iter(st.monitor, end)
-        let current = if mark == 0 { ConsoleGtk.gtk_text_buffer_create_mark(st.monitor, c"tail", end, 0) } else { mark }
-        ConsoleGtk.gtk_text_buffer_move_mark(st.monitor, current, end)
-        ConsoleGtk.gtk_text_view_scroll_mark_onscreen(st.view, current)
-    }
-    ConsoleGtk.g_free(start)
-    ConsoleGtk.g_free(end)
-}
-
-fn con_append_text(text: str) needs { ConsoleGtk, ConsoleCb, ConsoleBuds, std.Unsafe } {
-    let c = con_dup_text(text)
-    con_append_ptr(std.ffi.CStr.as_ptr(c))
-    con_free_text(c)
-}
-
-fn con_field_text(i: i32) -> str {
-    match i {
-        0 => "Change serial number",
-        1 => "Change DID number & color",
-        2 => "Change SKU code",
-        3 => "Change peer Bluetooth address",
-        4 => "Change local Bluetooth address",
-        _ => ""
+    if drop > 0 {
+        c.lines = c.lines.slice(drop, c.lines.len())
+        c.wrapped = []
     }
 }
 
-fn con_field_get(i: i32) -> str {
-    match i {
-        0 => "000C", 1 => "00AE", 2 => "007E", 3 => "0031", 4 => "0048", _ => ""
-    }
+fn console_note(text: str) needs { Board } {
+    let c = console_take()
+    c.note = text.clone()
+    console_put(move c)
 }
 
-fn con_field_set(i: i32) -> str {
-    match i {
-        0 => "000B", 1 => "00AD", 2 => "007D", 3 => "0030", 4 => "0047", _ => ""
-    }
+fn console_submit(text: str) needs { Board, ConsoleNative } {
+    if text.is_empty() || text.len() > 2199 { return }
+    let c = console_take()
+    c.request = text.clone()
+    console_put(move c)
+    ConsoleNative.event(-20)
 }
 
-fn con_field_prefix(i: i32) -> str {
-    match i {
-        0 => "+SERIALNO:", 1 => "+DEVICEID:", 2 => "+SKUCODEC:",
-        3 => "+BTIDTEST:", 4 => "+BTIDTEST:", _ => ""
-    }
-}
-
-fn con_field_length(i: i32) -> i32 {
-    match i { 0 => 11, 1 => 6, 2 => 14, 3 => 12, 4 => 12, _ => 0 }
-}
-
-fn con_hidden_reply(text: str) needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let state = con_load_hidden()
-    if state.hidden_box == 0 { return }
-    if state.answer != 0 { con_set_label_text(state.answer, text) }
-    let index = state.asked
-    if index < 0 { return }
-    let mark = "${con_field_prefix(index)}1"
-    let at = text.find(mark) ?? text.len()
-    if at == text.len() { return }
-    let comma = text[at..text.len()].find(",") ?? text.len()
-    if comma == text.len() { return }
-    let start = at + comma + 1
-    let rest = text[start..text.len()]
-    let end: u64 = 0
-    while end < rest.len() {
-        let b = rest.byte(end)
-        if b == 10 || b == 13 { break }
-        end += 1
-    }
-    let value = rest[0..end].trim()
-    let id = if value.starts_with("0x") { "00${value[2..value.len()]}" } else { value.clone() }
-    if state.values[index.to_u64()] != 0 {
-        con_set_entry_text(state.values[index.to_u64()], id)
-    }
-    if state.writes[index.to_u64()] != 0 {
-        ConsoleGtk.gtk_widget_set_sensitive(state.writes[index.to_u64()], 1)
-    }
-    state.asked = -1
-    con_save_hidden(state)
-}
-
-// A forgotten confirmation goes back to normal after five seconds.
-@c_fn("buds_console_disarm")
-pub fn con_disarm_callback(button: u64) -> i32 {
-    provide { ConsoleGtk, ConsoleBuds, std.Unsafe } {
-        let since = ConsoleGtk.g_object_get_data(button, c"armed")
-        let now = ConsoleGtk.g_get_monotonic_time().to_u64()
-        if since != 0 && now >= since + 4900000 {
-            ConsoleGtk.g_object_set_data(button, c"armed", 0)
-            ConsoleGtk.gtk_widget_remove_css_class(button, c"danger")
-            con_set_button_text(button, con_translated(con_cptr_to_str(ConsoleGtk.g_object_get_data(button, c"label"))))
-        }
-        ConsoleGtk.g_object_unref(button)
-        0
-    }
-}
-
-fn con_armed(button: u64, label: str) -> bool needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let ready = ConsoleGtk.gtk_widget_has_css_class(button, c"danger") != 0
-    if ready {
-        ConsoleGtk.gtk_widget_remove_css_class(button, c"danger")
-        ConsoleGtk.g_object_set_data(button, c"armed", 0)
-    } else {
-        ConsoleGtk.gtk_widget_add_css_class(button, c"danger")
-        ConsoleGtk.g_object_set_data(button, c"armed", ConsoleGtk.g_get_monotonic_time().to_u64())
-        ConsoleGtk.g_object_set_data_full(button, c"label", std.ffi.CStr.as_ptr(con_dup_text(label)), ConsoleCb.con_free_data())
-        let _ = ConsoleGtk.g_timeout_add(5000u32, ConsoleCb.disarm(), ConsoleGtk.g_object_ref(button))
-    }
-    let text = con_translated(if ready { label } else { "Really do it" })
-    con_set_button_text(button, text)
-    ready
-}
-
-fn con_root_window() -> u64 needs { ConsoleGtk, ConsoleCb, ConsoleBuds, std.Unsafe } {
-    let st = con_load_console()
-    if st.view == 0 { return 0 }
-    ConsoleGtk.gtk_widget_get_root(st.view)
-}
-
-fn con_start_child(args: Vec<u64>) needs { ConsoleGtk, ConsoleCb } {
-    let array = ConsoleGtk.g_ptr_array_new()
-    for arg in args { ConsoleGtk.g_ptr_array_add(array, arg) }
-    ConsoleGtk.g_ptr_array_add(array, 0)
-    let argv = ConsoleGtk.g_ptr_array_free(array, 0)
-    let subprocess = ConsoleGtk.g_subprocess_newv(argv, 20, 0)
-    ConsoleGtk.g_free(argv)
-    if subprocess != 0 {
-        ConsoleGtk.g_subprocess_communicate_utf8_async(subprocess, 0, 0, ConsoleCb.printed(), 0)
-        ConsoleGtk.g_object_unref(subprocess)
-    }
-}
-
-@c_fn("buds_console_free_state")
-pub fn con_free_state(raw: u64) {
-    provide { ConsoleGtk, ConsoleCb, std.Unsafe } {
-        let p = std.ffi.MutPtr.from_raw<ConsoleState>(raw)
-        let st = p.read()
-        if st.request != 0 { ConsoleGtk.g_free(st.request) }
-    }
-}
-
-@c_fn("buds_console_free_hidden")
-pub fn con_free_hidden(raw: u64) {
-    provide { ConsoleGtk } { ConsoleGtk.g_free(raw) }
-}
-
-@c_fn("buds_console_free_data")
-pub fn con_free_data(data: u64) {
-    provide { ConsoleGtk } { ConsoleGtk.g_free(data) }
-}
-
-@c_fn("buds_console_clear")
-pub fn con_clear_callback(button: u64, data: u64) {
-    let _ = button
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let st = con_load_console()
-        if st.monitor != 0 { ConsoleGtk.gtk_text_buffer_set_text(st.monitor, std.ffi.CStr.as_ptr(c""), -1) }
-        if st.capture != 0 {
-            ConsoleGtk.g_byte_array_set_size(st.capture, 0)
-        }
-        st.capture_len = 0
-        con_save_console(st)
-    }
-}
-
-@c_fn("buds_console_save")
-pub fn con_save_callback(button: u64, data: u64) {
-    let _ = button
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let dialog = ConsoleGtk.gtk_file_dialog_new()
-        let name = con_dup_text("buds-spp.bin")
-        ConsoleGtk.gtk_file_dialog_set_initial_name(dialog, std.ffi.CStr.as_ptr(name))
-        con_free_text(name)
-        ConsoleGtk.gtk_file_dialog_save(dialog, con_root_window(), 0, ConsoleCb.saved(), 0)
-        ConsoleGtk.g_object_unref(dialog)
-    }
-}
-
-@c_fn("buds_console_open_file")
-pub fn con_open_callback(button: u64, data: u64) {
-    let _ = button
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let dialog = ConsoleGtk.gtk_file_dialog_new()
-        ConsoleGtk.gtk_file_dialog_open(dialog, con_root_window(), 0, ConsoleCb.picked(), 0)
-        ConsoleGtk.g_object_unref(dialog)
-    }
-}
-
-@c_fn("buds_console_saved")
-pub fn con_saved_callback(source: u64, result: u64, data: u64) {
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let file = ConsoleGtk.gtk_file_dialog_save_finish(source, result, 0)
-        let path = if file != 0 { ConsoleGtk.g_file_get_path(file) } else { 0 }
-        if file != 0 { ConsoleGtk.g_object_unref(file) }
-        if path == 0 { return }
-        let st = con_load_console()
-        if st.capture == 0 || st.hint == 0 {
-            ConsoleGtk.g_free(path)
-            return
-        }
-        let length = st.capture_len
-        let contents = ConsoleGtk.g_byte_array_free(st.capture, 0)
-        let error_slot = ConsoleGtk.g_malloc0(8)
-        let ok = ConsoleGtk.g_file_set_contents_full(path, contents, length.to_i64(), 1, 384, error_slot)
-        if ok != 0 {
-            ConsoleGtk.gtk_label_set_text(st.hint, path)
-        } else {
-            let error_ptr = std.ffi.MutPtr.from_raw<u64>(error_slot).read()
-            if error_ptr != 0 {
-                let parts = std.ffi.MutPtr.from_raw<ConsoleErrorParts>(error_ptr).read()
-                ConsoleGtk.gtk_label_set_text(st.hint, parts.message)
-                ConsoleGtk.g_error_free(error_ptr)
-            } else {
-                let c = con_dup_text("The file could not be written.")
-                ConsoleGtk.gtk_label_set_text(st.hint, std.ffi.CStr.as_ptr(c))
-                con_free_text(c)
-            }
-        }
-        ConsoleGtk.g_free(error_slot)
-        ConsoleGtk.g_free(path)
-        if length == 0 || contents == 0 {
-            if contents != 0 { ConsoleGtk.g_free(contents) }
-            st.capture = ConsoleGtk.g_byte_array_new()
-        } else {
-            st.capture = ConsoleGtk.g_byte_array_new_take(contents, length.to_u32())
-        }
-        con_save_console(st)
-    }
+// Runs this program again and adds its output to the log.
+fn console_child(args: Vec<str>) needs { ToolsNative, ConsoleNative, std.Unsafe } {
+    let argv = ToolsNative.g_malloc0((args.len() + 2) * 8)
+    let copies: Vec<u64> = [tool_dup("/proc/self/exe")]
+    for arg in args { copies.push(tool_dup(arg)) }
+    for i in 0..copies.len() { tool_write_ptr(argv, i, copies[i]) }
+    let process = ToolsNative.g_subprocess_newv(argv, 20, 0)
+    for copy in copies { ToolsNative.g_free(copy) }
+    ToolsNative.g_free(argv)
+    if process == 0 { return }
+    ToolsNative.g_subprocess_communicate_utf8_async(process, 0, 0, std.ffi.CFn.raw(ConsoleNative.printed()), 0)
+    ToolsNative.g_object_unref(process)
 }
 
 @c_fn("buds_console_printed")
-pub fn con_printed_callback(source: u64, result: u64, data: u64) {
+pub fn console_printed(source: u64, result: u64, data: u64) {
     let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let out_slot = ConsoleGtk.g_malloc0(8)
-        let err_slot = ConsoleGtk.g_malloc0(8)
-        let _ = ConsoleGtk.g_subprocess_communicate_utf8_finish(source, result, out_slot, err_slot, 0)
-        let out_ptr = std.ffi.MutPtr.from_raw<u64>(out_slot).read()
-        let err_ptr = std.ffi.MutPtr.from_raw<u64>(err_slot).read()
-        if out_ptr != 0 && con_cptr_len(out_ptr) > 0 {
-            con_append_ptr(out_ptr)
-        } else if err_ptr != 0 {
-            con_append_ptr(err_ptr)
-        } else {
-            con_append_text("")
-        }
-        if out_ptr != 0 { ConsoleGtk.g_free(out_ptr) }
-        if err_ptr != 0 { ConsoleGtk.g_free(err_ptr) }
-        ConsoleGtk.g_free(out_slot)
-        ConsoleGtk.g_free(err_slot)
+    provide { Board, ToolsNative, std.Unsafe } {
+        let cells = ToolsNative.g_malloc0(16)
+        let _ = ToolsNative.g_subprocess_communicate_utf8_finish(source, result, cells, cells + 8, 0)
+        let out = tool_read_u64(cells)
+        let err = tool_read_u64(cells + 8)
+        ToolsNative.g_free(cells)
+        let text = tool_str_from_raw(out)
+        if text.is_empty() { text = tool_str_from_raw(err) }
+        if out != 0 { ToolsNative.g_free(out) }
+        if err != 0 { ToolsNative.g_free(err) }
+        let c = console_take()
+        if c.open && !text.is_empty() { c.append(text) }
+        console_put(move c)
+        Board.changed()
     }
 }
 
-@c_fn("buds_console_picked")
-pub fn con_picked_callback(source: u64, result: u64, data: u64) {
+fn console_send() needs { Board, ToolsNative, ConsoleNative, std.Unsafe } {
+    let c = console_take()
+    let typed = c.id.clone()
+    let payload = c.data.clone()
+    let (reply, smep) = (c.reply, c.smep)
+    let address = c.address.clone()
+    console_put(move c)
+    let out = std.bytes.Bytes.zeroed(4096)
+    let id = parse_message(typed, payload, mut out.slice_mut(0, 4096))
+    if id < 0 { console_note(page_tr("Invalid ID or payload.")); return }
+    console_note(page_tr(WARNING))
+    let hex = page_text(out.view_of())
+    if !smep { console_submit("raw $id ${if reply { "1" } else { "0" }} $hex"); return }
+    if !address.is_empty() { console_child(["--device", address, "--smep", "$id", if hex.is_empty() { "-" } else { hex }]) }
+}
+
+fn console_save(path: str) needs { Board, ConsoleNative } {
+    let c = console_take()
+    let ok = provide { std.mem.Arena } {
+        ConsoleNative.write(std.ffi.CStr.from_str(path) ?? c"", c.capture.view_of(), c.capture.len().to_i64(), 1, 384, 0) != 0
+    }
+    console_put(move c)
+    console_note(if ok { "${page_tr("Saved to")} $path" } else { page_tr("The file could not be written.") })
+}
+
+fn console_visit(open: bool, address: str) needs { Board } {
+    let c = console_take()
+    // Closing gives up the log and the capture but keeps a waiting request.
+    let request = c.request.clone()
+    console_put(Console { open, address: address.clone(), request, note: page_tr(WARNING) })
+}
+
+fn console_event(command: str, value: i32, text: str) needs { Board, ToolsNative, ConsoleNative, std.Unsafe } {
+    match command {
+        "send" => { console_send(); return },
+        "save" => { Board.file("console-saved", 1, "buds-spp.bin"); return },
+        "open" => { Board.file("console-opened", 0, ""); return },
+        "saved" => { if value == 1 { console_save(text) }; return },
+        "opened" => { if value == 1 { console_child(["--inspect", text.clone()]) }; return },
+        _ => ()
+    }
+    let c = console_take()
+    match command {
+        "clear" => { c.lines = []; c.wrapped = []; c.line_bytes = 0; c.capture = std.bytes.Bytes.new(); c.back = 0 },
+        "copy" => Board.copy(std.text.join(c.lines, "\n")),
+        "follow" => { c.follow = value != 0; if c.follow { c.back = 0 } },
+        "log:wheel" => {
+            if value < 0 { c.back += 3; c.follow = false } else { c.back = if c.back > 3 { c.back - 3 } else { 0 } }
+        },
+        "id" => c.id = text.clone(),
+        "data" => c.data = text.clone(),
+        "reply" => c.reply = value != 0,
+        "smep" => c.smep = value != 0,
+        _ => ()
+    }
+    console_put(move c)
+}
+
+fn console_draw(page: u64) needs { Board, KeysHost } {
+    let c = console_take()
+    let columns = std.num.max((Board.width() - 28) / 8, 20).to_u64()
+    let (view, back) = c.log_view(columns, c.back)
+    c.back = back
+    let bar = page_bar(page)
+    Board.button(bar, "Clear log", "", "console-clear", 1)
+    Board.button(bar, "Copy", "", "console-copy", 1)
+    Board.button(bar, "Save capture …", "", "console-save", 1)
+    Board.button(bar, "Open capture …", "", "console-open", 1)
+    let follow = Board.box(bar, 1, 8, "pair", 0, 0)
+    Board.label(follow, "Follow", "", 0)
+    Board.switch(follow, if c.follow { 1 } else { 0 }, "console-follow")
+    Board.log(page, std.text.join(view, "\n"), LOG_ROWS.to_i32(), "console-log")
+    let card = page_card(page, "Send message")
+    Board.field(Board.row(card, "ID", 1), "96, 0x60, STATUS_UPDATED", c.id, "console-id", "console-send")
+    Board.field(Board.row(card, "Command parameter (optional)", 1), "01 A0 FF", c.data, "console-data", "console-send")
+    Board.switch(Board.row(card, "As response", 1), if c.reply { 1 } else { 0 }, "console-reply")
+    Board.switch(Board.row(card, "SMEP channel", 1), if c.smep { 1 } else { 0 }, "console-smep")
+    Board.button(page_line(card), "Send", "active", "console-send", 1)
+    Board.label(page, c.note, "muted", 0)
+    console_put(move c)
+    let more = page_card(page, "Additional options")
+    Board.setting(more, c"console", c"Open packet monitor at startup", c"", 1)
+    Board.setting(more, c"compact", c"Compact layout\nLess space between rows", c"", 1)
+    Board.setting(more, c"compat", c"D-Bus interface of the original\nFor existing widgets and scripts. The original app then cannot run at the same time", c"", 1)
+    Board.setting(more, c"popup", c"Display on connection", c"Off\nNotification\nPopup", 1)
+    action_rows(more, 3, "Tray · Middle click")
+    action_rows(more, 4, "Tray · Right click")
+}
+
+// --- hidden system settings ----------------------------------------------------------
+
+const FIELD_NAMES: [str; 5] = ["Change serial number", "Change DID number & color", "Change SKU code",
+    "Change peer Bluetooth address", "Change local Bluetooth address"]
+const FIELD_READ: [str; 5] = ["000C", "00AE", "007E", "0031", "0048"]
+const FIELD_WRITE: [str; 5] = ["000B", "00AD", "007D", "0030", "0047"]
+const FIELD_PREFIX: [str; 5] = ["+SERIALNO:", "+DEVICEID:", "+SKUCODEC:", "+BTIDTEST:", "+BTIDTEST:"]
+const FIELD_LENGTH: [u64; 5] = [11, 6, 14, 12, 12]
+const POWER_NAMES: [str; 3] = ["Reboot", "Factory sleep mode", "Shutdown"]
+const POWER_CODES: [str; 3] = ["9999", "004A", "005B"]
+
+// "+SERIALNO:1,VALUE" from the answer to a read command.
+fn field_value(field: u64, text: str) -> Option<str> {
+    let start = text.find("${FIELD_PREFIX[field]}1") ?? return .None
+    let comma = text.find_from(",", start) ?? return .None
+    let rest = text[comma + 1..text.len()]
+    let end: u64 = 0
+    while end < rest.len() && rest.byte(end) != 10 && rest.byte(end) != 13 { end += 1 }
+    let value = rest[0..end].trim()
+    .Some(if value.starts_with("0x") { "00${value[2..value.len()]}" } else { value.clone() })
+}
+
+test "answers to hidden commands fill their field" {
+    assert field_value(0, "x\n+SERIALNO:1,R3AB1234567\r\nOK") == .Some("R3AB1234567")
+    assert field_value(1, "+DEVICEID:1,0x0135") == .Some("000135")
+    assert field_value(0, "+SERIALNO:0,1").is_none() && field_value(2, "+SKUCODEC:1").is_none()
+}
+
+fn hidden_reply(text: str) needs { Board } {
+    let h = hidden_take()
+    if h.open {
+        h.answer = text.clone()
+        if h.asked is .Some(field) && field_value(field, text) is .Some(value) {
+            h.values[field] = value
+            h.known[field] = true
+            h.asked = .None
+        }
+    }
+    hidden_put(move h)
+}
+
+// The first press only asks. It goes back to normal after five seconds.
+fn hidden_armed(button: str) -> bool needs { Board, ConsoleNative } {
+    let h = hidden_take()
+    let ready = h.armed == button
+    h.armed = if ready { "" } else { button.clone() }
+    h.armed_at = ConsoleNative.clock()
+    hidden_put(move h)
+    if !ready { let _ = ConsoleNative.timeout(5000, ConsoleNative.disarm(), 0) }
+    ready
+}
+
+@c_fn("buds_console_disarm")
+pub fn hidden_disarm(data: u64) -> i32 {
     let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let file = ConsoleGtk.gtk_file_dialog_open_finish(source, result, 0)
-        let path = if file != 0 { ConsoleGtk.g_file_get_path(file) } else { 0 }
-        if file != 0 { ConsoleGtk.g_object_unref(file) }
-        let exe = std.ffi.CStr.as_ptr(c"/proc/self/exe")
-        if path != 0 {
-            let inspect = con_dup_text("--inspect")
-            let args: Vec<u64> = [exe, std.ffi.CStr.as_ptr(inspect), path]
-            con_start_child(args)
-            con_free_text(inspect)
-        }
-        if path != 0 { ConsoleGtk.g_free(path) }
+    provide { Board, ConsoleNative } {
+        let h = hidden_take()
+        if !h.armed.is_empty() && ConsoleNative.clock() >= h.armed_at + 4900000 { h.armed = "" }
+        hidden_put(move h)
+        Board.changed()
+    }
+    0
+}
+
+fn hidden_visit(open: bool) needs { Board } {
+    let _ = hidden_take()
+    hidden_put(Hidden { open, answer: page_tr("No response yet") })
+}
+
+fn hidden_write(field: u64) needs { Board, ConsoleNative } {
+    let h = hidden_take()
+    let value = h.values[field].clone()
+    let wrong = value.len() != FIELD_LENGTH[field]
+    if wrong { h.answer = "${page_tr("Required number of characters:")} ${FIELD_LENGTH[field]}" }
+    hidden_put(move h)
+    if !wrong && hidden_armed("write:$field") { console_submit("${FIELD_WRITE[field]} $value") }
+}
+
+fn hidden_event(command: str, value: i32, text: str) needs { Board, ConsoleNative } {
+    let _ = value
+    let at = command.find(":") ?? command.len()
+    let number = if at < command.len() { std.num.parse_u64(command[at + 1..command.len()]) ?? 9 } else { 9 }
+    match command[0..at] {
+        "uart" => if number < 3 { console_submit((["F012", "F011", "F010"])[number]) },
+        "power" => if number < 3 && hidden_armed(command) { console_submit(POWER_CODES[number]) },
+        "read" => if number < 5 {
+            let h = hidden_take()
+            h.asked = .Some(number)
+            hidden_put(move h)
+            console_submit(FIELD_READ[number])
+        },
+        "write" => if number < 5 { hidden_write(number) },
+        "value" => if number < 5 {
+            let h = hidden_take()
+            h.values[number] = text.clone()
+            hidden_put(move h)
+        },
+        "command" => { let h = hidden_take(); h.command = text.clone(); hidden_put(move h) },
+        "send" => {
+            let h = hidden_take()
+            let line = h.command.clone()
+            hidden_put(move h)
+            console_submit(line)
+        },
+        "copy" => { let h = hidden_take(); Board.copy(h.answer); hidden_put(move h) },
+        _ => ()
     }
 }
 
-@c_fn("buds_console_send_message")
-pub fn con_send_message_callback(button: u64, address: u64) {
-    let _ = button
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let st = con_load_console()
-        if st.id_entry == 0 || st.data_entry == 0 { return }
-        let typed_ptr = std.ffi.CStr.as_ptr(ConsoleGtk.gtk_editable_get_text(st.id_entry))
-        let payload_ptr = std.ffi.CStr.as_ptr(ConsoleGtk.gtk_editable_get_text(st.data_entry))
-        let typed = std.bytes.of_str(con_cptr_to_str(typed_ptr))
-        let payload = std.bytes.of_str(con_cptr_to_str(payload_ptr))
-        let data = std.bytes.Bytes.zeroed(2001)
-        let id = ConsoleBuds.parse_message(typed.view_of(), payload.view_of(), mut data.slice_mut(0, 2001))
-        if id < 0 {
-            let message = "${con_translated("Invalid ID or payload.")}"
-            if st.hint != 0 { con_set_label_text(st.hint, message) }
-            return
-        }
-        if st.hint != 0 { con_set_label_text(st.hint, "") }
-        if st.smep_switch != 0 && ConsoleGtk.gtk_switch_get_active(st.smep_switch) != 0 {
-            let exe = std.ffi.CStr.as_ptr(c"/proc/self/exe")
-            if address != 0 && con_cptr_len(address) > 0 {
-                let device = con_dup_text("--device")
-                let smep = con_dup_text("--smep")
-                let number = con_dup_text("${id}")
-                let end = std.bytes.find_byte(data.view_of(), 0, 2001, 0)
-                let payload_text = if end > 0 {
-                    ConsoleGtk.g_strndup(data.view_range(0, end), end)
-                } else {
-                    con_dup_text("-")
-                }
-                let args: Vec<u64> = [exe, std.ffi.CStr.as_ptr(device), address,
-                    std.ffi.CStr.as_ptr(smep), std.ffi.CStr.as_ptr(number),
-                    std.ffi.CStr.as_ptr(payload_text)]
-                con_start_child(args)
-                con_free_text(device)
-                con_free_text(smep)
-                con_free_text(number)
-                con_free_text(payload_text)
-            }
-                return
-        }
-        let reply: i32 = if st.reply_switch != 0 && ConsoleGtk.gtk_switch_get_active(st.reply_switch) != 0 { 1 } else { 0 }
-        let end: u64 = 0
-        while end < data.len() && data.view_of()[end] != 0 { end += 1 }
-        let payload_str = std.text.from_utf8_lossy(data.view_range(0, end))
-        con_submit_text("raw ${id} ${reply} ${payload_str}")
+fn hidden_draw(page: u64) needs { Board } {
+    let h = hidden_take()
+    Board.hint(page, "Proceed with caution", "Some changes made on this page cannot be restored by a factory reset. Not all models support these settings.")
+    Board.hint(page, "Target device", "Commands affect only the currently connected earbud. To change a specific one, put the other in the case and close it.")
+    let card = page_card(page, "")
+    let uart = Board.row(card, "Enable UART port\nTemporarily enables the physical UART port on the PCB of the current target device for debugging purposes", 1)
+    Board.button(uart, "Status", "", "hidden-uart:0", 1)
+    Board.button(uart, "On", "", "hidden-uart:1", 1)
+    Board.button(uart, "Off", "", "hidden-uart:2", 1)
+    let _ = Board.row(card, "Power menu\nShutdown, reboot or put the current target device to sleep", 1)
+    let power = page_line(card)
+    for i in 0..3 {
+        let asks = h.armed == "power:$i"
+        Board.button(power, if asks { "Really do it" } else { POWER_NAMES[i] }, if asks { "danger" } else { "" }, "hidden-power:$i", 1)
     }
+    let fields = page_card(page, "")
+    for i in 0..5 {
+        let asks = h.armed == "write:$i"
+        let row = Board.row(fields, FIELD_NAMES[i], 1)
+        Board.field(row, "", h.values[i], "hidden-value:$i", "")
+        Board.button(row, "Read", "", "hidden-read:$i", 1)
+        Board.button(row, if asks { "Really do it" } else { "Write …" }, if asks { "danger" } else { "" }, "hidden-write:$i", if h.known[i] { 1 } else { 0 })
+    }
+    let terminal = page_card(page, "")
+    let row = Board.row(terminal, "Hidden command terminal\nSend custom AT commands to the current target device", 1)
+    Board.field(row, "F012", h.command, "hidden-command", "hidden-send")
+    Board.button(row, "Send", "", "hidden-send", 1)
+    Board.label(terminal, h.answer, "", 0)
+    Board.button(page_line(terminal), "Copy", "", "hidden-copy", 1)
+    hidden_put(move h)
 }
 
-@c_fn("buds_console_send_command")
-pub fn con_send_command_callback(button: u64, data: u64) {
-    let _ = button
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let st = con_load_hidden()
-        if st.command_entry == 0 { return }
-        let ptr = std.ffi.CStr.as_ptr(ConsoleGtk.gtk_editable_get_text(st.command_entry))
-        con_submit_text(con_cptr_to_str(ptr))
-    }
-}
-
-@c_fn("buds_console_pane_closed")
-pub fn con_pane_closed_callback(widget: u64, data: u64) {
-    let _ = widget
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let st = con_load_console()
-        st.view = 0
-        st.monitor = 0
-        st.scroll_switch = 0
-        st.smep_switch = 0
-        st.reply_switch = 0
-        st.id_entry = 0
-        st.data_entry = 0
-        st.hint = 0
-        con_save_console(st)
-    }
-}
-
-@c_fn("buds_console_closed")
-pub fn con_closed_callback(widget: u64, data: u64) {
-    let _ = widget
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let st = con_load_console()
-        if st.capture != 0 {
-            ConsoleGtk.g_byte_array_unref(st.capture)
-            st.capture = 0
-        }
-        st.capture_len = 0
-        st.view = 0
-        st.monitor = 0
-        st.scroll_switch = 0
-        st.smep_switch = 0
-        st.reply_switch = 0
-        st.id_entry = 0
-        st.data_entry = 0
-        st.hint = 0
-        con_save_console(st)
-    }
-}
-
-@c_fn("buds_console_read_field")
-pub fn con_read_field_callback(button: u64, index: u64) {
-    let _ = button
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let i = index.to_i32()
-        let hs = con_load_hidden()
-        hs.asked = i
-        con_save_hidden(hs)
-        con_submit_text(con_field_get(i))
-    }
-}
-
-@c_fn("buds_console_write_field")
-pub fn con_write_field_callback(button: u64, index: u64) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let i = index.to_i32()
-        let hs = con_load_hidden()
-        let entry = hs.values[index]
-        if entry == 0 { return }
-        let text = con_cstr_text(ConsoleGtk.gtk_editable_get_text(entry))
-        if text.len().to_i32() != con_field_length(i) {
-            let message = "${con_translated("Required number of characters:")} ${con_field_length(i)}"
-            if hs.answer != 0 { con_set_label_text(hs.answer, message) }
-            return
-        }
-        if !con_armed(button, "Write …") { return }
-        con_submit_text("${con_field_set(i)} ${text}")
-    }
-}
-
-@c_fn("buds_console_simple")
-pub fn con_simple_callback(button: u64, command: u64) {
-    let _ = button
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let text = match command {
-            0 => "F012", 1 => "F011", 2 => "F010", _ => ""
-        }
-        con_submit_text(text)
-    }
-}
-
-@c_fn("buds_console_power")
-pub fn con_power_callback(button: u64, index: u64) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let label = match index {
-            0 => "Reboot", 1 => "Factory sleep mode", 2 => "Shutdown", _ => ""
-        }
-        let command = match index {
-            0 => "9999", 1 => "004A", 2 => "005B", _ => ""
-        }
-        if con_armed(button, label) { con_submit_text(command) }
-    }
-}
-
-@c_fn("buds_console_hidden_closed")
-pub fn con_hidden_closed_callback(widget: u64, data: u64) {
-    let _ = widget
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let hs = con_load_hidden()
-        hs.hidden_box = 0
-        hs.answer = 0
-        hs.command_entry = 0
-        for i in 0..5u64 {
-            hs.values[i] = 0
-            hs.writes[i] = 0
-        }
-        con_save_hidden(hs)
-    }
-}
-
-fn con_action_name(index: i32) -> str {
-    match index {
-        0 => "None",
-        1 => "Noise control",
-        2 => "Equalizer",
-        3 => "Lock touchpad",
-        4 => "Play/pause media",
-        5 => "Play next track",
-        6 => "Play previous track",
-        7 => "Show/hide manager window",
-        8 => "Run external program",
-        9 => "Ambient volume up",
-        10 => "Ambient volume down",
-        11 => "Start/stop find my earbuds",
-        12 => "Toggle double-edge touch feature",
-        13 => "Conversation detection",
-        14 => "Pairing mode",
-        15 => "Display battery popup",
-        16 => "Play media",
-        17 => "Pause",
-        18 => "Noise cancelling strength",
-        19 => "Noise controls with one earbud",
-        20 => "Press hotkey",
-        21 => "Toggle ambient sound",
-        22 => "Toggle noise cancelling",
-        23 => "Toggle equalizer",
-        24 => "Connect",
-        _ => "None"
-    }
-}
-
-fn con_slot_key(slot: u64) -> std.ffi.CStr {
-    match slot {
-        0 => c"left",
-        1 => c"right",
-        2 => c"bixby",
-        3 => c"middle",
-        4 => c"context",
-        _ => c""
-    }
-}
-
-fn con_choices_action() -> u64 needs { ConsoleGtk, ConsoleBuds, std.Unsafe } {
-    let list = ConsoleGtk.gtk_string_list_new(0)
-    for i in 0..25u64 {
-        let text = con_translated(con_action_name(i.to_i32()))
-        let c = con_dup_text(text)
-        ConsoleGtk.gtk_string_list_append(list, std.ffi.CStr.as_ptr(c))
-        con_free_text(c)
-    }
-    let drop = ConsoleGtk.gtk_drop_down_new(list, 0)
-    ConsoleGtk.gtk_widget_set_valign(drop, 3)
-    drop
-}
-
-fn con_recorder(row: u64, entry: u64) -> u64 needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    let button = con_ui_button(row, "Record", ConsoleCb.record(), 0)
-    let controller = ConsoleGtk.gtk_event_controller_key_new()
-    ConsoleGtk.gtk_event_controller_set_propagation_phase(controller, 1)
-    let _ = ConsoleGtk.g_signal_connect_key(controller, c"key-pressed", ConsoleCb.recorded(), entry, 0, 0)
-    ConsoleGtk.gtk_widget_add_controller(button, controller)
-    button
-}
-
-fn con_adapt_drop(drop: u64, spec: u64, entry: u64) needs { ConsoleGtk, ConsoleBuds, std.Unsafe } {
-    let _ = spec
-    let selected = ConsoleGtk.gtk_drop_down_get_selected(drop)
-    let next = ConsoleGtk.gtk_widget_get_next_sibling(entry)
-    let parent = ConsoleGtk.gtk_widget_get_parent(entry)
-    if parent != 0 {
-        ConsoleGtk.gtk_widget_set_visible(parent, if selected == 8 || selected == 20 { 1 } else { 0 })
-    }
-    if next != 0 {
-        ConsoleGtk.gtk_widget_set_visible(next, if selected == 20 { 1 } else { 0 })
-    }
-    let hint = con_translated(if selected == 20 { "e.g. SUPER + SHIFT + N" } else { "Program and arguments" })
-    let c = con_dup_text(hint)
-    ConsoleGtk.gtk_entry_set_placeholder_text(entry, std.ffi.CStr.as_ptr(c))
-    con_free_text(c)
-}
-
-fn con_action_row(box: u64, slot: i32, text: str) needs { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-    if slot < 0 || slot >= 5 { return }
-    let drop = con_choices_action()
-    let key = con_slot_key(slot.to_u64())
-    let selected = std.num.clamp(ConsoleBuds.pref(key), 0, 24)
-    ConsoleGtk.gtk_drop_down_set_selected(drop, selected)
-    let row = con_ui_line(box, text)
-    let _ = ConsoleGtk.g_signal_connect_notify(drop, c"notify::selected", ConsoleCb.action_changed(), slot.to_u64(), 0, 0)
-    ConsoleGtk.gtk_box_append(row, drop)
-    let param = con_ui_line(box, "Parameter")
-    let entry = ConsoleGtk.gtk_entry_new()
-    let saved_ptr = ConsoleBuds.pref_text(c"Programs", key)
-    if saved_ptr != 0 {
-        let saved = con_cptr_to_str(saved_ptr)
-        ConsoleGtk.g_free(saved_ptr)
-        if !saved.is_empty() { con_set_entry_text(entry, saved) }
-    }
-    let _ = ConsoleGtk.g_signal_connect(entry, c"changed", ConsoleCb.param_changed(), slot.to_u64(), 0, 0)
-    ConsoleGtk.gtk_widget_set_valign(entry, 3)
-    ConsoleGtk.gtk_box_append(param, entry)
-    let _ = con_recorder(param, entry)
-    let _ = ConsoleGtk.g_signal_connect_notify(drop, c"notify::selected", ConsoleCb.adapt(), entry, 0, 0)
-    con_adapt_drop(drop, 0, entry)
-}
-
-@c_fn("buds_console_action_changed")
-pub fn con_cb_action_changed(drop: u64, spec: u64, slot: u64) {
-    let _ = spec
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let selected = ConsoleGtk.gtk_drop_down_get_selected(drop)
-        ConsoleBuds.pref_set(con_slot_key(slot), selected)
-    }
-}
-
-@c_fn("buds_console_adapt")
-pub fn con_cb_adapt(drop: u64, spec: u64, entry: u64) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        con_adapt_drop(drop, spec, entry)
-    }
-}
-
-@c_fn("buds_console_param_changed")
-pub fn con_cb_param_changed(entry: u64, slot: u64) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let text = con_cstr_text(ConsoleGtk.gtk_editable_get_text(entry))
-        let c = con_dup_text(text)
-        ConsoleBuds.pref_set_text(c"Programs", con_slot_key(slot), c)
-        con_free_text(c)
-    }
-}
-
-@c_fn("buds_console_record")
-pub fn con_cb_record(button: u64, data: u64) {
-    let _ = data
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        ConsoleGtk.gtk_widget_add_css_class(button, c"active")
-        let label = con_translated("Please enter a key-combination (hold down) …")
-        con_set_button_text(button, label)
-        let _ = ConsoleGtk.gtk_widget_grab_focus(button)
-    }
-}
-
-@c_fn("buds_console_recorded")
-pub fn con_cb_recorded(controller: u64, key: u32, code: u32, state: u32, entry: u64) -> i32 {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let button = ConsoleGtk.gtk_event_controller_get_widget(controller)
-        if ConsoleGtk.gtk_widget_has_css_class(button, c"active") == 0 { return 0 }
-        if key == 0xff1b {
-            ConsoleGtk.gtk_widget_remove_css_class(button, c"active")
-            let label = con_translated("Record")
-            con_set_button_text(button, label)
-            return 1
-        }
-        if (key >= 0xffe1 && key <= 0xffee) || key == 0xfe03 { return 1 }
-        let plain: u32 = ConsoleGtk.gdk_keyval_to_lower(key)
-        let found: [u64; 1] = [0u64; 1]
-        let values: [u64; 1] = [0u64; 1]
-        let count: [i32; 1] = [0i32; 1]
-        let display = ConsoleGtk.gtk_widget_get_display(button)
-        if display != 0 {
-            let mapped = ConsoleGtk.gdk_display_map_keycode(display, code, mut found, mut values, mut count)
-            if mapped != 0 && count[0] > 0 && values[0] != 0 {
-                let value_ptr = std.ffi.Ptr.from_raw<u32>(values[0])
-                plain = value_ptr.read()
-            }
-        }
-        if found[0] != 0 { ConsoleGtk.g_free(found[0]) }
-        if values[0] != 0 { ConsoleGtk.g_free(values[0]) }
-        let name = if ConsoleGtk.gdk_keyval_name(plain) is .Some(value) { value.to_str() ?? "" } else { "" }
-        let combo: str = ""
-        if (state & 0x14000000) != 0 { combo.push("SUPER + ") }
-        if (state & 0x00000004) != 0 { combo.push("CTRL + ") }
-        if (state & 0x00000008) != 0 { combo.push("ALT + ") }
-        if (state & 0x00000001) != 0 { combo.push("SHIFT + ") }
-        let upper = if name.len() == 1 { std.text.ascii_upper_str(name) } else { name }
-        combo.push(upper)
-        con_set_entry_text(entry, combo)
-        ConsoleGtk.gtk_widget_remove_css_class(button, c"active")
-        let label = con_translated("Record")
-        con_set_button_text(button, label)
-        1
-    }
-}
+// --- packets and requests --------------------------------------------------------------
 
 @export("buds_terminal")
-pub fn console_terminal_abi(mut out: [u8]) -> i32 {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        let st = con_load_console()
-        if st.request == 0 { return 0 }
-        let length = con_cptr_len(st.request)
-        if length > out.len() { return 0 }
-        let source = std.ffi.Ptr.from_raw<u8>(st.request)
-        for i in 0..length { out[i] = source.read_at(i) }
-        let mutp = std.ffi.MutPtr.from_raw<u8>(st.request)
-        mutp.write(0)
-        length.to_i32()
+pub fn console_terminal(mut out: [u8]) -> i32 {
+    provide { Board } {
+        let c = console_take()
+        let line = std.bytes.of_str(c.request)
+        c.request = ""
+        console_put(move c)
+        if line.len() > out.len() { return 0 }
+        for i in 0..line.len() { out[i] = line[i] }
+        line.len().to_i32()
     }
 }
 
-@export("console_packet")
-pub fn console_packet_abi(outgoing: i32, id: i32, data: [u8]) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        if ConsoleBuds.window() == 0 { return }
-        let st = con_load_console()
+@export("buds_console_packet")
+pub fn console_packet(outgoing: i32, id: i32, data: [u8]) {
+    provide { Board, ConsoleNative } {
         if id == 19 && outgoing == 0 {
-            let limit = std.num.min(data.len(), 2048)
-            let end = std.bytes.find_byte(data, 0, limit, 0)
-            let length = if end < limit { end } else { limit }
-            let text = ConsoleGtk.g_utf8_make_valid(data[0..length], length.to_i64())
-            let decoded = con_cstr_text(text)
-            con_free_text(text)
-            con_hidden_reply(decoded)
+            hidden_reply(page_text(data[0..std.num.min(data.len(), 2048)]))
+            Board.changed()
         }
-        if st.monitor == 0 { return }
+        let c = console_take()
+        let open = c.open
+        console_put(move c)
+        if !open { return }
         let line = std.bytes.Bytes.zeroed(6400)
-        if ConsoleBuds.monitor_line(outgoing, id, data, mut line.slice_mut(0, 6400)) != 0 {
-            let end = std.bytes.find_byte(line.view_of(), 0, 6400, 0)
-            let text = std.text.from_utf8_lossy(line.view_range(0, end))
-            con_append_text(text)
-        }
+        if monitor_line(outgoing, id, data, mut line.slice_mut(0, 6400)) == 0 { return }
+        let shown = console_take()
+        shown.append(page_text(line.view_of()))
+        console_put(move shown)
+        Board.changed()
     }
 }
 
 @export("console_raw")
-pub fn console_raw_abi(outgoing: i32, data: [u8]) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, std.Unsafe } {
-        if outgoing != 0 || ConsoleBuds.window() == 0 { return }
-        let st = con_load_console()
-        if st.capture == 0 || st.capture_len + data.len() >= 32 * 1024 * 1024 { return }
-        ConsoleGtk.g_byte_array_append(st.capture, data, data.len().to_u32())
-        st.capture_len += data.len()
-        con_save_console(st)
+pub fn console_raw(outgoing: i32, data: [u8]) {
+    if outgoing != 0 { return }
+    provide { Board } {
+        let c = console_take()
+        if c.open && c.capture.len() + data.len() < CAPTURE_LIMIT { c.capture.push_bytes(data) }
+        console_put(move c)
     }
 }
 
-@export("console_open")
-pub fn console_open_abi(address: std.ffi.CStr) {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let existing = con_load_console()
-        if existing.view != 0 {
-            let root = ConsoleGtk.gtk_widget_get_root(existing.view)
-            if root != 0 { ConsoleGtk.gtk_window_present(root) }
-            return
-        }
-        let box = con_ui_pane("Developer options", 820, 760)
-        let st = con_load_console()
-        st.capture = ConsoleGtk.g_byte_array_new()
-        st.capture_len = 0
-        con_save_console(st)
-        let root = ConsoleGtk.gtk_widget_get_root(box)
-        if root != 0 {
-            ConsoleGtk.g_signal_connect(root, c"destroy", ConsoleCb.closed(), 0, 0, 0)
-        }
-        ConsoleGtk.g_signal_connect(box, c"destroy", ConsoleCb.pane_closed(), 0, 0, 0)
-        let row = ConsoleGtk.gtk_box_new(0, 8)
-        ConsoleGtk.gtk_box_append(box, row)
-        con_ui_button(row, "Clear", ConsoleCb.clear(), 0)
-        con_ui_button(row, "Save capture …", ConsoleCb.save(), 0)
-        con_ui_button(row, "Open capture …", ConsoleCb.open_file(), 0)
-        let scroll_switch = con_toggle(row, "Follow", true)
-        let sc = ConsoleGtk.gtk_scrolled_window_new()
-        ConsoleGtk.gtk_widget_set_vexpand(sc, 1)
-        ConsoleGtk.gtk_widget_set_size_request(sc, -1, 260)
-        let view = ConsoleGtk.gtk_text_view_new()
-        ConsoleGtk.gtk_text_view_set_monospace(view, 1)
-        ConsoleGtk.gtk_text_view_set_editable(view, 0)
-        ConsoleGtk.gtk_text_view_set_wrap_mode(view, 3)
-        ConsoleGtk.gtk_scrolled_window_set_child(sc, view)
-        ConsoleGtk.gtk_box_append(box, sc)
-        let monitor = ConsoleGtk.gtk_text_view_get_buffer(view)
-        let current = con_load_console()
-        current.view = view
-        current.monitor = monitor
-        current.scroll_switch = scroll_switch
-        con_save_console(current)
-        let card = con_ui_card(box, "Send message")
-        row = con_ui_line(card, "ID")
-        let id_entry = con_field(row, "96, 0x60, STATUS_UPDATED")
-        row = con_ui_line(card, "Command parameter (optional)")
-        let data_entry = con_field(row, "01 A0 FF")
-        let mac = ConsoleGtk.g_strdup(address)
-        let mac_ptr = std.ffi.CStr.as_ptr(mac)
-        ConsoleGtk.g_object_set_data_full(box, c"mac", mac_ptr, ConsoleCb.con_free_data())
-        ConsoleGtk.g_signal_connect(data_entry, c"activate", ConsoleCb.send_message(), mac_ptr, 0, 0)
-        row = ConsoleGtk.gtk_box_new(0, 10)
-        ConsoleGtk.gtk_widget_add_css_class(row, c"line")
-        ConsoleGtk.gtk_box_append(card, row)
-        let reply_switch = con_toggle(row, "As response", false)
-        let smep_switch = con_toggle(row, "SMEP channel", false)
-        con_ui_button(row, "Send", ConsoleCb.send_message(), mac_ptr)
-        let hint = con_ui_note(box, "Arbitrary messages can erase settings or damage the earbuds.")
-        card = con_ui_card(box, "Additional options")
-        let option_row = con_ui_line(card, "Open packet monitor at startup")
-        let key = con_dup_text("console")
-        let _ = ConsoleBuds.ui_selector(option_row, key, 0)
-        con_free_text(key)
-        ConsoleBuds.developer_settings(card)
-        con_action_row(card, 3, "Tray · Middle click")
-        con_action_row(card, 4, "Tray · Right click")
-        let done = con_load_console()
-        done.id_entry = id_entry
-        done.data_entry = data_entry
-        done.reply_switch = reply_switch
-        done.smep_switch = smep_switch
-        done.hint = hint
-        done.view = view
-        done.monitor = monitor
-        done.scroll_switch = scroll_switch
-        done.capture = current.capture
-        con_save_console(done)
-    }
+test "large monitor imports keep the newest lines" {
+    let c = Console {}
+    let text = std.bytes.Bytes.new()
+    for i in 0..5000 { text.push_str("$i\n") }
+    c.append(std.text.from_utf8_lossy(text))
+    assert c.lines.len() == 1500 && c.lines[0] == "3500" && c.lines[1499] == "4999"
 }
 
-@export("hidden_open")
-pub fn console_hidden_open_abi() {
-    provide { ConsoleGtk, ConsoleBuds, ConsoleCb, ConsoleDesktop, std.Unsafe } {
-        let existing = con_load_hidden()
-        if existing.hidden_box != 0 && ConsoleGtk.gtk_widget_get_root(existing.hidden_box) != 0 {
-            ConsoleGtk.gtk_window_present(ConsoleGtk.gtk_widget_get_root(existing.hidden_box))
-            return
-        }
-        let box = con_ui_pane("Hidden system settings", 680, 700)
-        ConsoleGtk.g_signal_connect(box, c"destroy", ConsoleCb.hidden_closed(), 0, 0, 0)
-        let hs = con_load_hidden()
-        hs.hidden_box = box
-        con_save_hidden(hs)
-        con_ui_hint(box, "Proceed with caution",
-            "Some changes made on this page cannot be restored by a factory reset. Not all models support these settings.")
-        con_ui_hint(box, "Target device",
-            "Commands affect only the currently connected earbud. To change a specific one, put the other in the case and close it.")
-        let card = con_group(box)
-        let row = con_ui_line(card, "Enable UART port\nTemporarily enables the physical UART port on the PCB of the current target device for debugging purposes")
-        con_ui_button(row, "Status", ConsoleCb.simple(), 0)
-        con_ui_button(row, "On", ConsoleCb.simple(), 1)
-        con_ui_button(row, "Off", ConsoleCb.simple(), 2)
-        let power_row = con_ui_line(card, "Power menu\nShutdown, reboot or put the current target device to sleep")
-        con_ui_button(power_row, "Reboot", ConsoleCb.power(), 0)
-        con_ui_button(power_row, "Factory sleep mode", ConsoleCb.power(), 1)
-        con_ui_button(power_row, "Shutdown", ConsoleCb.power(), 2)
-        card = con_group(box)
-        let values: [u64; 5] = [0, 0, 0, 0, 0]
-        let writes: [u64; 5] = [0, 0, 0, 0, 0]
-        for i in 0..5u64 {
-            let index = i.to_i32()
-            let field_row = con_ui_line(card, con_field_text(index))
-            let value_entry = con_field(field_row, "")
-            ConsoleGtk.gtk_entry_set_max_length(value_entry, con_field_length(index))
-            values[i] = value_entry
-            con_ui_button(field_row, "Read", ConsoleCb.read_field(), i)
-            let write_button = con_ui_button(field_row, "Write …", ConsoleCb.write_field(), i)
-            ConsoleGtk.gtk_widget_set_sensitive(write_button, 0)
-            writes[i] = write_button
-        }
-        card = con_group(box)
-        let terminal_row = con_ui_line(card, "Hidden command terminal\nSend custom AT commands to the current target device")
-        let command_entry = con_field(terminal_row, "F012")
-        ConsoleGtk.g_signal_connect(command_entry, c"activate", ConsoleCb.send_command(), 0, 0, 0)
-        con_ui_button(terminal_row, "Send", ConsoleCb.send_command(), 0)
-        let answer = con_ui_note(card, "No response yet")
-        ConsoleGtk.gtk_label_set_selectable(answer, 1)
-        let done = con_load_hidden()
-        done.hidden_box = box
-        done.command_entry = command_entry
-        done.answer = answer
-        done.values = values
-        done.writes = writes
-        con_save_hidden(done)
-    }
+test "monitor evicts old lines by byte count" {
+    let c = Console {}
+    let block = std.bytes.Bytes.zeroed(1048576)
+    let line = std.text.from_utf8_lossy(block)
+    for i in 0..5 { c.append(line) }
+    assert c.lines.len() == 4 && c.line_bytes == 4194304
 }

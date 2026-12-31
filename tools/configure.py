@@ -24,8 +24,10 @@ def flags(option):
 
 manifest = Path("package.blood").read_text()
 manifest = manifest.replace('["-std=c23"]', json.dumps(["-std=c23", *flags("--cflags-only-I")]))
-libs = [flag[2:] for flag in flags("--libs-only-l")]
+# Firmware verification, spatial audio and Lua load their libraries on first use.
+libs = [flag[2:] for flag in flags("--libs-only-l") if flag not in ("-lcrypto", "-lpipewire-0.3", "-llua")]
 manifest = manifest.replace('libs: []', 'libs: ' + json.dumps(list(dict.fromkeys([*libs, "m"]))))
+# The unpacked sources of pkg/ui are workspace neighbours (tools/pkgui.sh).
 output = build / "package.blood"
 if not output.exists() or output.read_text() != manifest:
     output.write_text(manifest)

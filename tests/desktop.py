@@ -1,4 +1,5 @@
 """Run under a private session bus and Xvfb via make desktop-test."""
+import ctypes
 import json
 import os
 import subprocess
@@ -7,6 +8,7 @@ import time
 from gi.repository import Gio, GLib
 
 assert os.environ.get("BUDS_TEST_BUS") == "private"
+os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 watcher = "org.kde.StatusNotifierWatcher"
 service = "io.github.blood.GalaxyBuds"
@@ -50,14 +52,42 @@ def call(method, params=None):
 def control(action):
     subprocess.run(["packaging/buds-control", action], check=True)
 
+x11 = ctypes.CDLL("libX11.so.6")
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+x11.XDefaultRootWindow.restype = ctypes.c_ulong
+x11.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong] + [ctypes.c_void_p] * 4
+x11.XFetchName.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+x11.XFree.argtypes = [ctypes.c_void_p]
+display = x11.XOpenDisplay(None)
+def windows():
+    """Titles of the top level windows. A hidden application has none."""
+    root, parent, count = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_uint()
+    children = ctypes.POINTER(ctypes.c_ulong)()
+    x11.XQueryTree(display, x11.XDefaultRootWindow(display), ctypes.byref(root), ctypes.byref(parent),
+                   ctypes.byref(children), ctypes.byref(count))
+    titles = []
+    for i in range(count.value):
+        name = ctypes.c_char_p()
+        if x11.XFetchName(display, children[i], ctypes.byref(name)) and name.value:
+            titles.append(name.value.decode())
+            x11.XFree(name)
+    if children:
+        x11.XFree(children)
+    return titles
+
+def wait_windows(open_):
+    until = time.monotonic() + 5
+    while bool(windows()) != open_ and time.monotonic() < until:
+        ctx.iteration(False)
+        time.sleep(.02)
+    assert bool(windows()) == open_, windows()
+
 def status():
     return json.loads(call(service + ".Status")[0])
 
 with tempfile.TemporaryDirectory() as tmp:
-    env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp, GTK_A11Y="none",
-               GDK_BACKEND="x11", GSK_RENDERER="cairo", GDK_DISABLE="gl,vulkan")
-    # An address inherited from another instance must never be used.
-    env["BUDS_KEYBINDINGS_STATE"] = "93904620468400"
+    env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_STATE_HOME=tmp)
     os.mkdir(os.path.join(tmp, "galaxy-buds-blood"))
     with open(os.path.join(tmp, "galaxy-buds-blood", "desktop.ini"), "w") as f:
         f.write("[Desktop]\nmiddle=4\ncompat=1\n")
@@ -94,6 +124,8 @@ end
             ctx.iteration(False)
             time.sleep(.01)
         assert registered == [path], registered
+        subprocess.run(["./buds"], env=env, check=True, timeout=3)
+        assert app.poll() is None
         props = call("org.freedesktop.DBus.Properties.GetAll",
                      GLib.Variant("(s)", ("org.kde.StatusNotifierItem",)))[0]
         assert "83 %" in props["Title"] and props["Status"] == "Active"
@@ -141,8 +173,11 @@ end
             ctx.iteration(False)
             time.sleep(.01)
         assert pressed == [("bbb", "PlayPause")], pressed
+        wait_windows(True)
         control("hide")
+        wait_windows(False)
         call("org.kde.StatusNotifierItem.Activate", GLib.Variant("(ii)", (0, 0)))
+        wait_windows(True)
         control("quit")
         assert app.wait(timeout=3) == 0
     finally:

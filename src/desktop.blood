@@ -70,6 +70,7 @@ fn shortcut(s: Session, code: i32) -> Option<Action> {
                 if supports_mode(st.model, mode) { return .Some(.Send(noise_command(st.model, mode))) }
             }
         },
+        -34 | -35 | -36 | -37 | -38 | -39 => return .Some(.Send(eq_command(st.model, (-34 - code).to_u8()))),
         -4 => return .Some(.Send(eq_command(st.model, (st.eq % 6 + 1) % 6))),
         -5 if !(st.model is .Four | .FourPro | .On) => return .Some(.Send(gesture_command(st, 128))),
         _ => {}
@@ -81,10 +82,12 @@ fn csv_level(n: u8) -> str { if battery_level(n).is_some() { "$n" } else { "" } 
 
 fn csv_flag(n: u8) -> str { if n <= 3 { "$n" } else { "" } }
 
+fn recording() -> bool needs { Linux } { Linux.option("nohistory") != 1 }
+
 // An empty row ends the curve and its overlays when the connection is gone.
 fn record_end(address: str) needs { Linux } {
-    let buf = std.bytes.Bytes.zeroed(64)
-    let _ = Linux.history(address, "${Linux.epoch()},,,,0,0,,\n", mut buf.slice_mut(0, 64))
+    let buf = std.bytes.Bytes.new()
+    let _ = Linux.history(address, "${Linux.epoch()},,,,0,0,,\n", mut buf.slice_mut(0, 0))
 }
 
 fn tray_level(mode: i32, left: i32, right: i32) -> i32 {
@@ -114,17 +117,27 @@ fn publish(mut s: Session, address: str) needs { Linux } {
             battery.placement.to_i32(), battery.charging.to_i32())
     }
     Linux.identity(address)
-    Linux.changed(if s.status.ready { report(s) } else { "{}" })
-    if !s.status.ready { Linux.publish("{}", "Galaxy Buds"); return }
-    let b = s.status.battery
-    Linux.publish(report(s), "${model_name(s.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Case ${charge(b.cradle)}")
-    if s.link != .Live || s.saved == .Some((b, s.status.noise, s.status.host)) { return }
-    let buf = std.bytes.Bytes.zeroed(4096)
+    if !ready { Linux.changed("{}"); Linux.publish("{}", "Galaxy Buds"); return }
+    let b = battery
+    let state = (s.status, s.facts, s.keepalive != 0)
+    if s.reported != .Some(state) {
+        s.reported = .Some(state)
+        let text = report(s)
+        Linux.changed(text)
+        Linux.publish(text, "${model_name(s.status.model)}   L ${charge(b.left)}   R ${charge(b.right)}   Case ${charge(b.cradle)}")
+    }
+    if s.link != .Live { return }
+    if !recording() {
+        // Switched off while connected: end the curve once, then stay silent.
+        if s.saved.is_some() { record_end(address); s.saved = .None }
+        return
+    }
+    if s.saved == .Some((b, s.status.noise, s.status.host)) { return }
+    let buf = std.bytes.Bytes.new()
     let line = "${Linux.epoch()},${csv_level(b.left)},${csv_level(b.right)},${csv_level(b.cradle)},${b.placement},${b.charging},${csv_flag(s.status.noise)},${csv_flag(s.status.host)}\n"
-    let n = Linux.history(address, line, mut buf.slice_mut(0, 4096))
+    let n = Linux.history(address, line, mut buf.slice_mut(0, 0))
     if n < 0 { s.warning = "Battery history could not be saved."; return }
     s.saved = .Some((b, s.status.noise, s.status.host))
-    s.archive = std.text.from_utf8_lossy(buf.view_range(0, n.to_u64()))
 }
 
 test "shortcuts respect the model and pending writes" {

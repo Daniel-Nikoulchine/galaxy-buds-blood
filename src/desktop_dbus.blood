@@ -4,40 +4,26 @@ const DESKTOP_XML: str = r#"<node><interface name='org.kde.StatusNotifierItem'><
 
 const DESKTOP_SIZE: u64 = 48
 
-@repr(C) @derive(Copy)
+@derive(Copy)
 struct DesktopState {
-    bus: u64
-    status: u64
-    title: u64
-    registered: u32
-    shown: i32
-}
-
-@repr(C)
-struct DesktopVariantBuilder {
-    words: [u64; 16]
-}
-
-@repr(C)
-struct DesktopVTable {
-    method_call: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> ()>
-    get_property: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, Option<std.ffi.Ptr<u8>>, Option<std.ffi.Ptr<u8>>) -> std.ffi.Ptr<u8>>
-    set_property: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> i32>
-    padding: [u64; 8]
+    bus: u64 = 0
+    status: u64 = 0
+    title: u64 = 0
+    registered: u32 = 0
+    shown: i32 = -1
 }
 
 extern service DesktopHost {
     fn event(code: i32) = "desktop_event"
-    fn tools_action(slot: i32) = "tools_action"
+    fn tools_action(slot: i32) = "buds_tools_action"
     fn dispatch(key: [u8]) -> i32 = "buds_dispatch"
     fn compat_start(connection: Option<std.ffi.Ptr<u8>>) = "compat_start"
     fn compat_update(json: Option<std.ffi.CStr>) = "compat_update"
-    fn tray_pixels(pixels: [u32], mut data: [u8]) = "buds_tray_pixels"
 }
 
 extern service DesktopFfi {
-    @c_symbol("buds_desktop_state")
-    fn state() -> std.ffi.MutPtr<DesktopState>;
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
 
     @c_symbol("buds_desktop_method")
     fn method_sym() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> ()>;
@@ -56,13 +42,10 @@ extern service DesktopFfi {
     fn g_get_real_time() -> i64 = "g_get_real_time"
     fn g_object_unref(object: std.ffi.Ptr<u8>) = "g_object_unref"
 
-    fn g_bus_get_sync(bus_type: i32, cancellable: Option<std.ffi.Ptr<u8>>, error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_bus_get_sync"
+    fn g_bus_get_sync(bus_type: i32, cancellable: Option<std.ffi.Ptr<u8>>, error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "buds_bus_get"
     fn g_bus_own_name_on_connection(connection: Option<std.ffi.Ptr<u8>>, name: std.ffi.CStr, flags: u32, acquired: Option<std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>, lost: Option<std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>, user_data: Option<std.ffi.Ptr<u8>>, free_func: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>) -> u32 = "g_bus_own_name_on_connection"
     fn g_bus_watch_name_on_connection(connection: Option<std.ffi.Ptr<u8>>, name: std.ffi.CStr, flags: u32, appeared: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, std.ffi.CStr, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>, vanished: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>, user_data: Option<std.ffi.Ptr<u8>>, free_func: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>) -> u32 = "g_bus_watch_name_on_connection"
 
-    fn g_dbus_node_info_new_for_xml(xml_data: std.ffi.CStr, error: Option<std.ffi.Ptr<u8>>) -> Option<std.ffi.Ptr<u8>> = "g_dbus_node_info_new_for_xml"
-    fn g_dbus_node_info_lookup_interface(info: std.ffi.Ptr<u8>, interface_name: std.ffi.CStr) -> Option<std.ffi.Ptr<u8>> = "g_dbus_node_info_lookup_interface"
-    fn g_dbus_connection_register_object(connection: Option<std.ffi.Ptr<u8>>, object_path: std.ffi.CStr, interface_info: std.ffi.Ptr<u8>, vtable: DesktopVTable, user_data: Option<std.ffi.Ptr<u8>>, user_data_free_func: Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>, error: Option<std.ffi.Ptr<u8>>) -> u32 = "g_dbus_connection_register_object"
     fn g_dbus_method_invocation_return_value(invocation: std.ffi.Ptr<u8>, parameters: Option<std.ffi.Ptr<u8>>) = "g_dbus_method_invocation_return_value"
     fn g_dbus_method_invocation_return_dbus_error(invocation: std.ffi.Ptr<u8>, error_name: std.ffi.CStr, error_message: std.ffi.CStr) = "g_dbus_method_invocation_return_dbus_error"
     fn g_dbus_connection_emit_signal(connection: Option<std.ffi.Ptr<u8>>, destination_bus_name: Option<std.ffi.CStr>, object_path: std.ffi.CStr, interface_name: std.ffi.CStr, signal_name: std.ffi.CStr, parameters: Option<std.ffi.Ptr<u8>>, error: Option<std.ffi.Ptr<u8>>) -> i32 = "g_dbus_connection_emit_signal"
@@ -76,9 +59,9 @@ extern service DesktopFfi {
     fn g_variant_new_int32(value: i32) -> std.ffi.Ptr<u8> = "g_variant_new_int32"
     fn g_variant_new_fixed_array(element_type: std.ffi.CStr, @ptr elements: [u8], n_elements: u64, element_size: u64) -> std.ffi.Ptr<u8> = "g_variant_new_fixed_array"
     fn g_variant_new_tuple(@ptr children: [std.ffi.Ptr<u8>], n_children: std.ffi.CSize) -> std.ffi.Ptr<u8> = "g_variant_new_tuple"
-    fn g_variant_builder_init(mut builder: DesktopVariantBuilder, variant_type: std.ffi.CStr) = "g_variant_builder_init"
-    fn g_variant_builder_add_value(mut builder: DesktopVariantBuilder, value: std.ffi.Ptr<u8>) = "g_variant_builder_add_value"
-    fn g_variant_builder_end(mut builder: DesktopVariantBuilder) -> std.ffi.Ptr<u8> = "g_variant_builder_end"
+    fn g_variant_builder_init(mut builder: VariantBuilder, variant_type: std.ffi.CStr) = "g_variant_builder_init"
+    fn g_variant_builder_add_value(mut builder: VariantBuilder, value: std.ffi.Ptr<u8>) = "g_variant_builder_add_value"
+    fn g_variant_builder_end(mut builder: VariantBuilder) -> std.ffi.Ptr<u8> = "g_variant_builder_end"
     fn g_variant_get_child_value(value: std.ffi.Ptr<u8>, index: u64) -> std.ffi.Ptr<u8> = "g_variant_get_child_value"
     fn g_variant_get_string(value: std.ffi.Ptr<u8>, length: Option<std.ffi.MutPtr<u64>>) -> std.ffi.CStr = "g_variant_get_string"
     fn g_variant_unref(value: std.ffi.Ptr<u8>) = "g_variant_unref"
@@ -100,12 +83,13 @@ priv fn desktop_cptr(c: std.ffi.CStr) -> std.ffi.Ptr<u8> needs { std.Unsafe } {
     std.ffi.Ptr.from_raw<u8>(c.as_ptr())
 }
 
-priv fn desktop_load_state() -> DesktopState needs { DesktopFfi, std.Unsafe } {
-    DesktopFfi.state().read()
+priv fn desktop_load_state() -> DesktopState needs { DesktopFfi } {
+    let handle = DesktopFfi.store_get(c"desktop")
+    if handle == 0 { DesktopState {} } else { std.hot.with_box(handle, { state: DesktopState => state }) }
 }
 
-priv fn desktop_store_state(move value: DesktopState) needs { DesktopFfi, std.Unsafe } {
-    DesktopFfi.state().write(move value)
+priv fn desktop_store_state(value: DesktopState) needs { DesktopFfi } {
+    DesktopFfi.store_set(c"desktop", held_set(DesktopFfi.store_get(c"desktop"), value))
 }
 
 priv fn desktop_cstr(data: [u8]) -> std.ffi.CStr needs { std.mem.Arena } {
@@ -157,7 +141,7 @@ priv fn desktop_arg_string(args: std.ffi.Ptr<u8>) -> str needs { DesktopFfi } {
 }
 
 priv fn desktop_tooltip(title: u64) -> std.ffi.Ptr<u8> needs { DesktopFfi, std.Unsafe } {
-    let builder = DesktopVariantBuilder { words: [0u64; 16] }
+    let builder = VariantBuilder {}
     DesktopFfi.g_variant_builder_init(mut builder, c"a(iiay)")
     let empty = DesktopFfi.g_variant_builder_end(mut builder)
     let children: [std.ffi.Ptr<u8>; 4] = [
@@ -171,7 +155,7 @@ priv fn desktop_tooltip(title: u64) -> std.ffi.Ptr<u8> needs { DesktopFfi, std.U
 
 priv fn desktop_pixmap() -> std.ffi.Ptr<u8> needs { DesktopFfi, DesktopHost, TrayCanvas, std.Unsafe } {
     let state = desktop_load_state()
-    let builder = DesktopVariantBuilder { words: [0u64; 16] }
+    let builder = VariantBuilder {}
     DesktopFfi.g_variant_builder_init(mut builder, c"a(iiay)")
     if state.shown >= 0 {
         let size = DESKTOP_SIZE.to_i32()
@@ -190,7 +174,7 @@ priv fn desktop_pixmap() -> std.ffi.Ptr<u8> needs { DesktopFfi, DesktopHost, Tra
                 pixels[x] = row.read_at(x)
             }
             let start = 4 * y * DESKTOP_SIZE
-            DesktopHost.tray_pixels(pixels, mut out.slice_mut(start, start + 4 * DESKTOP_SIZE))
+            tray_pixels(pixels, mut out.slice_mut(start, start + 4 * DESKTOP_SIZE))
         }
         DesktopFfi.cairo_surface_destroy(surface)
         let bytes = DesktopFfi.g_variant_new_fixed_array(
@@ -234,21 +218,21 @@ priv fn desktop_method_impl(
     if method == "Status" {
         let state = desktop_load_state()
         let tuple = desktop_status_variant(state.status)
-        DesktopFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.Some(tuple))
+        DesktopFfi.g_dbus_method_invocation_return_value(call, .Some(tuple))
         return
     }
     if method == "SecondaryActivate" || method == "ContextMenu" {
         DesktopHost.tools_action(if method == "SecondaryActivate" { 3 } else { 4 })
-        DesktopFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.None)
+        DesktopFfi.g_dbus_method_invocation_return_value(call, .None)
         return
     }
     let key = if method == "Action" { desktop_arg_string(args) } else { "show" }
     let code = DesktopHost.dispatch(key)
     if code != 0 {
-        DesktopFfi.g_dbus_method_invocation_return_value(call, Option<std.ffi.Ptr<u8>>.None)
+        DesktopFfi.g_dbus_method_invocation_return_value(call, .None)
         // The app may exit before the bus thread has sent the reply.
         if code == -8 {
-            let _ = DesktopFfi.g_dbus_connection_flush_sync(connection, Option<std.ffi.Ptr<u8>>.None, Option<std.ffi.Ptr<u8>>.None)
+            let _ = DesktopFfi.g_dbus_connection_flush_sync(connection, .None, .None)
         }
         return
     }
@@ -259,67 +243,34 @@ priv fn desktop_method_impl(
     )
 }
 
-priv fn desktop_start_impl() needs { DesktopFfi, DesktopHost, std.Unsafe, std.mem.Arena } {
+priv fn desktop_start_impl() needs { CompatFfi, DesktopFfi, DesktopHost, std.Unsafe, std.mem.Arena } {
     let state = desktop_load_state()
     state.status = DesktopFfi.g_strdup(c"{}")
     state.title = DesktopFfi.g_strdup(c"Galaxy Buds")
-    let bus = DesktopFfi.g_bus_get_sync(2, Option<std.ffi.Ptr<u8>>.None, Option<std.ffi.Ptr<u8>>.None)
+    let bus = DesktopFfi.g_bus_get_sync(2, .None, .None)
     state.bus = if bus is .Some(pointer) { pointer.raw() } else { 0u64 }
-    desktop_store_state(move state)
-    if bus is .None { return }
-    let node = DesktopFfi.g_dbus_node_info_new_for_xml(
-        desktop_cstr_text(DESKTOP_XML),
-        Option<std.ffi.Ptr<u8>>.None,
-    )
-    if node is .Some(info) {
-        let vtable = DesktopVTable {
-            method_call: DesktopFfi.method_sym(),
-            get_property: DesktopFfi.property_sym(),
-            set_property: std.ffi.CFn.null<fn(Option<std.ffi.Ptr<u8>>, Option<std.ffi.CStr>, std.ffi.CStr, std.ffi.CStr, std.ffi.CStr, std.ffi.Ptr<u8>, Option<std.ffi.Ptr<u8>>) -> i32>(),
-            padding: [0u64; 8],
-        }
-        if DesktopFfi.g_dbus_node_info_lookup_interface(info, c"org.kde.StatusNotifierItem") is .Some(sni) {
-            let _ = DesktopFfi.g_dbus_connection_register_object(
-                bus,
-                c"/StatusNotifierItem",
-                sni,
-                vtable,
-                Option<std.ffi.Ptr<u8>>.None,
-                Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-                Option<std.ffi.Ptr<u8>>.None,
-            )
-        }
-        if DesktopFfi.g_dbus_node_info_lookup_interface(info, c"io.github.blood.GalaxyBuds") is .Some(application) {
-            let _ = DesktopFfi.g_dbus_connection_register_object(
-                bus,
-                c"/StatusNotifierItem",
-                application,
-                vtable,
-                Option<std.ffi.Ptr<u8>>.None,
-                Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-                Option<std.ffi.Ptr<u8>>.None,
-            )
-        }
+    desktop_store_state(state)
+    let .Some(connection) = bus else { return }
+    if CompatFfi.g_dbus_node_info_new_for_xml(desktop_cstr_text(DESKTOP_XML), .None) is .Some(node) {
+        let vtable = BusVTable { method_call: DesktopFfi.method_sym(), get_property: DesktopFfi.property_sym() }
+        bus_object(connection, c"/StatusNotifierItem", node, c"org.kde.StatusNotifierItem", vtable)
+        bus_object(connection, c"/StatusNotifierItem", node, c"io.github.blood.GalaxyBuds", vtable)
     }
     DesktopHost.compat_start(bus)
-    let _ = DesktopFfi.g_bus_own_name_on_connection(
-        bus,
-        c"io.github.blood.GalaxyBuds",
-        0,
-        Option<std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-        Option<std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-        Option<std.ffi.Ptr<u8>>.None,
-        Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
-    )
+    let _ = DesktopFfi.g_bus_own_name_on_connection(bus, c"io.github.blood.GalaxyBuds", 0, .None, .None, .None, .None)
     let _ = DesktopFfi.g_bus_watch_name_on_connection(
         bus,
         c"org.kde.StatusNotifierWatcher",
         0,
         Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, std.ffi.CStr, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>.Some(DesktopFfi.appeared_sym()),
         Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>, std.ffi.CStr, Option<std.ffi.Ptr<u8>>) -> ()>>.Some(DesktopFfi.gone_sym()),
-        Option<std.ffi.Ptr<u8>>.None,
-        Option<std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>>.None,
+        .None,
+        .None,
     )
+}
+
+priv fn desktop_signal(bus: u64, iface: std.ffi.CStr, name: std.ffi.CStr, args: Option<std.ffi.Ptr<u8>>) needs { DesktopFfi, std.Unsafe } {
+    let _ = DesktopFfi.g_dbus_connection_emit_signal(.Some(desktop_raw_ptr(bus)), .None, c"/StatusNotifierItem", iface, name, args, .None)
 }
 
 priv fn desktop_icon_impl(next: i32) needs { DesktopFfi, std.Unsafe } {
@@ -327,19 +278,8 @@ priv fn desktop_icon_impl(next: i32) needs { DesktopFfi, std.Unsafe } {
     if state.shown == next { return }
     state.shown = next
     let bus_raw = state.bus
-    desktop_store_state(move state)
-    if bus_raw != 0 {
-        let bus = Option<std.ffi.Ptr<u8>>.Some(desktop_raw_ptr(bus_raw))
-        let _ = DesktopFfi.g_dbus_connection_emit_signal(
-            bus,
-            Option<std.ffi.CStr>.None,
-            c"/StatusNotifierItem",
-            c"org.kde.StatusNotifierItem",
-            c"NewIcon",
-            Option<std.ffi.Ptr<u8>>.None,
-            Option<std.ffi.Ptr<u8>>.None,
-        )
-    }
+    desktop_store_state(state)
+    if bus_raw != 0 { desktop_signal(bus_raw, c"org.kde.StatusNotifierItem", c"NewIcon", .None) }
 }
 
 priv fn desktop_publish_impl(json: [u8], title: [u8]) needs { DesktopFfi, DesktopHost, std.Unsafe, std.mem.Arena } {
@@ -349,61 +289,36 @@ priv fn desktop_publish_impl(json: [u8], title: [u8]) needs { DesktopFfi, Deskto
     let bus_raw = state.bus
     let old_title = state.title
     let old_status = state.status
+    let renamed = !desktop_matches(old_title, title)
     DesktopFfi.g_free(old_title)
     let new_title = DesktopFfi.g_strndup(title, title.len())
     DesktopFfi.g_free(old_status)
     let new_status = DesktopFfi.g_strndup(json, json.len())
     state.title = new_title
     state.status = new_status
-    desktop_store_state(move state)
-    DesktopHost.compat_update(Option<std.ffi.CStr>.Some(desktop_cstr(json)))
-    let bus = Option<std.ffi.Ptr<u8>>.Some(desktop_raw_ptr(bus_raw))
-    let changed = desktop_status_variant(new_status)
-    let _ = DesktopFfi.g_dbus_connection_emit_signal(
-        bus,
-        Option<std.ffi.CStr>.None,
-        c"/StatusNotifierItem",
-        c"io.github.blood.GalaxyBuds",
-        c"Changed",
-        Option<std.ffi.Ptr<u8>>.Some(changed),
-        Option<std.ffi.Ptr<u8>>.None,
-    )
-    let _ = DesktopFfi.g_dbus_connection_emit_signal(
-        bus,
-        Option<std.ffi.CStr>.None,
-        c"/StatusNotifierItem",
-        c"org.kde.StatusNotifierItem",
-        c"NewTitle",
-        Option<std.ffi.Ptr<u8>>.None,
-        Option<std.ffi.Ptr<u8>>.None,
-    )
-    let _ = DesktopFfi.g_dbus_connection_emit_signal(
-        bus,
-        Option<std.ffi.CStr>.None,
-        c"/StatusNotifierItem",
-        c"org.kde.StatusNotifierItem",
-        c"NewToolTip",
-        Option<std.ffi.Ptr<u8>>.None,
-        Option<std.ffi.Ptr<u8>>.None,
-    )
+    desktop_store_state(state)
+    DesktopHost.compat_update(.Some(desktop_cstr(json)))
+    desktop_signal(bus_raw, c"io.github.blood.GalaxyBuds", c"Changed", .Some(desktop_status_variant(new_status)))
+    // The tray asks for the texts again after each of these.
+    if !renamed { return }
+    desktop_signal(bus_raw, c"org.kde.StatusNotifierItem", c"NewTitle", .None)
+    desktop_signal(bus_raw, c"org.kde.StatusNotifierItem", c"NewToolTip", .None)
 }
 
 priv fn desktop_live_status_impl(mut out: [u8]) -> i32 needs { DesktopFfi, std.Unsafe } {
-    let connection = DesktopFfi.g_bus_get_sync(2, Option<std.ffi.Ptr<u8>>.None, Option<std.ffi.Ptr<u8>>.None)
-    if connection is .None { return 0 }
-    let .Some(bus) = connection else { return 0 }
+    let .Some(bus) = DesktopFfi.g_bus_get_sync(2, .None, .None) else { return 0 }
     let result = DesktopFfi.g_dbus_connection_call_sync(
-        Option<std.ffi.Ptr<u8>>.Some(bus),
+        .Some(bus),
         c"io.github.blood.GalaxyBuds",
         c"/StatusNotifierItem",
         c"io.github.blood.GalaxyBuds",
         c"Status",
-        Option<std.ffi.Ptr<u8>>.None,
-        Option<std.ffi.CStr>.Some(c"(s)"),
+        .None,
+        .Some(c"(s)"),
         2,
         1000,
-        Option<std.ffi.Ptr<u8>>.None,
-        Option<std.ffi.Ptr<u8>>.None,
+        .None,
+        .None,
     )
     let status = 0i32
     if result is .Some(reply) {
@@ -464,11 +379,11 @@ pub fn desktop_ready(
         let reply = DesktopFfi.g_dbus_connection_call_finish(
             source,
             result,
-            Option<std.ffi.Ptr<u8>>.None,
+            .None,
         )
         let state = desktop_load_state()
         state.registered = if reply is .Some(_) { 1 } else { 0 }
-        desktop_store_state(move state)
+        desktop_store_state(state)
         DesktopHost.event(-10)
         if reply is .Some(variant) {
             DesktopFfi.g_variant_unref(variant)
@@ -492,13 +407,13 @@ pub fn desktop_appeared(
             c"/StatusNotifierWatcher",
             c"org.kde.StatusNotifierWatcher",
             c"RegisterStatusNotifierItem",
-            Option<std.ffi.Ptr<u8>>.Some(args),
-            Option<std.ffi.CStr>.None,
+            .Some(args),
+            .None,
             0,
             3000,
-            Option<std.ffi.Ptr<u8>>.None,
+            .None,
             DesktopFfi.ready_sym(),
-            Option<std.ffi.Ptr<u8>>.None,
+            .None,
         )
     }
 }
@@ -512,8 +427,8 @@ pub fn desktop_gone(
     provide { DesktopFfi, DesktopHost, std.Unsafe } {
         let state = desktop_load_state()
         state.registered = 0
-        desktop_store_state(move state)
-        DesktopHost.event(-2)
+        desktop_store_state(state)
+        DesktopHost.event(-22)
     }
 }
 
@@ -526,7 +441,7 @@ pub fn desktop_icon(next: i32) {
 
 @export("buds_desktop")
 pub fn desktop_start() {
-    provide { DesktopFfi, DesktopHost, std.Unsafe, std.mem.Arena } {
+    provide { CompatFfi, DesktopFfi, DesktopHost, std.Unsafe, std.mem.Arena } {
         desktop_start_impl()
     }
 }

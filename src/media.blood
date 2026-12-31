@@ -1,0 +1,163 @@
+namespace buds
+
+// Media keys for the player that is running, through MPRIS. All players are asked at once and
+// nothing waits for them, so one that hangs delays neither the window nor the others for long.
+const PLAYER_PREFIX: str = "org.mpris.MediaPlayer2."
+const PLAYER_PATH: std.ffi.CStr = c"/org/mpris/MediaPlayer2"
+const PLAYER_LIMIT: u64 = 64
+
+@derive(Copy)
+enum Playback { Waiting, Idle, Playing }
+
+struct Player {
+    name: str
+    playback: Playback
+}
+
+struct Media {
+    bus: u64 = 0
+    // Methods in the order they came, the first is at work.
+    wishes: Vec<str> = []
+    // Player that the last Pause went to.
+    paused: str = ""
+    // In the order of the bus.
+    players: Vec<Player> = []
+    // Answers to an earlier wish no longer count.
+    round: u64 = 0
+}
+
+extern service MediaCb {
+    @c_symbol("buds_media_listed")
+    fn listed() -> std.ffi.CFn<fn(u64, u64, u64)>
+    @c_symbol("buds_media_answered")
+    fn answered() -> std.ffi.CFn<fn(u64, u64, u64)>
+}
+
+fn media_take() -> Media needs { Dbus } { held_take(Dbus.store_get(c"media"), Media {}) }
+
+fn media_put(move state: Media) needs { Dbus } {
+    Dbus.store_set(c"media", held_put(Dbus.store_get(c"media"), move state))
+}
+
+@derive(Copy)
+enum Target { Undecided, Nobody, At { index: u64 } }
+
+// The first running player gets the key. Without one, Play and the others go to the player
+// that was paused last, or else to the first.
+fn media_target(method: str, players: [Player], paused: str) -> Target {
+    let target = Target.Nobody
+    for i in 0..players.len() {
+        match players[i].playback {
+            .Waiting => return .Undecided,
+            .Playing => return if method == "Play" { Target.Nobody } else { Target.At { index: i } },
+            .Idle => {
+                if target is .Nobody || (!paused.is_empty() && players[i].name == paused) { target = Target.At { index: i } }
+            }
+        }
+    }
+    if method == "Pause" { Target.Nobody } else { target }
+}
+
+test "media keys go to the running player, then to the paused one" {
+    let players: Vec<Player> = [Player { name: "a", playback: .Idle }, Player { name: "b", playback: .Playing }, Player { name: "c", playback: .Waiting }]
+    assert media_target("PlayPause", players, "a") is .At { index: 1 }
+    assert media_target("Pause", players, "") is .At { index: 1 }
+    assert media_target("Play", players, "") is .Nobody
+    players[1].playback = .Idle
+    assert media_target("Play", players, "") is .Undecided
+    players[2].playback = .Idle
+    assert media_target("Play", players, "") is .At { index: 0 }
+    assert media_target("Play", players, "c") is .At { index: 2 }
+    assert media_target("Pause", players, "c") is .Nobody
+    assert media_target("Play", [], "c") is .Nobody
+}
+
+fn media_decide() needs { Dbus, MediaCb } {
+    let state = media_take()
+    if state.wishes.is_empty() { media_put(move state); return }
+    let method = state.wishes[0].clone()
+    let target = media_target(method, state.players, state.paused)
+    if target is .Undecided { media_put(move state); return }
+    if target is .At { index } {
+        let name = state.players[index].name.clone()
+        provide { std.mem.Arena } {
+            Dbus.call(state.bus, std.ffi.CStr.from_str(name) ?? c"", PLAYER_PATH, c"org.mpris.MediaPlayer2.Player",
+                std.ffi.CStr.from_str(method) ?? c"", 0, .None, 0, -1, 0, 0, 0)
+        }
+        if method == "Pause" { state.paused = name }
+    }
+    state.round += 1
+    let _ = state.wishes.remove(0) ?? ""
+    let more = !state.wishes.is_empty()
+    let bus = state.bus
+    media_put(move state)
+    if more { media_ask(bus) }
+}
+
+fn media_ask(bus: u64) needs { Dbus, MediaCb } {
+    Dbus.call(bus, c"org.freedesktop.DBus", c"/org/freedesktop/DBus", c"org.freedesktop.DBus", c"ListNames",
+        0, .Some(c"(as)"), 0, 500, 0, std.ffi.CFn.raw(MediaCb.listed()), 0)
+}
+
+@c_fn("buds_media_listed")
+pub fn media_listed(bus: u64, result: u64, _data: u64) {
+    provide { Dbus, MediaCb, std.mem.Arena } {
+        let players: Vec<Player> = []
+        let reply = Dbus.call_finish(bus, result, 0)
+        if reply != 0 {
+            let names = Dbus.child(reply, 0)
+            for i in 0..Dbus.count(names) {
+                let name = dbus_text(names, i)
+                if name.starts_with(PLAYER_PREFIX) && players.len() < PLAYER_LIMIT {
+                    players.push(Player { name, playback: .Waiting })
+                }
+            }
+            Dbus.drop(names)
+            Dbus.drop(reply)
+        }
+        let state = media_take()
+        for i in 0..players.len() {
+            Dbus.call(bus, std.ffi.CStr.from_str(players[i].name) ?? c"", PLAYER_PATH, c"org.freedesktop.DBus.Properties", c"Get",
+                dbus_strings(c"org.mpris.MediaPlayer2.Player", c"PlaybackStatus"), .Some(c"(v)"), 0, 300, 0,
+                std.ffi.CFn.raw(MediaCb.answered()), state.round * PLAYER_LIMIT + i)
+        }
+        let none = players.is_empty()
+        state.players = players
+        media_put(move state)
+        if none { media_decide() }
+    }
+}
+
+@c_fn("buds_media_answered")
+pub fn media_answered(bus: u64, result: u64, about: u64) {
+    provide { Dbus, MediaCb } {
+        let playing = false
+        let reply = Dbus.call_finish(bus, result, 0)
+        if reply != 0 {
+            let boxed = Dbus.child(reply, 0)
+            playing = dbus_text(boxed, 0) == "Playing"
+            Dbus.drop(boxed)
+            Dbus.drop(reply)
+        }
+        let state = media_take()
+        let index = about % PLAYER_LIMIT
+        let current = about / PLAYER_LIMIT == state.round && index < state.players.len()
+        if current { state.players[index].playback = if playing { .Playing } else { .Idle } }
+        media_put(move state)
+        if current { media_decide() }
+    }
+}
+
+@export("media")
+pub fn media_key(method: std.ffi.CStr) {
+    provide { Dbus, MediaCb } {
+        let state = media_take()
+        // The shared connection stays open for the whole run.
+        if state.bus == 0 { state.bus = Dbus.connection(SESSION_BUS, 0, 0) }
+        let bus = state.bus
+        if bus != 0 { state.wishes.push(method.to_str() ?? "") }
+        let first = state.wishes.len() == 1
+        media_put(move state)
+        if bus != 0 && first { media_ask(bus) }
+    }
+}

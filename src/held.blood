@@ -1,0 +1,30 @@
+namespace buds
+
+// State that outlives a call. The box handle is kept by name in the store of native/tools.c.
+// Never keep a value taken out across a call that may come back into the same module.
+fn held_take<T: std.Storable>(handle: u64, move fresh: T) -> T {
+    if handle == 0 { return fresh }
+    std.hot.box_take<T>(handle)
+}
+
+// Returns the handle to remember.
+fn held_put<T: std.Storable>(handle: u64, move value: T) -> u64 {
+    if handle == 0 { return std.hot.box_new<T>(move value) }
+    std.hot.box_put<T>(handle, move value)
+    handle
+}
+
+// Replaces a value that was only read. Returns the handle to remember.
+fn held_set<T: std.Storable>(handle: u64, move value: T) -> u64 {
+    if handle != 0 { let _ = std.hot.box_take<T>(handle) }
+    held_put(handle, move value)
+}
+
+test "held state can be taken, put back and replaced" {
+    let handle = held_put(0, held_take(0, "one"))
+    let value = held_take(handle, "")
+    assert held_put(handle, "${value} two") == handle
+    assert held_set(handle, "three") == handle
+    assert held_take(handle, "") == "three"
+    assert held_set(0, "new") != handle
+}

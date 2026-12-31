@@ -98,7 +98,7 @@ fn debug_read(mut s: Session, core: bool, at: str) -> u8 needs { Linux, Transpor
     defer Transport.send(if terminal { request(old,18,[0]) } else { request(old,59,[]) })
 
     let buf = std.bytes.Bytes.zeroed(4096)
-    let deadline = Linux.now()+120000
+    // Every part that arrives extends the time, however large the log is.
     let timeout = Linux.now()+6000
     let dump = Dump {}
     // The firmware needs a moment to enter hidden mode.
@@ -106,8 +106,8 @@ fn debug_read(mut s: Session, core: bool, at: str) -> u8 needs { Linux, Transpor
     let stage: u8 = if terminal { 19 } else { 58 }
     let start: u8 = if core { 49 } else { 52 }
     let done: u8 = if core { 56 } else { 57 }
-    while Linux.now()<deadline && Linux.now()<timeout {
-        Linux.wait(1)
+    while Linux.now()<timeout {
+        Linux.wait(sooner(timeout, resend))
         if resend != 0 && Linux.now() >= resend {
             resend = 0
             if Transport.send(request(old,19,hidden_command(at) ?? [])) == 0 { return 1 }

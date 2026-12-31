@@ -26,7 +26,6 @@ fn allowed_build(build: [u8], current: [u8], downgrade: bool) -> bool {
     false
 }
 
-@export("buds_catalog_build")
 pub fn catalog_build(build: [u8], current: [u8], downgrade: i32) -> i32 {
     if !allowed_build(build, current, downgrade != 0) { return -1 }
     if build.len() != 12 { return 0 }
@@ -44,6 +43,7 @@ test "catalog validates filenames before considering downgrades" {
     assert !allowed_build(candidate, candidate, false)
     assert allowed_build(older, candidate, true)
     assert !allowed_build(std.bytes.of_str("../danger"), candidate, true)
+    assert allowed_build(Vec.filled<u8>(48, 65), candidate, true) && !allowed_build(Vec.filled<u8>(49, 65), candidate, true)
     let next = std.bytes.of_str("R177XXU0AAA1")
     let last = std.bytes.of_str("R177XXU0AZL1")
     assert allowed_build(next, last, false) && !allowed_build(last, next, false)

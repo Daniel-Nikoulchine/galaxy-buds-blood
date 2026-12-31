@@ -1,13 +1,14 @@
 pkgname=@NAME@
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='Manage Samsung Galaxy Buds on Linux with GTK 4 and a command-line client'
+pkgdesc='Manage Samsung Galaxy Buds on Linux with a desktop app and a command-line client'
 arch=('x86_64')
 url='https://github.com/Daniel-Nikoulchine/galaxy-buds-blood'
 license=('GPL-3.0-only')
-depends=('bluez-libs' 'cairo' 'gdk-pixbuf2' 'glib2' 'glibc>=2.42' 'graphene' 'gtk4>=4.10'
-         'gtk4-layer-shell' 'harfbuzz' 'json-glib' 'libpipewire' 'lua>=5.5'
-         'openssl' 'libcrypto.so' 'pango' 'vulkan-icd-loader')
+depends=('bluez-libs' 'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc>=2.44'
+         'harfbuzz' 'json-glib' 'libpipewire' 'libwebp' 'libxcb' 'libxkbcommon' 'lua>=5.5'
+         'openssl' 'libcrypto.so' 'vulkan-icd-loader' 'wayland')
 optdepends=('bluez: connect to paired earbuds'
             'curl: download firmware from the catalog'
+            'xdg-desktop-portal: choose files in a dialog'
             'pipewire: route spatial audio with pw-link')

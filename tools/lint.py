@@ -4,9 +4,8 @@ import subprocess
 import sys
 
 # Ptr.read() requires Copy. These types mirror fixed-size C state and buffers.
-snapshots = {"buds.Chart", "buds.ConsoleHiddenState", "buds.ConsoleState",
-             "buds.Levels", "buds.ScriptState"}
-result = subprocess.run(["blood", "lint", "--json"], stdout=subprocess.PIPE, text=True)
+snapshots = {"buds.Levels", "buds.ScriptState"}
+result = subprocess.run(["blood", "lint", "blood", "--json"], cwd=".build", stdout=subprocess.PIPE, text=True)
 if result.returncode:
     print(result.stdout, file=sys.stderr)
     sys.exit(result.returncode)

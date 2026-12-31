@@ -1,114 +1,40 @@
 namespace buds
 
-// Preferences, widgets, D-Bus helpers and firmware catalog of the desktop UI.
-// The exported names keep the C ABI; non-buds ABI names live in native/tools.c.
-
-@repr(C) @derive(Copy)
-struct ToolRgba {
-    red: f32 = 0.0
-    green: f32 = 0.0
-    blue: f32 = 0.0
-    alpha: f32 = 1.0
-}
+// Preferences, D-Bus helpers and the dispatcher of the tools.
 
 extern service ToolsNative {
-    // GTK and GLib
-    fn gtk_window_new() -> u64 = "gtk_window_new"
-    fn gtk_window_set_title(window: u64, title: std.ffi.CStr) = "gtk_window_set_title"
-    fn gtk_window_set_transient_for(window: u64, parent: u64) = "gtk_window_set_transient_for"
-    fn gtk_window_set_destroy_with_parent(window: u64, value: i32) = "gtk_window_set_destroy_with_parent"
-    fn gtk_window_set_default_size(window: u64, width: i32, height: i32) = "gtk_window_set_default_size"
-    fn gtk_window_set_child(window: u64, child: u64) = "gtk_window_set_child"
-    fn gtk_window_present(window: u64) = "gtk_window_present"
-    fn gtk_scrolled_window_new() -> u64 = "gtk_scrolled_window_new"
-    fn gtk_scrolled_window_set_child(scroll: u64, child: u64) = "gtk_scrolled_window_set_child"
-    fn gtk_box_new(orientation: i32, spacing: i32) -> u64 = "gtk_box_new"
-    fn gtk_box_append(box: u64, child: u64) = "gtk_box_append"
-    fn gtk_widget_add_css_class(widget: u64, name: std.ffi.CStr) = "gtk_widget_add_css_class"
-    fn gtk_widget_set_hexpand(widget: u64, expand: i32) = "gtk_widget_set_hexpand"
-    fn gtk_widget_set_valign(widget: u64, align: i32) = "gtk_widget_set_valign"
-    fn gtk_widget_set_sensitive(widget: u64, sensitive: i32) = "gtk_widget_set_sensitive"
-    fn gtk_widget_set_visible(widget: u64, visible: i32) = "gtk_widget_set_visible"
-    fn gtk_widget_set_size_request(widget: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
-    fn gtk_widget_get_first_child(widget: u64) -> u64 = "gtk_widget_get_first_child"
-    fn gtk_label_new(text: std.ffi.CStr) -> u64 = "gtk_label_new"
-    fn gtk_label_set_xalign(label: u64, xalign: f32) = "gtk_label_set_xalign"
-    fn gtk_label_set_wrap(label: u64, wrap: i32) = "gtk_label_set_wrap"
-    fn gtk_label_set_wrap_mode(label: u64, mode: i32) = "gtk_label_set_wrap_mode"
-    fn gtk_label_set_natural_wrap_mode(label: u64, mode: i32) = "gtk_label_set_natural_wrap_mode"
-    fn gtk_label_set_text(label: u64, text: std.ffi.CStr) = "gtk_label_set_text"
-    fn gtk_label_set_selectable(label: u64, selectable: i32) = "gtk_label_set_selectable"
-    fn gtk_button_new() -> u64 = "gtk_button_new"
-    fn gtk_button_new_with_label(label: std.ffi.CStr) -> u64 = "gtk_button_new_with_label"
-    fn gtk_button_set_child(button: u64, child: u64) = "gtk_button_set_child"
-    fn gtk_string_list_new(strings: u64) -> u64 = "gtk_string_list_new"
-    fn gtk_string_list_append(list: u64, text: std.ffi.CStr) = "gtk_string_list_append"
-    fn gtk_drop_down_new(model: u64, expression: u64) -> u64 = "gtk_drop_down_new"
-    fn gtk_drop_down_set_selected(drop: u64, selected: u32) = "gtk_drop_down_set_selected"
-    fn gtk_drop_down_get_selected(drop: u64) -> u32 = "gtk_drop_down_get_selected"
-    fn gtk_switch_new() -> u64 = "gtk_switch_new"
-    fn gtk_switch_set_active(switch_widget: u64, active: i32) = "gtk_switch_set_active"
-    fn gtk_switch_get_active(switch_widget: u64) -> i32 = "gtk_switch_get_active"
-    fn gtk_switch_get_type() -> u64 = "gtk_switch_get_type"
-    fn g_type_check_instance_is_a(instance: u64, gtype: u64) -> i32 = "g_type_check_instance_is_a"
-    fn gtk_scale_new_with_range(orientation: i32, low: f64, high: f64, step: f64) -> u64 = "gtk_scale_new_with_range"
-    fn gtk_range_set_value(range: u64, value: f64) = "gtk_range_set_value"
-    fn gtk_range_get_value(range: u64) -> f64 = "gtk_range_get_value"
-    fn gtk_scale_set_draw_value(scale: u64, draw: i32) = "gtk_scale_set_draw_value"
-    fn gtk_scale_set_value_pos(scale: u64, pos: i32) = "gtk_scale_set_value_pos"
-    fn gtk_color_dialog_new() -> u64 = "gtk_color_dialog_new"
-    fn gtk_color_dialog_set_with_alpha(dialog: u64, value: i32) = "gtk_color_dialog_set_with_alpha"
-    fn gtk_color_dialog_button_new(dialog: u64) -> u64 = "gtk_color_dialog_button_new"
-    fn gtk_color_dialog_button_set_rgba(button: u64, rgba: ToolRgba) = "gtk_color_dialog_button_set_rgba"
-    fn gtk_color_dialog_button_get_rgba(button: u64) -> u64 = "gtk_color_dialog_button_get_rgba"
-    fn gdk_rgba_parse(mut rgba: ToolRgba, spec: std.ffi.CStr) -> i32 = "gdk_rgba_parse"
-    fn gdk_rgba_to_string(rgba: u64) -> std.ffi.CStr = "gdk_rgba_to_string"
-    fn gtk_list_box_new() -> u64 = "gtk_list_box_new"
-    fn gtk_list_box_append(box: u64, child: u64) = "gtk_list_box_append"
-    fn gtk_list_box_remove(box: u64, child: u64) = "gtk_list_box_remove"
-    fn gtk_list_box_row_new() -> u64 = "gtk_list_box_row_new"
-    fn gtk_list_box_row_set_child(row: u64, child: u64) = "gtk_list_box_row_set_child"
-    fn gtk_list_box_get_selected_row(box: u64) -> u64 = "gtk_list_box_get_selected_row"
-    fn gtk_file_dialog_new() -> u64 = "gtk_file_dialog_new"
-    fn gtk_file_dialog_open(dialog: u64, parent: u64, cancel: u64, callback: u64, data: u64) = "gtk_file_dialog_open"
-    fn gtk_file_dialog_open_finish(dialog: u64, result: u64, error: u64) -> u64 = "gtk_file_dialog_open_finish"
-    fn gtk_css_provider_new() -> u64 = "gtk_css_provider_new"
-    fn gtk_css_provider_load_from_string(provider: u64, css: std.ffi.CStr) = "gtk_css_provider_load_from_string"
-    fn gtk_style_context_add_provider_for_display(display: u64, provider: u64, priority: u32) = "gtk_style_context_add_provider_for_display"
-    fn gdk_display_get_default() -> u64 = "gdk_display_get_default"
-    fn g_signal_connect_data(instance: u64, signal: std.ffi.CStr, handler: u64, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data"
-    fn g_object_set_data(obj: u64, key: std.ffi.CStr, data: u64) = "g_object_set_data"
-    fn g_object_get_data(obj: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
-    fn g_object_set_data_full(obj: u64, key: std.ffi.CStr, data: u64, destroy: u64) = "g_object_set_data_full"
-    fn g_object_add_weak_pointer(obj: u64, location: u64) = "g_object_add_weak_pointer"
-    fn g_object_ref(obj: u64) -> u64 = "g_object_ref"
     fn g_object_unref(obj: u64) = "g_object_unref"
 
     // Preferences and files
     fn g_key_file_new() -> u64 = "g_key_file_new"
     fn g_key_file_load_from_file(file: u64, path: u64, flags: i32, error: u64) -> i32 = "g_key_file_load_from_file"
     fn g_key_file_get_integer(file: u64, group: u64, key: u64, error: u64) -> i32 = "g_key_file_get_integer"
+    fn settings_changed() = "buds_settings_changed"
+    fn media(method: std.ffi.CStr) = "media"
+    fn watch_scheme() = "buds_watch_scheme"
     fn g_key_file_set_integer(file: u64, group: u64, key: u64, value: i32) = "g_key_file_set_integer"
     fn g_key_file_get_string(file: u64, group: u64, key: u64, error: u64) -> Option<std.ffi.CStr> = "g_key_file_get_string"
     fn g_key_file_set_string(file: u64, group: u64, key: u64, value: u64) = "g_key_file_set_string"
     fn g_key_file_has_key(file: u64, group: u64, key: u64, error: u64) -> i32 = "g_key_file_has_key"
-    fn g_key_file_save_to_file(file: u64, path: u64, error: u64) -> i32 = "g_key_file_save_to_file"
+    fn save_snapshot(file: u64, path: u64) = "buds_save_snapshot"
+    fn finish_saves() = "buds_finish_saves"
+    fn remove_save(id: u32) -> i32 = "g_source_remove"
     fn g_get_user_config_dir() -> std.ffi.CStr = "g_get_user_config_dir"
     fn g_get_user_cache_dir() -> std.ffi.CStr = "g_get_user_cache_dir"
     fn g_mkdir_with_parents(path: u64, mode: u32) -> i32 = "g_mkdir_with_parents"
     fn g_mkstemp(template: u64) -> i32 = "g_mkstemp"
+    fn g_file_test(path: u64, flags: i32) -> i32 = "g_file_test"
     fn g_remove(path: u64) -> i32 = "g_remove"
     fn g_dir_open(path: u64, flags: u32, error: u64) -> u64 = "g_dir_open"
     fn g_dir_read_name(dir: u64) -> Option<std.ffi.CStr> = "g_dir_read_name"
     fn g_dir_close(dir: u64) = "g_dir_close"
-    fn gtk_widget_get_root(widget: u64) -> u64 = "gtk_widget_get_root"
     fn g_malloc0(size: u64) -> u64 = "g_malloc0"
     fn g_free(pointer: u64) = "g_free"
     fn g_strdup(text: std.ffi.CStr) -> std.ffi.CStr = "g_strdup"
     fn g_strdup_raw(pointer: u64) -> std.ffi.CStr = "g_strdup"
-    fn g_strcmp0(left: u64, right: u64) -> i32 = "g_strcmp0"
+    fn g_strcmp0(one: u64, two: u64) -> i32 = "g_strcmp0"
+    fn save_timeout(interval: u32, function: std.ffi.CFn<fn(u64) -> i32>, data: u64) -> u32 = "g_timeout_add"
     fn g_strv_length(items: u64) -> u32 = "g_strv_length"
-    fn g_error_free(error: u64) = "g_error_free"
 
     // Subprocesses, dates and desktop helpers
     fn g_subprocess_newv(argv: u64, flags: i32, error: u64) -> u64 = "g_subprocess_newv"
@@ -120,7 +46,6 @@ extern service ToolsNative {
     fn g_subprocess_communicate_utf8_async(subprocess: u64, input: u64, cancel: u64, callback: u64, data: u64) = "g_subprocess_communicate_utf8_async"
     fn g_subprocess_communicate_utf8_finish(subprocess: u64, result: u64, out: u64, err: u64, error: u64) -> i32 = "g_subprocess_communicate_utf8_finish"
     fn g_subprocess_get_successful(subprocess: u64) -> i32 = "g_subprocess_get_successful"
-    fn g_file_get_path(file: u64) -> Option<std.ffi.CStr> = "g_file_get_path"
     fn g_get_monotonic_time() -> i64 = "g_get_monotonic_time"
     fn g_app_info_launch_default_for_uri(uri: std.ffi.CStr, context: u64, error: u64) -> i32 = "g_app_info_launch_default_for_uri"
     fn g_date_time_new_utc(year: i32, month: i32, day: i32, hour: i32, minute: i32, seconds: f64) -> u64 = "g_date_time_new_utc"
@@ -128,13 +53,10 @@ extern service ToolsNative {
     fn g_date_time_unref(datetime: u64) = "g_date_time_unref"
 
     // D-Bus and GVariant, using the non-varargs low-level interface.
-    fn g_bus_get_sync(bus_type: i32, cancel: u64, error: u64) -> u64 = "g_bus_get_sync"
+    fn g_bus_get_sync(bus_type: i32, cancel: u64, error: u64) -> u64 = "buds_bus_get"
     fn g_dbus_message_new_method_call(name: std.ffi.CStr, path: std.ffi.CStr, iface: std.ffi.CStr, method: std.ffi.CStr) -> u64 = "g_dbus_message_new_method_call"
     fn g_dbus_message_set_body(message: u64, body: u64) = "g_dbus_message_set_body"
-    fn g_dbus_message_get_body(message: u64) -> u64 = "g_dbus_message_get_body"
-    fn g_dbus_connection_send_message_with_reply_sync(connection: u64, message: u64, flags: i32, timeout: i32, out_serial: u64, cancel: u64, error: u64) -> u64 = "g_dbus_connection_send_message_with_reply_sync"
     fn g_dbus_connection_send_message(connection: u64, message: u64, flags: i32, out_serial: u64, cancel: u64, error: u64) -> i32 = "g_dbus_connection_send_message"
-    fn g_dbus_connection_signal_subscribe(connection: u64, sender: std.ffi.CStr, iface: std.ffi.CStr, member: std.ffi.CStr, path: std.ffi.CStr, arg0: std.ffi.CStr, flags: i32, callback: u64, data: u64, destroy: u64) -> u32 = "g_dbus_connection_signal_subscribe"
     fn g_dbus_connection_flush_sync(connection: u64, cancel: u64, error: u64) -> i32 = "g_dbus_connection_flush_sync"
     fn g_variant_new_string(text: std.ffi.CStr) -> u64 = "g_variant_new_string"
     fn g_variant_new_uint32(value: u32) -> u64 = "g_variant_new_uint32"
@@ -143,76 +65,23 @@ extern service ToolsNative {
     fn g_variant_new_array(child_type: u64, children: u64, count: u64) -> u64 = "g_variant_new_array"
     fn g_variant_type_new(name: std.ffi.CStr) -> u64 = "g_variant_type_new"
     fn g_variant_type_free(gtype: u64) = "g_variant_type_free"
-    fn g_variant_get_type_string(value: u64) -> std.ffi.CStr = "g_variant_get_type_string"
-    fn g_variant_n_children(value: u64) -> u64 = "g_variant_n_children"
-    fn g_variant_get_child_value(value: u64, index: u64) -> u64 = "g_variant_get_child_value"
-    fn g_variant_get_variant(value: u64) -> u64 = "g_variant_get_variant"
-    fn g_variant_get_string(value: u64, length: u64) -> std.ffi.CStr = "g_variant_get_string"
-    fn g_variant_get_uint32(value: u64) -> u32 = "g_variant_get_uint32"
-    fn g_variant_unref(value: u64) = "g_variant_unref"
 
     // Other modules and bridge wrappers in native/tools.c
     fn buds_text(text: std.ffi.CStr) -> std.ffi.CStr = "buds_text"
-    fn window() -> u64 = "buds_window"
+    fn store_get(key: std.ffi.CStr) -> u64 = "buds_store_get"
+    fn store_set(key: std.ffi.CStr, value: u64) = "buds_store_set"
     fn defaults() = "buds_defaults"
-    fn apply_theme(custom: [u8], red: f64, green: f64, blue: f64) = "buds_apply_style"
-    fn catalog_code(build: [u8], current: [u8], downgrade: i32) -> i32 = "buds_catalog_build"
-    fn desktop_event(code: i32) = "desktop_event"
-    fn tool_embed() -> u64 = "buds_bridge_embed"
-    fn tool_chevron() -> u64 = "buds_bridge_chevron"
-    fn tool_colors(row: u64) = "buds_bridge_colors"
-    fn tool_accessible_label(widget: u64, label: std.ffi.CStr) = "buds_bridge_accessible_label"
-    fn tool_spatial_apply() = "buds_bridge_spatial_apply"
-    fn tool_compat_enable() = "buds_bridge_compat_enable"
-    fn tool_action(slot: i32) = "buds_bridge_action"
-    fn tool_console_packet(outgoing: i32, id: i32, data: [u8]) = "buds_bridge_console_packet"
-    fn tool_console_open(mode: u64) = "buds_bridge_console_open"
-    fn tool_chart_open(address: u64) = "buds_bridge_chart_open"
-    fn tool_keys_open() = "buds_bridge_keys_open"
-    fn tool_pair_open() = "buds_bridge_pair_open"
-    fn tool_hidden_open() = "buds_bridge_hidden_open"
-    fn tool_rename_open(name: u64) = "buds_bridge_rename_open"
-    fn tool_action_open(slot: i32) = "buds_bridge_action_open"
-    fn tool_firmware_chosen(path: u64) = "buds_bridge_firmware_chosen"
-    fn tool_popup_show() = "buds_bridge_popup_show"
-    fn tool_popup_demo() = "buds_bridge_popup_demo"
-    fn tool_languages() -> u64 = "buds_bridge_languages"
+    fn tool_spatial_apply() = "buds_spatial_apply"
+    fn tool_compat_enable() = "compat_enable"
+    fn tool_action(slot: i32) = "buds_tools_action"
+    fn tool_console_packet(outgoing: i32, id: i32, data: [u8]) = "buds_console_packet"
+    fn tool_firmware_chosen(path: [u8]) = "buds_firmware_chosen"
+    fn tool_popup_show() = "buds_popup_show"
+    fn tool_languages() -> u64 = "buds_languages"
 
     // Callback addresses
-    @c_symbol("buds_tools_cb_changed")
-    fn cb_changed_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_flipped")
-    fn cb_flipped_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_popup_changed")
-    fn cb_popup_changed_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_slid")
-    fn cb_slid_sym() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_tools_cb_tinted")
-    fn cb_tinted_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_try_popup")
-    fn cb_try_popup_sym() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_tools_cb_install_row")
-    fn cb_install_row_sym() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_tools_cb_install_selected")
-    fn cb_install_selected_sym() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_tools_cb_row_selected")
-    fn cb_row_selected_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_downloaded")
-    fn cb_downloaded_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_catalog_loaded")
-    fn cb_catalog_loaded_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_refresh")
-    fn cb_refresh_sym() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_tools_cb_sideload_chosen")
-    fn cb_sideload_chosen_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_sideload")
-    fn cb_sideload_sym() -> std.ffi.CFn<fn(u64, u64)>
-    @c_symbol("buds_tools_cb_downgrade_changed")
-    fn cb_downgrade_changed_sym() -> std.ffi.CFn<fn(u64, u64, u64)>
-    @c_symbol("buds_tools_cb_scheme")
-    fn cb_scheme_sym() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64)>
-    @c_symbol("buds_tools_cb_free")
-    fn cb_free_sym() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("buds_tools_cb_save")
+    fn cb_save_sym() -> std.ffi.CFn<fn(u64) -> i32>
 }
 
 fn tool_cs(text: str) -> std.ffi.CStr needs { std.mem.Arena } {
@@ -233,21 +102,9 @@ fn tool_str_from_raw(pointer: u64) -> str needs { ToolsNative } {
     text
 }
 
-fn tool_display() -> u64 needs { ToolsNative } {
-    ToolsNative.gdk_display_get_default()
-}
+fn tool_state_get(key: std.ffi.CStr) -> u64 needs { ToolsNative } { ToolsNative.store_get(key) }
 
-fn tool_state_get(key: std.ffi.CStr) -> u64 needs { ToolsNative } {
-    let display = tool_display()
-    if display == 0 { return 0 }
-    ToolsNative.g_object_get_data(display, key)
-}
-
-fn tool_state_set(key: std.ffi.CStr, value: u64) needs { ToolsNative } {
-    let display = tool_display()
-    if display == 0 { return }
-    ToolsNative.g_object_set_data(display, key, value)
-}
+fn tool_state_set(key: std.ffi.CStr, value: u64) needs { ToolsNative } { ToolsNative.store_set(key, value) }
 
 fn tool_write_ptr(base: u64, index: u64, value: u64) needs { std.Unsafe } {
     let pointer = std.ffi.MutPtr<u64>.from_raw(base)
@@ -259,23 +116,6 @@ fn tool_read_u64(pointer: u64) -> u64 needs { std.Unsafe } {
     p.read_at(0)
 }
 
-fn tool_cb_addr_changed() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_changed_sym()) }
-fn tool_cb_addr_flipped() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_flipped_sym()) }
-fn tool_cb_addr_popup_changed() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_popup_changed_sym()) }
-fn tool_cb_addr_slid() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_slid_sym()) }
-fn tool_cb_addr_tinted() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_tinted_sym()) }
-fn tool_cb_addr_try_popup() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_try_popup_sym()) }
-fn tool_cb_addr_install_row() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_install_row_sym()) }
-fn tool_cb_addr_install_selected() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_install_selected_sym()) }
-fn tool_cb_addr_row_selected() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_row_selected_sym()) }
-fn tool_cb_addr_downloaded() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_downloaded_sym()) }
-fn tool_cb_addr_catalog_loaded() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_catalog_loaded_sym()) }
-fn tool_cb_addr_refresh() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_refresh_sym()) }
-fn tool_cb_addr_sideload_chosen() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_sideload_chosen_sym()) }
-fn tool_cb_addr_sideload() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_sideload_sym()) }
-fn tool_cb_addr_downgrade_changed() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_downgrade_changed_sym()) }
-fn tool_cb_addr_free() -> u64 needs { ToolsNative } { std.ffi.CFn.raw(ToolsNative.cb_free_sym()) }
-
 // Preferences
 fn tool_prefs() -> u64 needs { ToolsNative } {
     tool_state_get(c"buds_tools_prefs")
@@ -285,15 +125,37 @@ fn tool_config_path() -> u64 needs { ToolsNative } {
     tool_state_get(c"buds_tools_config")
 }
 
-fn tool_style_provider() -> u64 needs { ToolsNative } {
-    tool_state_get(c"buds_tools_style")
+// Combine bursts of slider changes. The first change sets a bounded deadline.
+fn tool_save_soon() needs { ToolsNative } {
+    if tool_state_get(c"buds_tools_unsaved") != 0 { return }
+    let id = ToolsNative.save_timeout(75, ToolsNative.cb_save_sym(), 0)
+    tool_state_set(c"buds_tools_unsaved", id.to_u64())
+}
+
+@c_fn("buds_tools_cb_save")
+pub fn cb_save(data: u64) -> i32 {
+    let _ = data
+    provide { ToolsNative } { tool_save() }
+    0
+}
+
+// Also called at the end of the program.
+@export("buds_tools_save")
+pub fn export_save() needs { ToolsNative } {
+    let timer = tool_state_get(c"buds_tools_unsaved")
+    if timer != 0 {
+        let _ = ToolsNative.remove_save(timer.to_u32())
+        tool_save()
+    }
+    ToolsNative.finish_saves()
 }
 
 fn tool_save() needs { ToolsNative } {
+    tool_state_set(c"buds_tools_unsaved", 0)
     let file = tool_prefs()
     let path = tool_config_path()
     if file == 0 || path == 0 { return }
-    let _ = ToolsNative.g_key_file_save_to_file(file, path, 0)
+    ToolsNative.save_snapshot(file, path)
 }
 
 fn tool_pref_ptr(key: u64) -> i32 needs { ToolsNative } {
@@ -309,8 +171,11 @@ fn tool_pref_cstr(key: std.ffi.CStr) -> i32 needs { ToolsNative } {
 fn tool_pref_set_ptr(key: u64, value: i32) needs { ToolsNative } {
     let file = tool_prefs()
     if file == 0 { return }
-    ToolsNative.g_key_file_set_integer(file, c"Desktop".as_ptr(), key, value)
-    tool_save()
+    let group = c"Desktop".as_ptr()
+    if ToolsNative.g_key_file_has_key(file, group, key, 0) != 0 && ToolsNative.g_key_file_get_integer(file, group, key, 0) == value { return }
+    ToolsNative.g_key_file_set_integer(file, group, key, value)
+    ToolsNative.settings_changed()
+    tool_save_soon()
 }
 
 fn tool_pref_text_raw(group: u64, key: u64) -> Option<std.ffi.CStr> needs { ToolsNative } {
@@ -326,89 +191,14 @@ fn tool_pref_text(group: std.ffi.CStr, key: std.ffi.CStr) -> Option<std.ffi.CStr
 fn tool_pref_set_text_raw(group: u64, key: u64, value: u64) needs { ToolsNative } {
     let file = tool_prefs()
     if file == 0 { return }
+    if tool_pref_text_raw(group, key) is .Some(old) {
+        let same = ToolsNative.g_strcmp0(old.as_ptr(), value) == 0
+        ToolsNative.g_free(old.as_ptr())
+        if same { return }
+    }
     ToolsNative.g_key_file_set_string(file, group, key, value)
-    tool_save()
-}
-
-fn tool_refresh_style() needs { ToolsNative } {
-    match tool_pref_text(c"Desktop", c"accentcolor") {
-        .Some(own) => {
-            let text = own.to_str() ?? ""
-            let rgba = ToolRgba {}
-            if ToolsNative.gdk_rgba_parse(mut rgba, own) != 0 {
-                ToolsNative.apply_theme(std.bytes.of_str(text), rgba.red.to_f64(), rgba.green.to_f64(), rgba.blue.to_f64())
-            } else {
-                ToolsNative.apply_theme([], 0.0, 0.0, 0.0)
-            }
-            ToolsNative.g_free(own.as_ptr())
-        }
-        .None => ToolsNative.apply_theme([], 0.0, 0.0, 0.0)
-    }
-}
-
-// Small widget helpers
-fn tool_ui_caption(text: str) -> u64 needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let box = ToolsNative.gtk_box_new(1, 2)
-        ToolsNative.gtk_widget_set_hexpand(box, 1)
-        ToolsNative.gtk_widget_set_valign(box, 3)
-        ToolsNative.gtk_widget_add_css_class(box, c"caption")
-        let at = text.find("\n") ?? text.len()
-        let first = text[0..at]
-        let second = if at < text.len() { text[at + 1..text.len()] } else { "" }
-        let parts: Vec<str> = if at < text.len() { [first.clone(), second.clone()] } else { [first.clone()] }
-        for i in 0..parts.len() {
-            let translated = ToolsNative.buds_text(tool_cs(parts[i]))
-            let label = ToolsNative.gtk_label_new(translated)
-            ToolsNative.gtk_label_set_xalign(label, 0.0)
-            ToolsNative.gtk_label_set_wrap(label, 1)
-            ToolsNative.gtk_label_set_wrap_mode(label, 2)
-            ToolsNative.gtk_label_set_natural_wrap_mode(label, 1)
-            if i != 0 { ToolsNative.gtk_widget_add_css_class(label, c"muted") }
-            ToolsNative.gtk_box_append(box, label)
-        }
-        box
-    }
-}
-
-fn tool_ui_hint(box: u64, title: str, text: str) -> u64 needs { ToolsNative } {
-    let card = ToolsNative.gtk_box_new(1, 0)
-    ToolsNative.gtk_widget_add_css_class(card, c"panel")
-    let both = "${title}\n${text}"
-    let label = tool_ui_caption(both)
-    ToolsNative.gtk_widget_add_css_class(label, c"block")
-    ToolsNative.gtk_box_append(card, label)
-    ToolsNative.gtk_box_append(box, card)
-    card
-}
-
-fn tool_ui_line(box: u64, text: str) -> u64 needs { ToolsNative } {
-    let row = ToolsNative.gtk_box_new(0, 8)
-    ToolsNative.gtk_widget_add_css_class(row, c"line")
-    ToolsNative.gtk_box_append(box, row)
-    ToolsNative.gtk_box_append(row, tool_ui_caption(text))
-    row
-}
-
-fn tool_ui_note(box: u64, text: str) -> u64 needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let label = ToolsNative.gtk_label_new(ToolsNative.buds_text(tool_cs(text)))
-        ToolsNative.gtk_label_set_wrap(label, 1)
-        ToolsNative.gtk_label_set_xalign(label, 0.0)
-        ToolsNative.gtk_widget_add_css_class(label, c"muted")
-        ToolsNative.gtk_box_append(box, label)
-        label
-    }
-}
-
-fn tool_ui_button(row: u64, label: str, clicked: u64, data: u64) -> u64 needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let button = ToolsNative.gtk_button_new_with_label(ToolsNative.buds_text(tool_cs(label)))
-        ToolsNative.gtk_widget_set_valign(button, 3)
-        let _ = ToolsNative.g_signal_connect_data(button, c"clicked", clicked, data, 0, 0)
-        ToolsNative.gtk_box_append(row, button)
-        button
-    }
+    ToolsNative.settings_changed()
+    tool_save_soon()
 }
 
 fn tool_read_strv(items: u64) -> Vec<str> needs { ToolsNative, std.Unsafe } {
@@ -422,229 +212,6 @@ fn tool_read_strv(items: u64) -> Vec<str> needs { ToolsNative, std.Unsafe } {
         result.push(text)
     }
     result
-}
-
-fn tool_choices(items: Vec<str>) -> u64 needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let list = ToolsNative.gtk_string_list_new(0)
-        for item in items {
-            let translated = ToolsNative.buds_text(tool_cs(item))
-            ToolsNative.gtk_string_list_append(list, translated)
-        }
-        let drop = ToolsNative.gtk_drop_down_new(list, 0)
-        ToolsNative.gtk_widget_set_valign(drop, 3)
-        drop
-    }
-}
-
-fn tool_ui_pane(title: str, width: i32, height: i32) -> u64 needs { ToolsNative } {
-    let page = ToolsNative.tool_embed()
-    if page != 0 { return page }
-    provide { std.mem.Arena } {
-        let child = ToolsNative.gtk_window_new()
-        ToolsNative.gtk_window_set_title(child, ToolsNative.buds_text(tool_cs(title)))
-        ToolsNative.gtk_window_set_transient_for(child, ToolsNative.window())
-        ToolsNative.gtk_window_set_destroy_with_parent(child, 1)
-        ToolsNative.gtk_window_set_default_size(child, width, height)
-        let scroll = ToolsNative.gtk_scrolled_window_new()
-        let box = ToolsNative.gtk_box_new(1, 12)
-        ToolsNative.gtk_widget_add_css_class(box, c"page")
-        ToolsNative.gtk_window_set_child(child, scroll)
-        ToolsNative.gtk_scrolled_window_set_child(scroll, box)
-        ToolsNative.gtk_window_present(child)
-        box
-    }
-}
-
-fn tool_system_dark_impl() -> i32 needs { ToolsNative, std.Unsafe } {
-    let known = tool_state_get(c"buds_tools_dark")
-    if known != 0 { return if known == 2 { 1 } else { 0 } }
-    tool_state_set(c"buds_tools_dark", 2)
-    let connection = ToolsNative.g_bus_get_sync(2, 0, 0)
-    if connection == 0 { return 1 }
-    let message = ToolsNative.g_dbus_message_new_method_call(
-        c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop",
-        c"org.freedesktop.portal.Settings", c"Read")
-    let children = ToolsNative.g_malloc0(16)
-    tool_write_ptr(children, 0, ToolsNative.g_variant_new_string(c"org.freedesktop.appearance"))
-    tool_write_ptr(children, 1, ToolsNative.g_variant_new_string(c"color-scheme"))
-    let body = ToolsNative.g_variant_new_tuple(children, 2)
-    ToolsNative.g_free(children)
-    if body != 0 { ToolsNative.g_dbus_message_set_body(message, body) }
-    let reply = ToolsNative.g_dbus_connection_send_message_with_reply_sync(connection, message, 0, 1000, 0, 0, 0)
-    ToolsNative.g_object_unref(message)
-    if reply != 0 {
-        if tool_reply_uint(reply) is .Some(value) {
-            tool_state_set(c"buds_tools_dark", if value != 2 { 2 } else { 1 })
-        }
-        ToolsNative.g_object_unref(reply)
-    }
-    ToolsNative.g_object_unref(connection)
-    if tool_state_get(c"buds_tools_dark") == 2 { 1 } else { 0 }
-}
-
-// Follow the desktop when it switches between light and dark.
-fn tool_watch_scheme() needs { ToolsNative } {
-    // The connection is shared and stays open for the whole run.
-    let connection = ToolsNative.g_bus_get_sync(2, 0, 0)
-    if connection == 0 { return }
-    let _ = ToolsNative.g_dbus_connection_signal_subscribe(connection,
-        c"org.freedesktop.portal.Desktop", c"org.freedesktop.portal.Settings", c"SettingChanged",
-        c"/org/freedesktop/portal/desktop", c"org.freedesktop.appearance", 0,
-        std.ffi.CFn.raw(ToolsNative.cb_scheme_sym()), 0, 0)
-}
-
-@c_fn("buds_tools_cb_scheme")
-pub fn cb_scheme(connection: u64, sender: u64, path: u64, iface: u64, name: u64, args: u64, data: u64) {
-    let _ = (connection, sender, path, iface, name, data)
-    provide { ToolsNative, std.Unsafe } {
-        if ToolsNative.g_variant_n_children(args) != 3 { return }
-        let key = ToolsNative.g_variant_get_child_value(args, 1)
-        let wanted = tool_type_is(key, "s") && (ToolsNative.g_variant_get_string(key, 0).to_str() ?? "") == "color-scheme"
-        ToolsNative.g_variant_unref(key)
-        if !wanted { return }
-        let value = tool_unwrap_variant(ToolsNative.g_variant_get_child_value(args, 2))
-        if tool_type_is(value, "u") {
-            tool_state_set(c"buds_tools_dark", if ToolsNative.g_variant_get_uint32(value) != 2 { 2 } else { 1 })
-            tool_refresh_style()
-        }
-        ToolsNative.g_variant_unref(value)
-    }
-}
-
-fn tool_type_is(value: u64, expected: str) -> bool needs { ToolsNative } {
-    (ToolsNative.g_variant_get_type_string(value).to_str() ?? "") == expected
-}
-
-fn tool_unwrap_variant(value: u64) -> u64 needs { ToolsNative } {
-    let current = value
-    let more = true
-    while more {
-        if tool_type_is(current, "v") {
-            let inner = ToolsNative.g_variant_get_variant(current)
-            ToolsNative.g_variant_unref(current)
-            current = inner
-        } else {
-            more = false
-        }
-    }
-    current
-}
-
-fn tool_reply_uint(reply: u64) -> Option<u32> needs { ToolsNative } {
-    let body = ToolsNative.g_dbus_message_get_body(reply)
-    if body == 0 || ToolsNative.g_variant_n_children(body) == 0 { return .None }
-    let child = ToolsNative.g_variant_get_child_value(body, 0)
-    let value = tool_unwrap_variant(child)
-    let result: Option<u32> = .None
-    if tool_type_is(value, "u") { result = .Some(ToolsNative.g_variant_get_uint32(value)) }
-    ToolsNative.g_variant_unref(value)
-    result
-}
-
-fn tool_reply_string(reply: u64) -> Option<str> needs { ToolsNative } {
-    let body = ToolsNative.g_dbus_message_get_body(reply)
-    if body == 0 || ToolsNative.g_variant_n_children(body) == 0 { return .None }
-    let child = ToolsNative.g_variant_get_child_value(body, 0)
-    let value = tool_unwrap_variant(child)
-    let result: Option<str> = .None
-    if tool_type_is(value, "s") {
-        result = .Some(ToolsNative.g_variant_get_string(value, 0).to_str() ?? "")
-    }
-    ToolsNative.g_variant_unref(value)
-    result
-}
-
-fn tool_call_message(connection: u64, destination: str, path: std.ffi.CStr, iface: std.ffi.CStr, method: std.ffi.CStr, body: u64, timeout: i32) -> u64 needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let message = ToolsNative.g_dbus_message_new_method_call(tool_cs(destination), path, iface, method)
-        if message == 0 { return 0 }
-        if body != 0 { ToolsNative.g_dbus_message_set_body(message, body) }
-        let reply = ToolsNative.g_dbus_connection_send_message_with_reply_sync(connection, message, 0, timeout, 0, 0, 0)
-        ToolsNative.g_object_unref(message)
-        reply
-    }
-}
-
-fn tool_send_message(connection: u64, destination: str, path: std.ffi.CStr, iface: std.ffi.CStr, method: std.ffi.CStr) needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let message = ToolsNative.g_dbus_message_new_method_call(tool_cs(destination), path, iface, method)
-        if message == 0 { return }
-        let _ = ToolsNative.g_dbus_connection_send_message(connection, message, 0, 0, 0, 0)
-        ToolsNative.g_object_unref(message)
-        let _ = ToolsNative.g_dbus_connection_flush_sync(connection, 0, 0)
-    }
-}
-
-fn tool_make_body2(first: std.ffi.CStr, second: std.ffi.CStr) -> u64 needs { ToolsNative, std.Unsafe } {
-    let children = ToolsNative.g_malloc0(16)
-    tool_write_ptr(children, 0, ToolsNative.g_variant_new_string(first))
-    tool_write_ptr(children, 1, ToolsNative.g_variant_new_string(second))
-    let body = ToolsNative.g_variant_new_tuple(children, 2)
-    ToolsNative.g_free(children)
-    body
-}
-
-fn tool_media_impl(method: str) needs { ToolsNative, std.Unsafe } {
-    let connection = ToolsNative.g_bus_get_sync(2, 0, 0)
-    if connection == 0 { return }
-    let list = tool_call_message(connection, "org.freedesktop.DBus", c"/org/freedesktop/DBus",
-        c"org.freedesktop.DBus", c"ListNames", 0, 500)
-    if list == 0 { ToolsNative.g_object_unref(connection); return }
-    let body = ToolsNative.g_dbus_message_get_body(list)
-    let target = ""
-    let running = false
-    if body != 0 && ToolsNative.g_variant_n_children(body) > 0 {
-        let array = ToolsNative.g_variant_get_child_value(body, 0)
-        let count = ToolsNative.g_variant_n_children(array)
-        let i: u64 = 0
-        while i < count && !running {
-            let item = ToolsNative.g_variant_get_child_value(array, i)
-            let name = ToolsNative.g_variant_get_string(item, 0).to_str() ?? ""
-            if name.starts_with("org.mpris.MediaPlayer2.") {
-                let paused = tool_str_from_raw(tool_state_get(c"buds_tools_paused"))
-                if target.is_empty() || (!paused.is_empty() && name == paused) {
-                    target = name.clone()
-                }
-                let request = tool_make_body2(c"org.mpris.MediaPlayer2.Player", c"PlaybackStatus")
-                let state = tool_call_message(connection, name, c"/org/mpris/MediaPlayer2",
-                    c"org.freedesktop.DBus.Properties", c"Get", request, 300)
-                if state != 0 {
-                    if tool_reply_string(state) is .Some(status) {
-                        if status == "Playing" {
-                            target = name.clone()
-                            running = true
-                        }
-                    }
-                    ToolsNative.g_object_unref(state)
-                }
-            }
-            ToolsNative.g_variant_unref(item)
-            i += 1
-        }
-        ToolsNative.g_variant_unref(array)
-    }
-    ToolsNative.g_object_unref(list)
-    if target.is_empty() || (!running && method == "Pause") || (running && method == "Play") {
-        ToolsNative.g_object_unref(connection)
-        return
-    }
-    if method == "Pause" {
-        let old = tool_state_get(c"buds_tools_paused")
-        if old != 0 { ToolsNative.g_free(old) }
-        tool_state_set(c"buds_tools_paused", tool_dup(target))
-    }
-    provide { std.mem.Arena } {
-        tool_send_message(connection, target, c"/org/mpris/MediaPlayer2",
-            c"org.mpris.MediaPlayer2.Player", tool_cs(method))
-    }
-    ToolsNative.g_object_unref(connection)
-}
-
-@export("media")
-pub fn export_media(method: std.ffi.CStr) {
-    let name = method.to_str() ?? ""
-    provide { ToolsNative, std.Unsafe } { tool_media_impl(name) }
 }
 
 fn tool_dbus_notify(title: str, body_text: str) needs { ToolsNative, std.Unsafe } {
@@ -676,665 +243,24 @@ fn tool_dbus_notify(title: str, body_text: str) needs { ToolsNative, std.Unsafe 
     ToolsNative.g_object_unref(connection)
 }
 
-// Callbacks for preferences widgets
-fn tool_changed_impl(obj: u64, key: u64) needs { ToolsNative } {
-    let value: i32 = if ToolsNative.g_type_check_instance_is_a(obj, ToolsNative.gtk_switch_get_type()) != 0 {
-        ToolsNative.gtk_switch_get_active(obj)
-    } else {
-        ToolsNative.gtk_drop_down_get_selected(obj).to_i32()
-    }
-    tool_pref_set_ptr(key, value)
-    tool_refresh_style()
-    ToolsNative.tool_spatial_apply()
-    ToolsNative.tool_compat_enable()
-    ToolsNative.desktop_event(-10)
-}
-
-@c_fn("buds_tools_cb_changed")
-pub fn cb_changed(obj: u64, spec: u64, data: u64) needs { ToolsNative } {
-    let _ = spec
-    tool_changed_impl(obj, data)
-}
-
-fn tool_flipped_impl(obj: u64, key: u64) needs { ToolsNative } {
-    let value: i32 = if ToolsNative.gtk_switch_get_active(obj) != 0 { 0 } else { 1 }
-    tool_pref_set_ptr(key, value)
-    ToolsNative.desktop_event(-10)
-}
-
-@c_fn("buds_tools_cb_flipped")
-pub fn cb_flipped(obj: u64, spec: u64, data: u64) needs { ToolsNative } {
-    let _ = spec
-    tool_flipped_impl(obj, data)
-}
-
-fn tool_popup_changed_impl(obj: u64) needs { ToolsNative } {
-    let value: i32 = if ToolsNative.gtk_switch_get_active(obj) != 0 { 2 } else { 0 }
-    tool_pref_set_ptr(c"popup".as_ptr(), value)
-}
-
-@c_fn("buds_tools_cb_popup_changed")
-pub fn cb_popup_changed(obj: u64, spec: u64, data: u64) needs { ToolsNative } {
-    let _ = spec
-    let _ = data
-    tool_popup_changed_impl(obj)
-}
-
-fn tool_slid_impl(range: u64, key: u64) needs { ToolsNative } {
-    let value = ToolsNative.gtk_range_get_value(range).to_i32()
-    tool_pref_set_ptr(key, value)
-    ToolsNative.tool_spatial_apply()
-    if ToolsNative.g_strcmp0(key, c"blur".as_ptr()) == 0 {
-        tool_refresh_style()
-    }
-}
-
-@c_fn("buds_tools_cb_slid")
-pub fn cb_slid(range: u64, data: u64) needs { ToolsNative } {
-    tool_slid_impl(range, data)
-}
-
-fn tool_tinted_impl(obj: u64) needs { ToolsNative } {
-    let rgba = ToolsNative.gtk_color_dialog_button_get_rgba(obj)
-    let text = ToolsNative.gdk_rgba_to_string(rgba)
-    tool_pref_set_text_raw(c"Desktop".as_ptr(), c"accentcolor".as_ptr(), text.as_ptr())
-    ToolsNative.g_free(text.as_ptr())
-    tool_refresh_style()
-}
-
-@c_fn("buds_tools_cb_tinted")
-pub fn cb_tinted(obj: u64, spec: u64, data: u64) needs { ToolsNative } {
-    let _ = spec
-    let _ = data
-    tool_tinted_impl(obj)
-}
-
-@c_fn("buds_tools_cb_try_popup")
-pub fn cb_try_popup(button: u64, data: u64) needs { ToolsNative } {
-    let _ = button
-    let _ = data
-    ToolsNative.tool_popup_demo()
-}
-
-// Selectable preference rows
-fn tool_selector_impl(row: u64, key: u64, items: Option<Vec<str>>) -> u64 needs { ToolsNative } {
-    let widget: u64 = 0
-    let signal: std.ffi.CStr = c"notify::active"
-    if items is .Some(list) {
-        widget = tool_choices(list)
-        ToolsNative.gtk_drop_down_set_selected(widget, tool_pref_ptr(key).to_u32())
-        signal = c"notify::selected"
-    } else {
-        widget = ToolsNative.gtk_switch_new()
-        ToolsNative.gtk_switch_set_active(widget, tool_pref_ptr(key))
-    }
-    let _ = ToolsNative.g_signal_connect_data(widget, signal, tool_cb_addr_changed(), key, 0, 0)
-    ToolsNative.gtk_widget_set_valign(widget, 3)
-    ToolsNative.gtk_box_append(row, widget)
-    widget
-}
-
-fn tool_option_impl(box: u64, text: str, key_ptr: u64, key: str, items: Option<Vec<str>>, enabled: i32) needs { ToolsNative } {
-    let row = tool_ui_line(box, text)
-    ToolsNative.gtk_widget_set_sensitive(row, enabled)
-    if key.is_empty() || key.byte(0) != 33 {
-        let _ = tool_selector_impl(row, key_ptr, items)
-        return
-    }
-    let switch_widget = ToolsNative.gtk_switch_new()
-    ToolsNative.gtk_switch_set_active(switch_widget, if tool_pref_ptr(key_ptr + 1) != 0 { 0 } else { 1 })
-    ToolsNative.gtk_widget_set_valign(switch_widget, 3)
-    let _ = ToolsNative.g_signal_connect_data(switch_widget, c"notify::active", tool_cb_addr_flipped(), key_ptr + 1, 0, 0)
-    ToolsNative.gtk_box_append(row, switch_widget)
-}
-
-fn tool_slider_impl(box: u64, text: str, key: u64, low: i32, high: i32, enabled: i32) needs { ToolsNative } {
-    let widget = ToolsNative.gtk_scale_new_with_range(0, low.to_f64(), high.to_f64(), 1.0)
-    let row = tool_ui_line(box, text)
-    ToolsNative.gtk_widget_set_sensitive(row, enabled)
-    ToolsNative.gtk_range_set_value(widget, tool_pref_ptr(key).to_f64())
-    ToolsNative.gtk_scale_set_draw_value(widget, 1)
-    ToolsNative.gtk_scale_set_value_pos(widget, 1)
-    ToolsNative.gtk_widget_set_size_request(widget, 240, -1)
-    ToolsNative.gtk_widget_set_valign(widget, 3)
-    let _ = ToolsNative.g_signal_connect_data(widget, c"value-changed", tool_cb_addr_slid(), key, 0, 0)
-    ToolsNative.gtk_box_append(row, widget)
-}
-
-fn tool_accent_row(box: u64) needs { ToolsNative, Settings } {
-    let row = tool_ui_line(box, "Accent color\nChoose a custom accent color")
-    let dialog = ToolsNative.gtk_color_dialog_new()
-    ToolsNative.gtk_color_dialog_set_with_alpha(dialog, 0)
-    let button = ToolsNative.gtk_color_dialog_button_new(dialog)
-    let color = ToolRgba {}
-    let have = false
-    match tool_pref_text(c"Desktop", c"accentcolor") {
-        .Some(own) => {
-            if ToolsNative.gdk_rgba_parse(mut color, own) != 0 { have = true }
-            ToolsNative.g_free(own.as_ptr())
-        }
-        .None => ()
-    }
-    if !have {
-        let fallback = preset_accent(bright_theme())
-        provide { std.mem.Arena } {
-            let _ = ToolsNative.gdk_rgba_parse(mut color, tool_cs(fallback))
-        }
-    }
-    ToolsNative.gtk_color_dialog_button_set_rgba(button, color)
-    ToolsNative.gtk_widget_set_valign(button, 3)
-    let _ = ToolsNative.g_signal_connect_data(button, c"notify::rgba", tool_cb_addr_tinted(), 0, 0, 0)
-    ToolsNative.gtk_box_append(row, button)
-}
-
-@export("buds_language_row")
-pub fn export_language_row(box: u64, title: std.ffi.CStr) {
-    provide { ToolsNative, std.Unsafe } {
-        let text = title.to_str() ?? ""
-        let items = tool_read_strv(ToolsNative.tool_languages())
-        tool_option_impl(box, text, c"language".as_ptr(), "language", .Some(move items), 1)
-    }
-}
-
-@export("buds_setting")
-pub fn export_setting(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, choices: std.ffi.CStr, enabled: i32) needs { ToolsNative } {
-    let key_text = key.to_str() ?? ""
-    let title_text = title.to_str() ?? ""
-    let choices_text = choices.to_str() ?? ""
-    let items: Option<Vec<str>> = if choices_text.is_empty() {
-        .None
-    } else {
-        .Some(choices_text.split("\n"))
-    }
-    tool_option_impl(box, title_text, key.as_ptr(), key_text, items, enabled)
-}
-
-@export("buds_scale")
-pub fn export_scale(box: u64, key: std.ffi.CStr, title: std.ffi.CStr, low: i32, high: i32, enabled: i32) needs { ToolsNative } {
-    let text = title.to_str() ?? ""
-    tool_slider_impl(box, text, key.as_ptr(), low, high, enabled)
-}
-
-@export("buds_accent")
-pub fn export_accent(box: u64) needs { ToolsNative, Settings } {
-    tool_accent_row(box)
-}
-
-@export("buds_colors")
-pub fn export_colors(box: u64, title: std.ffi.CStr, enabled: i32) needs { ToolsNative } {
-    let text = title.to_str() ?? ""
-    let row = tool_ui_line(box, text)
-    ToolsNative.gtk_widget_set_sensitive(row, enabled)
-    ToolsNative.tool_colors(row)
-}
-
-@export("buds_popup_switch")
-pub fn export_popup_switch(box: u64, title: std.ffi.CStr) needs { ToolsNative } {
-    let text = title.to_str() ?? ""
-    let widget = ToolsNative.gtk_switch_new()
-    ToolsNative.gtk_switch_set_active(widget, if tool_pref_cstr(c"popup") > 0 { 1 } else { 0 })
-    ToolsNative.gtk_widget_set_valign(widget, 3)
-    let _ = ToolsNative.g_signal_connect_data(widget, c"notify::active", tool_cb_addr_popup_changed(), 0, 0, 0)
-    ToolsNative.gtk_box_append(tool_ui_line(box, text), widget)
-}
-
-@export("buds_popup_preview")
-pub fn export_popup_preview(box: u64, title: std.ffi.CStr) needs { ToolsNative } {
-    let text = title.to_str() ?? ""
-    let _ = tool_ui_item(box, text, tool_cb_addr_try_popup(), 0)
-}
-
-fn tool_ui_item(box: u64, text: str, clicked: u64, data: u64) -> u64 needs { ToolsNative } {
-    let button = ToolsNative.gtk_button_new()
-    let row = ToolsNative.gtk_box_new(0, 16)
-    ToolsNative.gtk_box_append(row, tool_ui_caption(text))
-    ToolsNative.gtk_box_append(row, ToolsNative.tool_chevron())
-    ToolsNative.gtk_button_set_child(button, row)
-    ToolsNative.gtk_widget_add_css_class(button, c"item")
-    provide { std.mem.Arena } {
-        ToolsNative.tool_accessible_label(button, tool_cs(text))
-    }
-    let _ = ToolsNative.g_signal_connect_data(button, c"clicked", clicked, data, 0, 0)
-    ToolsNative.gtk_box_append(box, button)
-    button
-}
-
-fn tool_ui_card(box: u64, title: str) -> u64 needs { ToolsNative } {
-    provide { std.mem.Arena } {
-        let label = ToolsNative.gtk_label_new(ToolsNative.buds_text(tool_cs(title)))
-        let card = ToolsNative.gtk_box_new(1, 0)
-        ToolsNative.gtk_label_set_xalign(label, 0.0)
-        ToolsNative.gtk_widget_add_css_class(label, c"section")
-        ToolsNative.gtk_widget_add_css_class(card, c"panel")
-        ToolsNative.gtk_box_append(box, label)
-        ToolsNative.gtk_box_append(box, card)
-        card
-    }
-}
-
-// Firmware catalog
-fn tool_catalog_valid(text: str) -> bool {
-    let doc = std.json.Doc.parse(text) ?? std.json.Doc.new()
-    doc.root().is_array()
-}
-
-fn tool_gerror_message(error: u64) -> str needs { ToolsNative, std.Unsafe } {
-    if error == 0 { return "" }
-    let pointer = std.ffi.Ptr<u64>.from_raw(error).read_at(1)
-    tool_str_from_raw(pointer)
-}
-
-fn tool_fill_catalog(box: u64) needs { ToolsNative, std.Unsafe } {
-    let list = ToolsNative.g_object_get_data(box, c"catalog_list")
-    let cell = ToolsNative.g_object_get_data(box, c"catalog_install_cell")
-    let install = if cell != 0 { tool_read_u64(cell) } else { 0 }
-    let state = ToolsNative.g_object_get_data(box, c"catalog_state")
-    if list == 0 || state == 0 { return }
-    let child = ToolsNative.gtk_widget_get_first_child(list)
-    while child != 0 {
-        ToolsNative.gtk_list_box_remove(list, child)
-        child = ToolsNative.gtk_widget_get_first_child(list)
-    }
-    if install != 0 { ToolsNative.gtk_widget_set_sensitive(install, 0) }
-    let response_ptr = ToolsNative.g_object_get_data(box, c"catalog_data")
-    if response_ptr == 0 { return }
-    let response = tool_str_from_raw(response_ptr)
-    let doc = std.json.Doc.parse(response) ?? std.json.Doc.new()
-    let root = doc.root()
-    if !root.is_array() { return }
-    let model = tool_str_from_raw(ToolsNative.g_object_get_data(box, c"catalog_model"))
-    let current = tool_str_from_raw(ToolsNative.g_object_get_data(box, c"catalog_build"))
-    let count: i32 = 0
-    let limit = std.num.min(root.len(), 500)
-    for i in 0..limit {
-        let node_opt = root.at(i)
-        if node_opt is .Some(node) {
-            if !node.is_object() { continue }
-            let v_node = node.get("buildName")
-            let m_node = node.get("model")
-            let v = if v_node is .Some(x) { x.as_str() ?? "" } else { "" }
-            let m = if m_node is .Some(x) { x.as_str() ?? "" } else { "" }
-            if v.is_empty() || m != model { continue }
-            let date_code = ToolsNative.catalog_code(std.bytes.of_str(v), std.bytes.of_str(current), tool_pref_cstr(c"downgrade"))
-            if date_code < 0 { continue }
-            let label = if date_code > 0 {
-                let year = date_code / 100
-                let month = date_code % 100
-                let datetime = ToolsNative.g_date_time_new_utc(year, month, 1, 0, 0, 0.0)
-                let when = if datetime != 0 {
-                    let formatted = ToolsNative.g_date_time_format(datetime, c"%B %Y")
-                    ToolsNative.g_date_time_unref(datetime)
-                    match formatted {
-                        .Some(text) => {
-                            let s = text.to_str() ?? ""
-                            ToolsNative.g_free(text.as_ptr())
-                            s
-                        }
-                        .None => ""
-                    }
-                } else { "" }
-                let rev = v[11..12]
-                "${v}\n${when}, rev${rev} (${m})"
-            } else { v.clone() }
-            let row = ToolsNative.gtk_list_box_row_new()
-            let line = ToolsNative.gtk_box_new(0, 8)
-            ToolsNative.gtk_widget_add_css_class(line, c"line")
-            ToolsNative.gtk_box_append(line, tool_ui_caption(label))
-            let button = tool_ui_button(line, "Install", tool_cb_addr_install_row(), box)
-            ToolsNative.g_object_set_data_full(button, c"build", tool_dup(v), tool_cb_addr_free())
-            ToolsNative.g_object_set_data_full(row, c"build", tool_dup(v), tool_cb_addr_free())
-            ToolsNative.gtk_list_box_row_set_child(row, line)
-            ToolsNative.gtk_list_box_append(list, row)
-            count += 1
-        }
-    }
-    ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"No updates found"))
-    ToolsNative.gtk_widget_set_visible(state, if count == 0 { 1 } else { 0 })
-    ToolsNative.gtk_widget_set_visible(list, if count > 0 { 1 } else { 0 })
-}
-
-// Follows redirects, but never away from HTTPS.
-fn tool_curl_args(seconds: std.ffi.CStr, size: std.ffi.CStr, url: u64) -> u64 needs { ToolsNative, std.Unsafe } {
-    let args: Vec<u64> = [c"curl".as_ptr(), c"-q".as_ptr(), c"-fsSL".as_ptr(), c"--proto".as_ptr(), c"=https".as_ptr(),
-        c"--proto-redir".as_ptr(), c"=https".as_ptr(), c"--max-time".as_ptr(), seconds.as_ptr(),
-        c"--max-filesize".as_ptr(), size.as_ptr(), url, 0]
-    let argv = ToolsNative.g_malloc0(args.len() * 8)
-    for i in 0..args.len() { tool_write_ptr(argv, i, args[i]) }
-    argv
-}
-
-fn tool_note(state: u64, text: std.ffi.CStr) needs { ToolsNative } {
-    if state == 0 { return }
-    ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(text))
-    ToolsNative.gtk_widget_set_visible(state, 1)
-}
-
-// BUILD-XXXXXX, the names this program gives to its downloads.
-fn download_name(name: str) -> bool {
-    if name.len() < 12 || name.byte(name.len() - 7) != 45 { return false }
-    let build = name[0..name.len() - 7]
-    for i in name.len() - 6..name.len() {
-        let c = name.byte(i)
-        if !std.text.is_ascii_digit(c) && !std.text.is_ascii_upper(c) && !std.text.is_ascii_upper(c - (if c >= 97 { 32 } else { 0 })) { return false }
-    }
-    allowed_build(std.bytes.of_str(build), [], true)
-}
-
-test "only downloaded firmware is cleaned up" {
-    assert download_name("R177XXU0AYF1-a8Z0pQ")
-    assert !download_name("notes.txt") && !download_name("R177XXU0AYF1-a8Z0p.") && !download_name("r177xxu0ayf1-a8Z0pQ")
-}
-
-fn tool_clean_downloads(dir: str) needs { ToolsNative } {
-    let path = tool_dup(dir)
-    let list = ToolsNative.g_dir_open(path, 0, 0)
-    ToolsNative.g_free(path)
-    if list == 0 { return }
-    let old: Vec<str> = []
-    while ToolsNative.g_dir_read_name(list) is .Some(entry) {
-        let name = entry.to_str() ?? ""
-        if download_name(name) { old.push(name) }
-    }
-    ToolsNative.g_dir_close(list)
-    for name in old {
-        let file = tool_dup("${dir}/${name}")
-        let _ = ToolsNative.g_remove(file)
-        ToolsNative.g_free(file)
-    }
-}
-
-fn tool_download_impl(box: u64, build: str) needs { ToolsNative, std.Unsafe } {
-    let state = ToolsNative.g_object_get_data(box, c"catalog_state")
-    if state == 0 { return }
-    if tool_state_get(c"buds_tools_download") != 0 {
-        tool_note(state, c"Downloading …")
-        return
-    }
-    let url = "https://fw.timschneeberger.me/v3/firmware/download/${build}"
-    let cache = ToolsNative.g_get_user_cache_dir().to_str() ?? ""
-    let dir = "${cache}/galaxy-buds-blood"
-    let dir_ptr = tool_dup(dir)
-    if ToolsNative.g_mkdir_with_parents(dir_ptr, 448) != 0 {
-        ToolsNative.g_free(dir_ptr)
-        tool_note(state, c"The file could not be written.")
-        return
-    }
-    ToolsNative.g_free(dir_ptr)
-    tool_clean_downloads(dir)
-    let template = tool_dup("${dir}/${build}-XXXXXX")
-    let fd = ToolsNative.g_mkstemp(template)
-    if fd < 0 {
-        ToolsNative.g_free(template)
-        tool_note(state, c"The file could not be written.")
-        return
-    }
-    let launcher = ToolsNative.g_subprocess_launcher_new(0)
-    ToolsNative.g_subprocess_launcher_take_stdout_fd(launcher, fd)
-    let url_ptr = tool_dup(url)
-    let argv = tool_curl_args(c"120", c"67108864", url_ptr)
-    let process = ToolsNative.g_subprocess_launcher_spawnv(launcher, argv, 0)
-    ToolsNative.g_free(argv)
-    ToolsNative.g_free(url_ptr)
-    ToolsNative.g_object_unref(launcher)
-    if process == 0 {
-        ToolsNative.g_remove(template)
-        ToolsNative.g_free(template)
-        tool_note(state, c"curl is missing.")
-        return
-    }
-    tool_state_set(c"buds_tools_download", 1)
-    tool_note(state, c"Downloading …")
-    ToolsNative.g_object_set_data_full(process, c"file", template, tool_cb_addr_free())
-    ToolsNative.g_subprocess_wait_check_async(process, 0, tool_cb_addr_downloaded(), ToolsNative.g_object_ref(state))
-    ToolsNative.g_object_unref(process)
-}
-
-fn tool_downloaded_impl(source: u64, result: u64, state: u64) needs { ToolsNative, std.Unsafe } {
-    tool_state_set(c"buds_tools_download", 0)
-    let path = ToolsNative.g_object_get_data(source, c"file")
-    let error_cell = ToolsNative.g_malloc0(8)
-    let ok = ToolsNative.g_subprocess_wait_check_finish(source, result, error_cell)
-    let error = tool_read_u64(error_cell)
-    ToolsNative.g_free(error_cell)
-    if ok == 0 {
-        ToolsNative.g_remove(path)
-        if error != 0 { ToolsNative.g_error_free(error) }
-        tool_note(state, c"Download failed.")
-        ToolsNative.g_object_unref(state)
-        return
-    }
-    if error != 0 { ToolsNative.g_error_free(error) }
-    let prefix = ToolsNative.buds_text(c"Saved to").to_str() ?? ""
-    let path_text = tool_str_from_raw(path)
-    let message = "${prefix} ${path_text}"
-    provide { std.mem.Arena } {
-        ToolsNative.gtk_label_set_text(state, tool_cs(message))
-    }
-    // Do not open the installer after the user has left the page.
-    if ToolsNative.gtk_widget_get_root(state) != 0 { ToolsNative.tool_firmware_chosen(path) }
-    ToolsNative.g_object_unref(state)
-}
-
-@c_fn("buds_tools_cb_downloaded")
-pub fn cb_downloaded(source: u64, result: u64, data: u64) {
-    provide { ToolsNative, std.Unsafe } { tool_downloaded_impl(source, result, data) }
-}
-
-fn tool_catalog_loaded_impl(source: u64, result: u64, box: u64) needs { ToolsNative, std.Unsafe } {
-    let state = ToolsNative.g_object_get_data(box, c"catalog_state")
-    let out_cell = ToolsNative.g_malloc0(8)
-    let err_cell = ToolsNative.g_malloc0(8)
-    let error_cell = ToolsNative.g_malloc0(8)
-    let ok = ToolsNative.g_subprocess_communicate_utf8_finish(source, result, out_cell, err_cell, error_cell)
-    let out_ptr = tool_read_u64(out_cell)
-    let err_ptr = tool_read_u64(err_cell)
-    let error = tool_read_u64(error_cell)
-    ToolsNative.g_free(out_cell)
-    ToolsNative.g_free(err_cell)
-    ToolsNative.g_free(error_cell)
-    if err_ptr != 0 { ToolsNative.g_free(err_ptr) }
-    let successful = ToolsNative.g_subprocess_get_successful(source)
-    let message = ""
-    if error != 0 {
-        message = tool_gerror_message(error)
-        ToolsNative.g_error_free(error)
-    }
-    let accepted = false
-    if ok != 0 && successful != 0 && out_ptr != 0 {
-        let text = tool_str_from_raw(out_ptr)
-        if tool_catalog_valid(text) {
-            ToolsNative.g_object_set_data_full(box, c"catalog_data", out_ptr, tool_cb_addr_free())
-            accepted = true
-        }
-    }
-    if accepted {
-        tool_fill_catalog(box)
-    } else {
-        if out_ptr != 0 { ToolsNative.g_free(out_ptr) }
-        let fallback = if message.is_empty() {
-            ToolsNative.buds_text(c"Firmware catalog not reachable.").to_str() ?? ""
-        } else { message }
-        if state != 0 {
-            provide { std.mem.Arena } {
-                ToolsNative.gtk_label_set_text(state, tool_cs(fallback))
-            }
-        }
-    }
-    ToolsNative.g_object_unref(box)
-}
-
-@c_fn("buds_tools_cb_catalog_loaded")
-pub fn cb_catalog_loaded(source: u64, result: u64, data: u64) {
-    provide { ToolsNative, std.Unsafe } { tool_catalog_loaded_impl(source, result, data) }
-}
-
-fn tool_refresh_impl(button: u64, box: u64) needs { ToolsNative, std.Unsafe } {
-    let _ = button
-    let state = ToolsNative.g_object_get_data(box, c"catalog_state")
-    if state != 0 {
-        ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"Loading catalog …"))
-        ToolsNative.gtk_widget_set_visible(state, 1)
-    }
-    let model = tool_str_from_raw(ToolsNative.g_object_get_data(box, c"catalog_model"))
-    let url = "https://fw.timschneeberger.me/v3/firmware/${model}"
-    let url_ptr = tool_dup(url)
-    let argv = tool_curl_args(c"15", c"1048576", url_ptr)
-    let process = ToolsNative.g_subprocess_newv(argv, 20, 0)
-    ToolsNative.g_free(argv)
-    ToolsNative.g_free(url_ptr)
-    if process != 0 {
-        ToolsNative.g_subprocess_communicate_utf8_async(process, 0, 0, tool_cb_addr_catalog_loaded(), ToolsNative.g_object_ref(box))
-        ToolsNative.g_object_unref(process)
-    } else if state != 0 {
-        ToolsNative.gtk_label_set_text(state, ToolsNative.buds_text(c"curl is missing."))
-    }
-}
-
-@c_fn("buds_tools_cb_refresh")
-pub fn cb_refresh(button: u64, data: u64) {
-    provide { ToolsNative, std.Unsafe } { tool_refresh_impl(button, data) }
-}
-
-@c_fn("buds_tools_cb_install_row")
-pub fn cb_install_row(button: u64, data: u64) {
-    provide { ToolsNative, std.Unsafe } {
-        let build = tool_str_from_raw(ToolsNative.g_object_get_data(button, c"build"))
-        tool_download_impl(data, build)
-    }
-}
-
-@c_fn("buds_tools_cb_install_selected")
-pub fn cb_install_selected(button: u64, data: u64) {
-    let _ = button
-    provide { ToolsNative, std.Unsafe } {
-        let list = ToolsNative.g_object_get_data(data, c"catalog_list")
-        let row = ToolsNative.gtk_list_box_get_selected_row(list)
-        if row != 0 {
-            let build = tool_str_from_raw(ToolsNative.g_object_get_data(row, c"build"))
-            tool_download_impl(data, build)
-        }
-    }
-}
-
-@c_fn("buds_tools_cb_row_selected")
-pub fn cb_row_selected(list: u64, row: u64, data: u64) {
-    let _ = list
-    provide { ToolsNative, std.Unsafe } {
-        let cell = ToolsNative.g_object_get_data(data, c"catalog_install_cell")
-        if cell != 0 {
-            let install = tool_read_u64(cell)
-            if install != 0 {
-                ToolsNative.gtk_widget_set_sensitive(install, if row != 0 { 1 } else { 0 })
-            }
-        }
-    }
-}
-
-@c_fn("buds_tools_cb_sideload_chosen")
-pub fn cb_sideload_chosen(source: u64, result: u64, data: u64) needs { ToolsNative } {
-    let _ = data
-    let file = ToolsNative.gtk_file_dialog_open_finish(source, result, 0)
-    if file != 0 {
-        match ToolsNative.g_file_get_path(file) {
-            .Some(path) => {
-                ToolsNative.tool_firmware_chosen(path.as_ptr())
-                ToolsNative.g_free(path.as_ptr())
-            }
-            .None => ()
-        }
-        ToolsNative.g_object_unref(file)
-    }
-}
-
-@c_fn("buds_tools_cb_sideload")
-pub fn cb_sideload(button: u64, data: u64) needs { ToolsNative } {
-    let _ = button
-    let _ = data
-    let dialog = ToolsNative.gtk_file_dialog_new()
-    ToolsNative.gtk_file_dialog_open(dialog, ToolsNative.window(), 0, tool_cb_addr_sideload_chosen(), 0)
-    ToolsNative.g_object_unref(dialog)
-}
-
-@c_fn("buds_tools_cb_downgrade_changed")
-pub fn cb_downgrade_changed(obj: u64, spec: u64, data: u64) {
-    let _ = spec
-    provide { ToolsNative, std.Unsafe } {
-        let value = ToolsNative.gtk_switch_get_active(obj)
-        tool_pref_set_ptr(c"downgrade".as_ptr(), value)
-        tool_fill_catalog(data)
-    }
-}
-
-fn tool_firmware_open(arg: str) needs { ToolsNative, std.Unsafe } {
-    let at = arg.find("\t") ?? arg.len()
-    let model = arg[0..at]
-    let build = if at < arg.len() { arg[at + 1..arg.len()] } else { "" }
-    let box = tool_ui_pane("Firmware updates", 580, 480)
-    ToolsNative.g_object_set_data_full(box, c"catalog_model", tool_dup(model), tool_cb_addr_free())
-    ToolsNative.g_object_set_data_full(box, c"catalog_build", tool_dup(build), tool_cb_addr_free())
-    let row = ToolsNative.gtk_box_new(0, 8)
-    ToolsNative.gtk_box_append(box, row)
-    let install = tool_ui_button(row, "Install", tool_cb_addr_install_selected(), box)
-    let install_cell = ToolsNative.g_malloc0(8)
-    tool_write_ptr(install_cell, 0, install)
-    ToolsNative.g_object_add_weak_pointer(install, install_cell)
-    ToolsNative.g_object_set_data(box, c"catalog_install_cell", install_cell)
-    let _ = tool_ui_button(row, "Refresh", tool_cb_addr_refresh(), box)
-    let _ = tool_ui_button(row, "Open …", tool_cb_addr_sideload(), 0)
-    let card = ToolsNative.gtk_box_new(1, 0)
-    ToolsNative.gtk_widget_add_css_class(card, c"panel")
-    ToolsNative.gtk_box_append(box, card)
-    let list = ToolsNative.gtk_list_box_new()
-    ToolsNative.gtk_widget_set_visible(list, 0)
-    let _ = ToolsNative.g_signal_connect_data(list, c"row-selected", tool_cb_addr_row_selected(), box, 0, 0)
-    ToolsNative.gtk_box_append(card, list)
-    ToolsNative.g_object_set_data(box, c"catalog_list", list)
-    let state = tool_ui_note(card, "Loading catalog …")
-    ToolsNative.gtk_label_set_selectable(state, 1)
-    ToolsNative.g_object_set_data(box, c"catalog_state", state)
-    let card2 = ToolsNative.gtk_box_new(1, 0)
-    ToolsNative.gtk_widget_add_css_class(card2, c"panel")
-    ToolsNative.gtk_box_append(box, card2)
-    let widget = ToolsNative.gtk_switch_new()
-    ToolsNative.gtk_switch_set_active(widget, tool_pref_cstr(c"downgrade"))
-    ToolsNative.gtk_widget_set_valign(widget, 3)
-    let _ = ToolsNative.g_signal_connect_data(widget, c"notify::active", tool_cb_addr_downgrade_changed(), box, 0, 0)
-    let line = tool_ui_line(card2, "Allow firmware downgrading\nDisable version checks and show older firmwares in list (may cause unexpected issues; advanced users only)")
-    ToolsNative.gtk_box_append(line, widget)
-    ToolsNative.gtk_widget_set_sensitive(install, 0)
-    tool_refresh_impl(0, box)
-}
-
 // Exported dispatch and actions
-fn tool_tools_impl(code: i32, arg: [u8]) needs { ToolsNative, std.Unsafe } {
+fn tool_tools_impl(code: i32, arg: [u8]) needs { ToolsNative, Board, std.Unsafe } {
     let text = std.text.from_utf8_lossy(arg)
-    if code == 1 { ToolsNative.tool_keys_open() }
     if code == 2 {
         let _ = ToolsNative.g_app_info_launch_default_for_uri(c"https://smartthingsfind.samsung.com", 0, 0)
     }
-    if code == 3 {
-        provide { std.mem.Arena } { ToolsNative.tool_console_open(tool_cs(text).as_ptr()) }
-    }
-    if code == 4 {
-        provide { std.mem.Arena } { ToolsNative.tool_chart_open(tool_cs(text).as_ptr()) }
-    }
-    if code == 12 { ToolsNative.tool_pair_open() }
-    if code == 13 { ToolsNative.tool_hidden_open() }
-    if code == 5 { tool_firmware_open(text) }
-    if code == 14 {
-        provide { std.mem.Arena } { ToolsNative.tool_rename_open(tool_cs(text).as_ptr()) }
-    }
-    if code >= 20 && code < 25 { ToolsNative.tool_action_open(code - 20) }
+    if code == 3 { Board.show(IN_WINDOW, code, text) }
+    if code == 12 || (code >= 20 && code < 25) { Board.show(IN_SHEET, code, text) }
     if code == 6 {
         let value = tool_dup(text)
         tool_pref_set_text_raw(c"Desktop".as_ptr(), c"preferred".as_ptr(), value)
         ToolsNative.g_free(value)
     }
     if code == 9 && tool_pref_cstr(c"resume") != 0 {
-        tool_media_impl("Play")
+        ToolsNative.media(c"Play")
     }
     if code == 10 && tool_pref_cstr(c"pause") != 0 {
-        tool_media_impl("Pause")
+        ToolsNative.media(c"Pause")
     }
     if code == 11 { ToolsNative.tool_popup_show() }
     if code == 15 || (code == 7 && tool_pref_cstr(c"multi") != 0) {
@@ -1367,12 +293,6 @@ fn tool_monitor_impl(outgoing: i32, id: i32, data: [u8]) needs { ToolsNative } {
     ToolsNative.tool_console_packet(outgoing, id, data)
 }
 
-fn tool_notify_dbus_impl(title: std.ffi.CStr, text: [u8]) needs { ToolsNative, std.Unsafe } {
-    let summary = title.to_str() ?? ""
-    let body = std.text.from_utf8_lossy(text)
-    tool_dbus_notify(summary, body)
-}
-
 // Exports matching the existing C ABI
 @export("buds_abi_pref")
 pub fn abi_pref(key: std.ffi.CStr) -> i32 needs { ToolsNative } {
@@ -1397,64 +317,7 @@ pub fn abi_pref_set_text(group: std.ffi.CStr, key: std.ffi.CStr, value: std.ffi.
     tool_pref_set_text_raw(group.as_ptr(), key.as_ptr(), value.as_ptr())
 }
 
-@export("buds_abi_ui_pane")
-pub fn abi_ui_pane(title: std.ffi.CStr, width: i32, height: i32) -> u64 needs { ToolsNative } {
-    let text = title.to_str() ?? ""
-    tool_ui_pane(text, width, height)
-}
-
-@export("buds_abi_ui_caption")
-pub fn abi_ui_caption(text: std.ffi.CStr) -> u64 needs { ToolsNative } {
-    tool_ui_caption(text.to_str() ?? "")
-}
-
-@export("buds_abi_ui_hint")
-pub fn abi_ui_hint(box: u64, title: std.ffi.CStr, text: std.ffi.CStr) -> u64 needs { ToolsNative } {
-    tool_ui_hint(box, title.to_str() ?? "", text.to_str() ?? "")
-}
-
-@export("buds_abi_ui_line")
-pub fn abi_ui_line(box: u64, text: std.ffi.CStr) -> u64 needs { ToolsNative } {
-    tool_ui_line(box, text.to_str() ?? "")
-}
-
-@export("buds_abi_ui_note")
-pub fn abi_ui_note(box: u64, text: std.ffi.CStr) -> u64 needs { ToolsNative } {
-    tool_ui_note(box, text.to_str() ?? "")
-}
-
-@export("buds_abi_ui_button")
-pub fn abi_ui_button(row: u64, label: std.ffi.CStr, clicked: u64, data: u64) -> u64 needs { ToolsNative } {
-    tool_ui_button(row, label.to_str() ?? "", clicked, data)
-}
-
-@export("buds_abi_ui_choices")
-pub fn abi_ui_choices(items: u64) -> u64 {
-    provide { ToolsNative, std.Unsafe } {
-        let list = tool_read_strv(items)
-        tool_choices(list)
-    }
-}
-
-@export("buds_abi_ui_selector")
-pub fn abi_ui_selector(row: u64, key: std.ffi.CStr, items: u64) -> u64 {
-    provide { ToolsNative, std.Unsafe } {
-        let list: Option<Vec<str>> = if items != 0 { .Some(tool_read_strv(items)) } else { .None }
-        tool_selector_impl(row, key.as_ptr(), list)
-    }
-}
-
-@export("buds_abi_ui_card")
-pub fn abi_ui_card(box: u64, title: std.ffi.CStr) -> u64 needs { ToolsNative } {
-    tool_ui_card(box, title.to_str() ?? "")
-}
-
-@export("buds_abi_ui_item")
-pub fn abi_ui_item(box: u64, text: std.ffi.CStr, clicked: u64, data: u64) -> u64 needs { ToolsNative } {
-    tool_ui_item(box, text.to_str() ?? "", clicked, data)
-}
-
-@export("buds_abi_tools_init")
+@export("buds_tools_init")
 pub fn abi_tools_init() needs { ToolsNative } {
     let file = ToolsNative.g_key_file_new()
     let base = ToolsNative.g_get_user_config_dir().to_str() ?? ""
@@ -1470,42 +333,13 @@ pub fn abi_tools_init() needs { ToolsNative } {
         let _ = ToolsNative.g_key_file_load_from_file(file, path.as_ptr(), 0, 0)
     }
     ToolsNative.defaults()
-    let provider = ToolsNative.gtk_css_provider_new()
-    tool_state_set(c"buds_tools_style", provider)
-    ToolsNative.gtk_style_context_add_provider_for_display(tool_display(), provider, 601)
-    tool_refresh_style()
-    tool_watch_scheme()
+    ToolsNative.watch_scheme()
 }
 
-@export("buds_abi_tools_close_to_tray")
+@export("buds_close_to_tray")
 pub fn abi_tools_close_to_tray() -> i32 needs { ToolsNative } {
     if tool_prefs() == 0 { return 0 }
     tool_pref_cstr(c"closetray")
-}
-
-@export("buds_abi_notify")
-pub fn abi_notify(title: std.ffi.CStr, text: [u8]) {
-    provide { ToolsNative, std.Unsafe } { tool_notify_dbus_impl(title, text) }
-}
-
-@export("buds_hint")
-pub fn export_hint(parent: u64, title: [u8], text: [u8]) needs { ToolsNative } {
-    let _ = tool_ui_hint(parent, std.text.from_utf8_lossy(title), std.text.from_utf8_lossy(text))
-}
-
-@export("buds_system_dark")
-pub fn export_system_dark() -> i32 {
-    provide { ToolsNative, std.Unsafe } { tool_system_dark_impl() }
-}
-
-@export("buds_style")
-pub fn export_style(text: [u8]) needs { ToolsNative } {
-    let provider = tool_style_provider()
-    if provider == 0 { return }
-    provide { std.mem.Arena } {
-        let css = std.ffi.CStr.from_bytes(text) ?? c""
-        ToolsNative.gtk_css_provider_load_from_string(provider, css)
-    }
 }
 
 @export("buds_has_setting")
@@ -1572,7 +406,56 @@ pub fn export_monitor(outgoing: i32, id: i32, data: [u8]) needs { ToolsNative } 
 
 @export("buds_tools")
 pub fn export_tools(code: i32, arg: [u8]) {
-    provide { ToolsNative, std.Unsafe } { tool_tools_impl(code, arg) }
+    provide { ToolsNative, Board, std.Unsafe } { tool_tools_impl(code, arg) }
+}
+
+// A tool appears on screen (1) or is gone (0).
+@export("buds_tool_visit")
+pub fn export_tool_visit(code: i32, arg: [u8], open: i32) {
+    provide { Board, Callbacks, ChartNative, ConsoleNative, DevicesBuds, KeysHost, ToolsNative, UpdatesCb, std.Unsafe } {
+        let text = std.text.from_utf8_lossy(arg)
+        let on = open != 0
+        if code == 1 { keys_visit(on) }
+        if code == 3 { console_visit(on, text) }
+        if code == 4 { chart_visit(on, text) }
+        if code == 5 { updates_visit(on, text) }
+        if code == 13 { hidden_visit(on) }
+        if code >= 20 && code < 25 { keys_visit(on) }
+    }
+}
+
+@export("buds_tool_draw")
+pub fn export_tool_draw(code: i32, page: u64) {
+    provide { Board, Callbacks, ChartNative, ConsoleNative, DevicesBuds, KeysHost, ToolsNative, UpdatesCb, std.Unsafe } {
+        if code == 1 { keys_draw(page) }
+        if code == 3 { console_draw(page) }
+        if code == 4 { chart_draw(page) }
+        if code == 5 { updates_draw(page) }
+        if code == 12 { devices_draw(page) }
+        if code == 13 { hidden_draw(page) }
+        if code >= 20 && code < 25 { action_draw(page, code - 20) }
+    }
+}
+
+@export("buds_tool_event")
+pub fn export_tool_event(command: [u8], value: i32, text: [u8]) {
+    provide { Board, Callbacks, ChartNative, ConsoleNative, DevicesBuds, KeysHost, ToolsNative, UpdatesCb, std.Unsafe } {
+        let name = std.text.from_utf8_lossy(command)
+        let at = name.find("-") ?? name.len()
+        if at == name.len() { return }
+        let rest = name[at + 1..name.len()].clone()
+        let words = std.text.from_utf8_lossy(text)
+        match name[0..at] {
+            "keys" => keys_event(rest, value, words),
+            "action" => picker_event(rest, value, words),
+            "console" => console_event(rest, value, words),
+            "hidden" => hidden_event(rest, value, words),
+            "chart" => chart_event(rest, value, words),
+            "updates" => updates_event(rest, value, words),
+            "devices" => devices_event(rest, value),
+            _ => ()
+        }
+    }
 }
 
 @export("buds_keep")
@@ -1607,7 +490,74 @@ pub fn export_kept(key: [u8], mut out: [u8]) -> i32 needs { ToolsNative } {
     }
 }
 
-@c_fn("buds_tools_cb_free")
-pub fn cb_free(data: u64) needs { ToolsNative } {
-    ToolsNative.g_free(data)
+// The pkg/ui window stores preferences itself and reports the change here.
+@export("buds_pref_applied")
+pub fn export_pref_applied() needs { ToolsNative } {
+    ToolsNative.tool_spatial_apply()
+    ToolsNative.tool_compat_enable()
+}
+
+// The own accent colour as #rrggbb. The length is negative if it needs dark text.
+@export("buds_accent_text")
+pub fn export_accent_text(mut out: [u8]) -> i32 needs { ToolsNative } {
+    let .Some(own) = tool_pref_text(c"Desktop", c"accentcolor") else { return 0 }
+    let color = color_text(own.to_str() ?? "")
+    ToolsNative.g_free(own.as_ptr())
+    let bytes = std.bytes.of_str(color)
+    if bytes.is_empty() || out.len() < 7 { return 0 }
+    for i in 0..7 { out[i] = bytes[i] }
+    let light: u64 = 0
+    let weights: [u64; 3] = [299, 587, 114]
+    for i in 0..3 { light += weights[i] * (std.num.parse_u64_radix(color[1 + i * 2..3 + i * 2], 16) ?? 0) }
+    if light > 140250 { -7 } else { 7 }
+}
+
+// #rrggbb, or rgb(1,2,3) as older versions stored it. Anything else gives "".
+fn color_text(text: str) -> str {
+    let low = std.text.ascii_lower_str(text.trim())
+    if low.len() == 7 && low.byte(0) == 35 {
+        for i in 1..7 {
+            let c = low.byte(i)
+            if !std.text.is_ascii_digit(c) && !(c >= 97 && c <= 102) { return "" }
+        }
+        return low
+    }
+    let start = low.find("(") ?? low.len()
+    let end = low.find(")") ?? low.len()
+    if !low.starts_with("rgb") || end >= low.len() || start >= end { return "" }
+    let inner = low[start + 1..end].clone()
+    let parts = inner.split(",")
+    if parts.len() < 3 { return "" }
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for i in 0..3 {
+        let level = std.num.parse_u64(parts[i].trim()) ?? 256
+        if level > 255 { return "" }
+        out.push(digits[level >> 4..(level >> 4) + 1])
+        out.push(digits[level & 15..(level & 15) + 1])
+    }
+    out
+}
+
+test "accent colours of older versions are still read" {
+    assert color_text("rgb(255,0,16)") == "#ff0010" && color_text(" #AABBcc ") == "#aabbcc"
+    assert color_text("rgb(256,0,0)").is_empty() && color_text("red").is_empty() && color_text("#12345").is_empty()
+}
+
+@export("buds_accent_set")
+pub fn export_accent_set(value: [u8]) needs { ToolsNative } {
+    provide { std.mem.Arena } {
+        let text = std.ffi.CStr.from_bytes(value) ?? c""
+        tool_pref_set_text_raw(c"Desktop".as_ptr(), c"accentcolor".as_ptr(), text.as_ptr())
+    }
+}
+
+@export("buds_language_names")
+pub fn export_language_names(mut out: [u8]) -> i32 {
+    provide { ToolsNative, std.Unsafe } {
+        let bytes = std.bytes.of_str(std.text.join(tool_read_strv(ToolsNative.tool_languages()), "\n"))
+        let count = std.num.min(bytes.len(), out.len())
+        for i in 0..count { out[i] = bytes[i] }
+        count.to_i32()
+    }
 }

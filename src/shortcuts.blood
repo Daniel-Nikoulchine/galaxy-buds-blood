@@ -7,14 +7,12 @@ fn valid_combo(text: [u8]) -> bool {
     !text.is_empty()
 }
 
-@export("buds_valid_combo")
 pub fn check_combo(text: [u8]) -> i32 { if valid_combo(text) { 1 } else { 0 } }
 
 fn modifier(name: str) -> i32 {
     match name { "SUPER" => 64, "SHIFT" => 1, "CTRL" => 4, "ALT" => 8, _ => 0 }
 }
 
-@export("buds_modifier_mask")
 pub fn modifier_mask(combo: [u8]) -> i32 {
     let parts = std.text.from_utf8_lossy(combo).split(" + ")
     let mask: i32 = 0
@@ -61,7 +59,6 @@ fn key_command(combo: str, x11: bool) -> str {
     "wtype\n${std.text.join(args, "\n")}"
 }
 
-@export("buds_shortcut")
 pub fn shortcut_text(combo: [u8], backend: i32, mut out: [u8]) -> i32 {
     if !valid_combo(combo) { return 0 }
     let text = std.text.from_utf8_lossy(combo)
@@ -75,4 +72,7 @@ test "shortcut grammar and platform-specific modifiers" {
     assert key_command("CTRL + F12", true) == "xdotool\nkey\nCTRL+F12"
     assert key_command("SHIFT", false).is_empty()
     assert !valid_combo([65,10,66])
+    assert modifier_mask("SUPER + SHIFT + N") == 65 && modifier_mask("CTRL + ALT + F9") == 12
+    // A modifier name in the place of the key does not count.
+    assert modifier_mask("SHIFT + ALT") == 1
 }

@@ -8,7 +8,7 @@ cat > "$dir/src/main.blood" <<'BLOOD'
 namespace buds
 
 pub fn main() {
-    provide { std.sys.SystemProcess } {
+    provide { std.sys.SystemProcess, PipeWire } {
         assert route_audio("").is_empty()
         let routes = route_audio("11:22:33:44:55:66")
         assert routes.len() == 2
@@ -21,12 +21,18 @@ pub fn main() {
     }
 }
 BLOOD
+# Force the fallback, keeping the rollback test isolated from the host graph.
+echo 'int buds_route_link(unsigned a, unsigned b, int d) { return -1; }' > "$dir/stub.c"
 cat > "$dir/package.blood" <<'BLOOD'
 Package {
     name: "buds"
-    version: "0.6.1"
+    version: "0.7.0"
     entry: "buds.main"
     caps: [.Process]
+    ffi: .Some { value: Ffi {
+        symbols: ["buds_route_link"]
+        linux: Link { c_sources: ["stub.c"], c_flags: [], libs: [] }
+    } }
 }
 BLOOD
 (cd "$dir" && blood build --dev -o test)
