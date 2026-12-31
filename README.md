@@ -20,6 +20,32 @@ The app needs a Vulkan driver, Cairo, Fontconfig, FreeType, HarfBuzz, libxkbcomm
 
 See [Linux packages](packaging/README.md) for Arch Linux, AppImage and Flatpak installation, build instructions and sandbox limitations. Local builds may be newer than the published release.
 
+## Compared with the original
+
+Galaxy Buds Blood 0.7.0 starts faster and uses less RAM, CPU time and disk space than GalaxyBudsClient 6.0.0 in every measurement below.
+
+![Bar chart of speed, RAM, CPU load and size for both programs](docs/comparison.svg)
+
+| | GalaxyBudsClient 6.0.0 | Galaxy Buds Blood 0.7.0 | Difference |
+|---|---:|---:|---:|
+| **Speed** | | | |
+| Launch until the window shows content (not connected) | 1.79 s | 0.04 s | 98% less time (43× faster) |
+| Launch until the battery level is available | 1.81 s | 0.25 s | 86% less time (7× faster) |
+| **RAM** (PSS) | | | |
+| Window open | 259 MB | 22 MB | 91% less (12× less) |
+| In the background | 212 MB | 3.7 MB | 98% less (58× less) |
+| Graphics memory, window open | 73 MB | 25 MB | 66% less (3× less) |
+| **CPU load** (share of one core) | | | |
+| Window open | 0.77% | 0.004% | 99.4% less (about 180× less) |
+| In the background | 0.49% | 0.002% | 99.6% less (over 200× less) |
+| Wakeups per second, window open | 178 | 4 | 98% fewer (42× fewer) |
+| Wakeups per second, in the background | 127 | 0.2 | 99.8% fewer (over 600× fewer) |
+| **Size** | | | |
+| Installed program | 173 MB | 8.7 MB | 95% smaller (20× smaller) |
+| With files unpacked at first start | 334 MB | 8.7 MB | 97% smaller (38× smaller) |
+
+Measured while connected to Galaxy Buds2, except where noted, on December 31, 2026 on one CachyOS x86-64 PC with an AMD GPU, using fresh profiles in a private gamescope session. Values are medians of three runs with a window and two in the background, or five for the time until the window shows content. Files were already in the disk cache. CPU load and wakeups cover 15 seconds, starting 20 seconds after launch. Response to controls and battery drain of the earbuds were not compared. The original also runs on Windows, macOS and Android.
+
 ## Build and test
 
 Use `make dev` for a local `buds-dev` binary and `make -j4 check` for parallel checks.
