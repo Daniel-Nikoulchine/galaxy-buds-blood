@@ -40,7 +40,19 @@ Bluetooth and BlueZ access allow device control. Network access supports the fir
 
 ## Build and verify
 
-Install the native build dependencies in the [main README](../README.md). For packaging, install Arch's base-devel, cargo, clang, curl, git, flatpak, appstream, desktop-file-utils and the dependencies for `make desktop-test`. Ensure GNOME Platform 51 is available from Flathub. The bundle scripts use pacman for library ownership and license records.
+The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.28 and Clang 23 with matching LLD on CachyOS x86-64. Install Python 3 with Pillow (WebP support), Git, curl, Rust 1.87 or newer with Cargo, libclang, pkg-config and development headers for the libraries listed in the [main README](../README.md#quick-start). Make generates a local Blood manifest under `.build/blood/` from pkg-config. The first build downloads the `pkg/ui` sources of Blood 0.0.28 and checksum-verified wgpu-native 29.0.1.1 sources, then compiles wgpu-native once. This local build reserves graphics memory in small blocks, which lowers use from about 205 to 29 MB on the test machine, and contains only Vulkan. Use `make BLOOD_SOURCE=PATH` for an existing Blood checkout and `WGPU_SOURCES=DIR` for a directory with the two archives named in `tools/pkgui.sh`. Set `LUA=lua5.5` if your distribution uses that module name. The tests also need the OpenSSL CLI and dbus-run-session.
+
+```sh
+make dev           # Local buds-dev binary
+make -j4 check     # Parallel checks
+make desktop-test  # Requires Xvfb, libX11, Python, PyGObject and dbus-run-session
+make archive-test  # Compare both binary archives to the local installation
+make package-xz    # Additional xz archive
+make clean         # Remove build output, dist/ and the release archive, keep downloads
+make distclean     # Also remove the build cache
+```
+
+For packaging, install Arch's base-devel, cargo, clang, curl, git, flatpak, appstream, desktop-file-utils and the dependencies for `make desktop-test`. Ensure GNOME Platform 51 is available from Flathub. The bundle scripts use pacman for library ownership and license records.
 
 ```sh
 make aur          # Both Arch packages and their PKGBUILD and .SRCINFO files

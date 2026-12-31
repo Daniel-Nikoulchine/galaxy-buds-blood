@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 468" role="img" aria-label="Speed, RAM, CPU load and size of GalaxyBudsClient 6.0.0 and Galaxy Buds Blood 0.7.0. All values are in the table below.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 468" role="img" aria-label="Speed, RAM, CPU load and size of GalaxyBudsClient 6.0.0 and Galaxy Buds Blood 0.7.0.">
 <style>text{font:13px system-ui,sans-serif;fill:#191919}.h{font-weight:600;font-size:15px}.m{fill:#666}.a{fill:#257de0}.b{fill:#f47230}@media(prefers-color-scheme:dark){text{fill:#efefef}.m{fill:#9c9c9c}.a{fill:#338ced}.b{fill:#e76624}}</style>
 <rect class="b" x="4" y="6" width="10" height="10" rx="3"/><text x="21" y="16">GalaxyBudsClient 6.0.0</text><rect class="a" x="184" y="6" width="10" height="10" rx="3"/><text x="201" y="16">Galaxy Buds Blood 0.7.0</text><text class="m" x="372" y="16">Shorter is better, each pair has its own scale</text>
 <text class="h" x="4" y="54">Speed</text>

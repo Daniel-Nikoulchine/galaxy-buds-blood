@@ -1,8 +1,8 @@
 # Galaxy Buds Blood
 
-Galaxy Buds Blood is an unofficial Linux-only rewrite of [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) in [Blood](https://github.com/anomalyco/blood). The desktop app and command-line tool run without .NET. The interface uses Blood's own `pkg/ui` toolkit.
+An unofficial Linux rewrite of [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) in [Blood](https://github.com/anomalyco/blood), with a desktop app and a command-line tool. It runs without .NET.
 
-Check battery history, adjust noise cancellation and EQ, or change what a tap does. You can automate controls with keyboard shortcuts, D-Bus or Lua. Some models support head tracking and 360° audio through PipeWire.
+Check battery history, adjust noise cancellation and EQ, or change what a tap does. Automate controls with keyboard shortcuts, D-Bus or Lua. Some models support head tracking and 360° audio through PipeWire.
 
 ## Quick start
 
@@ -14,62 +14,34 @@ Download and extract the [Linux x86-64 release](https://github.com/Daniel-Nikoul
 ./buds --help    # List CLI commands
 ```
 
-Open the case and pair your Buds in Linux Bluetooth settings. In the app, select your Buds under **Paired devices**. If the connection fails, close other Buds apps and try again. Your desktop controls audio output.
+Pair your Buds in Linux Bluetooth settings, then select them in the app under **Paired devices**. If the connection fails, close other Buds apps and try again.
 
-The app needs a Vulkan driver, Cairo, Fontconfig, FreeType, HarfBuzz, libxkbcommon, libwayland, libxcb, GLib, JSON-GLib, Lua 5.5, libpipewire, libwebp, libbluetooth, and OpenSSL 3 or newer (libcrypto). Lua, libpipewire and OpenSSL are loaded when they are first used. Keep `lib/libwgpu_native.so` next to the program. Start the BlueZ service to connect to your Buds. File dialogs come from the desktop portal; without one the app asks for a path.
+For Arch Linux, AppImage and Flatpak, see [Linux packages](packaging/README.md).
 
-See [Linux packages](packaging/README.md) for Arch Linux, AppImage and Flatpak installation, build instructions and sandbox limitations. Local builds may be newer than the published release.
+**Requirements:** BlueZ, a Vulkan driver, Cairo, Fontconfig, FreeType, HarfBuzz, libxkbcommon, libwayland, libxcb, GLib, JSON-GLib, Lua 5.5, libpipewire, libwebp, libbluetooth and OpenSSL 3 or newer. Keep `lib/libwgpu_native.so` next to the program.
 
 ## Compared with the original
 
-Galaxy Buds Blood 0.7.0 starts faster and uses less RAM, CPU time and disk space than GalaxyBudsClient 6.0.0 in every measurement below.
+![Bar chart comparing GalaxyBudsClient 6.0.0 with Galaxy Buds Blood 0.7.0. Window content: 1.79 s and 0.04 s. Battery level: 1.81 s and 0.25 s. RAM with window open: 259 MB and 22 MB, in the background: 212 MB and 3.7 MB. CPU load with window open: 0.77% and 0.004%, in the background: 0.49% and 0.002%. Installed size: 173 MB and 8.7 MB, with unpacked files: 334 MB and 8.7 MB.](docs/comparison.svg)
 
-![Bar chart of speed, RAM, CPU load and size for both programs](docs/comparison.svg)
+Medians of two to five runs on one CachyOS PC with an AMD GPU and files already in the disk cache, December 31, 2026. Connected to Galaxy Buds2, except for the time until the window shows content. RAM is PSS. The original also runs on Windows, macOS and Android.
 
-| | GalaxyBudsClient 6.0.0 | Galaxy Buds Blood 0.7.0 | Difference |
-|---|---:|---:|---:|
-| **Speed** | | | |
-| Launch until the window shows content (not connected) | 1.79 s | 0.04 s | 98% less time (43× faster) |
-| Launch until the battery level is available | 1.81 s | 0.25 s | 86% less time (7× faster) |
-| **RAM** (PSS) | | | |
-| Window open | 259 MB | 22 MB | 91% less (12× less) |
-| In the background | 212 MB | 3.7 MB | 98% less (58× less) |
-| Graphics memory, window open | 73 MB | 25 MB | 66% less (3× less) |
-| **CPU load** (share of one core) | | | |
-| Window open | 0.77% | 0.004% | 99.4% less (about 180× less) |
-| In the background | 0.49% | 0.002% | 99.6% less (over 200× less) |
-| Wakeups per second, window open | 178 | 4 | 98% fewer (42× fewer) |
-| Wakeups per second, in the background | 127 | 0.2 | 99.8% fewer (over 600× fewer) |
-| **Size** | | | |
-| Installed program | 173 MB | 8.7 MB | 95% smaller (20× smaller) |
-| With files unpacked at first start | 334 MB | 8.7 MB | 97% smaller (38× smaller) |
-
-Measured while connected to Galaxy Buds2, except where noted, on December 31, 2026 on one CachyOS x86-64 PC with an AMD GPU, using fresh profiles in a private gamescope session. Values are medians of three runs with a window and two in the background, or five for the time until the window shows content. Files were already in the disk cache. CPU load and wakeups cover 15 seconds, starting 20 seconds after launch. Response to controls and battery drain of the earbuds were not compared. The original also runs on Windows, macOS and Android.
-
-## Build and test
-
-Use `make dev` for a local `buds-dev` binary and `make -j4 check` for parallel checks.
-`make clean` preserves downloaded dependencies. `make distclean` also removes the build cache.
-`make package-xz` produces an xz archive alongside the gzip format supported by the release tools.
-
-The build uses a C23 compiler with `#embed` support. The tested setup runs Blood 0.0.28 and Clang 23 with matching LLD on CachyOS x86-64. Install Python 3 with Pillow (WebP support), Git, curl, Rust 1.87 or newer with Cargo, libclang, pkg-config and development headers for the libraries above. Make generates a local Blood manifest under `.build/blood/` from pkg-config. The first build downloads the `pkg/ui` sources of Blood 0.0.28 and checksum-verified wgpu-native 29.0.1.1 sources, then compiles wgpu-native once. This local build reserves graphics memory in small blocks, which lowers use from about 205 to 29 MB on the test machine, and contains only Vulkan. Use `make BLOOD_SOURCE=PATH` for an existing Blood checkout and `WGPU_SOURCES=DIR` for a directory with the two archives named in `tools/pkgui.sh`. Set `LUA=lua5.5` if your distribution uses that module name. The tests also need the OpenSSL CLI and dbus-run-session.
+## Build from source
 
 ```sh
 make
 make check
-make desktop-test  # Requires Xvfb, libX11, Python, PyGObject and dbus-run-session
-make install       # Optional, installs under ~/.local
-make uninstall     # Remove installed files and keep user data
-make archive-test  # Compare both binary archives to the local installation
-make package-test  # Build and test all formats on Arch with packaging dependencies
-make clean         # Remove local build output, dist/ and the release archive
+make install    # Optional, installs under ~/.local
+make uninstall  # Keeps user data
 ```
+
+See [build requirements and other targets](packaging/README.md#build-and-verify).
 
 ## Automation
 
 ### Lua scripts
 
-Try the included [example](packaging/example.lua) with `./buds --script packaging/example.lua --demo`. To load a script whenever the desktop app starts, save it as a `.lua` file in `$XDG_CONFIG_HOME/galaxy-buds-blood/scripts/` (default `~/.config/galaxy-buds-blood/scripts/`) and restart the app. Up to 16 scripts can run. Remove the file and restart to disable it.
+Try the [example](packaging/example.lua) with `./buds --script packaging/example.lua --demo`. The desktop app loads up to 16 `.lua` files from `~/.config/galaxy-buds-blood/scripts/` at startup. Only load scripts you trust.
 
 ```lua
 function on_status(s)
@@ -78,13 +50,13 @@ function on_status(s)
 end
 ```
 
-- `on_status(s)` receives changed status fields such as `model`, `left`, `right`, `cradle`, `noise` and `equalizer`. Missing values are nil.
-- `on_raw(direction, bytes)` receives binary chunks. `on_packet(direction, id, payload)` receives decoded packets. Direction is `"in"` or `"out"`. Only load trusted scripts because device data can be private.
-- `command(name)` queues one action for the desktop app. It returns false when another command is pending. Unknown names raise an error. Use `off`, `anc`, `ambient`, `adaptive`, `ambient-up`, `ambient-down`, `normal`, `bass`, `soft`, `dynamic`, `clear`, `treble`, `noise`, `eq`, `touch`, `edge`, `conversation` or `find`. Remove both earbuds before using `find`.
+- `on_status(s)` receives changed fields such as `model`, `left`, `right`, `cradle`, `noise` and `equalizer`. Missing values are nil.
+- `on_raw(direction, bytes)` and `on_packet(direction, id, payload)` receive device data. Direction is `"in"` or `"out"`.
+- `command(name)` queues one action and returns false while another is pending. Names: `off`, `anc`, `ambient`, `adaptive`, `ambient-up`, `ambient-down`, `normal`, `bass`, `soft`, `dynamic`, `clear`, `treble`, `noise`, `eq`, `touch`, `edge`, `conversation`, `find`.
 
 ### D-Bus
 
-Start the desktop app first. Run these commands in another terminal in the same login session. After installation, replace `packaging/buds-control` with `buds-control`.
+With the desktop app running (after installation, use `buds-control` without the path):
 
 ```sh
 packaging/buds-control status
@@ -92,33 +64,33 @@ packaging/buds-control noise
 packaging/buds-control monitor
 ```
 
-The session bus service and interface are both `io.github.blood.GalaxyBuds`. The object path is `/StatusNotifierItem`. `Status()` returns a JSON string, `Action(string)` requests an action and `Changed(string)` signals updated JSON. Check status after sending a request to confirm the change.
-
-```sh
-gdbus call --session --dest io.github.blood.GalaxyBuds \
-  --object-path /StatusNotifierItem --method io.github.blood.GalaxyBuds.Action eq
-```
+The service and interface are `io.github.blood.GalaxyBuds`, the object path is `/StatusNotifierItem`. `Status()` returns JSON, `Action(string)` requests an action and `Changed(string)` signals updated JSON.
 
 ### Keyboard shortcuts
 
-Open **Advanced settings → Keyboard hotkeys**, choose an action, enter a combination such as `SUPER + SHIFT + N` and apply it. Keep the app running. Approve the desktop portal prompt if shown. If your desktop lacks global shortcut support, bind `buds-control noise` in your desktop settings. Hyprland users can also use [the configuration example](packaging/hyprland.conf) or [the Lua example](packaging/hyprland.lua). Avoid assigning the same combination twice.
+Set them under **Advanced settings → Keyboard hotkeys** and keep the app running. If your desktop lacks global shortcut support, bind `buds-control noise` in its settings. For Hyprland, see the [configuration](packaging/hyprland.conf) and [Lua](packaging/hyprland.lua) examples.
 
 ## Firmware
 
 **Flashing is experimental and untested on hardware.** An incompatible image or interrupted update can permanently disable the earbuds. Keep both earbuds out of your ears, connected and charged to at least 50%.
 
-Both the desktop app and CLI require a detached Ed25519 signature from a signer you trust. No Samsung key or signatures are bundled. Verification establishes that the configured signer approved the exact file. It cannot establish Samsung provenance on its own. Unsigned catalog downloads are blocked too.
+Installation requires a detached Ed25519 signature from a signer you trust. No Samsung key or signatures are bundled, and unsigned catalog downloads are blocked. A valid signature shows that your signer approved the file, not that it comes from Samsung.
 
-1. Obtain the signer's public key through an independently trusted channel. Save it as `trusted.pem` in `$XDG_CONFIG_HOME/galaxy-buds-blood/firmware/` (default `~/.config/galaxy-buds-blood/firmware/`).
-2. Run `sha256sum firmware.bin`. Save the signer's raw 64-byte Ed25519 signature over the entire file as `<lowercase-sha256>.sig` in the same directory as the key. The digest only identifies the signature file.
-3. Run `./buds --firmware firmware.bin` to check the file offline. A missing or invalid signature blocks installation. The app verifies the bytes again before flashing. If the signer cannot supply a trusted key and signature, use the manufacturer's updater.
+1. Get the signer's public key through a trusted channel. Save it as `~/.config/galaxy-buds-blood/firmware/trusted.pem`.
+2. Run `sha256sum firmware.bin`. Save the signer's raw 64-byte signature of the whole file as `<lowercase-sha256>.sig` in the same directory.
+3. Run `./buds --firmware firmware.bin` to check the file offline.
+
+Without a trusted key and signature, use the manufacturer's updater.
 
 ## Limitations and safety
-- The windows are not visible to screen readers and does not support input methods for text on Wayland, because `pkg/ui` 0.0.28 lacks both on Linux. The command-line tool and D-Bus offer the main controls.
+
+- **Remove both earbuds before playing the loud find tone.** If Bluetooth disconnects, the app may fail to stop it.
+- Screen readers cannot see the windows, and text input methods do not work on Wayland. The command-line tool and D-Bus offer the main controls.
 - The windows are always opaque, so the blur setting has no visible effect.
-- Available controls depend on your model and firmware. Eight models have recorded status frames. Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds On have synthetic status tests only. These tests do not establish hardware compatibility.
-- **Remove both earbuds before playing the loud find tone.** If Bluetooth disconnects, the app may fail to stop the tone.
-- The app keeps battery, wear and noise control history in `$XDG_STATE_HOME/galaxy-buds-blood/` (default `~/.local/state/galaxy-buds-blood/`). When that pair connects and a sample is at least 31 days old, the app trims the file to 30 days. **Settings → Battery statistics** stops the recording but keeps existing files. Delete the CSV files to remove them.
+- Controls depend on model and firmware. Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds On were only tested with synthetic status data.
+- Battery, wear and noise control history is stored in `~/.local/state/galaxy-buds-blood/` and trimmed to about 30 days when the Buds connect. **Settings → Battery statistics** stops the recording. Delete the CSV files to remove existing data.
+
+Paths follow `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` if set.
 
 ## Credits and license
 
